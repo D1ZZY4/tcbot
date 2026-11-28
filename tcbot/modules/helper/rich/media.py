@@ -32,11 +32,6 @@ def video(url: str, *, caption: str | None = None, credit: object | None = None)
     return _media("video", url, caption=caption, credit=credit)
 
 
-def audio(url: str, *, caption: str | None = None, credit: object | None = None) -> str:
-    """Render an audio block, optionally with a captioned figure."""
-    return _media("audio", url, caption=caption, credit=credit)
-
-
 def document(
     url: str, *, caption: str | None = None, credit: object | None = None
 ) -> str:
@@ -108,4 +103,4 @@ def _media(
     return f"<figure>{media}{caption_markup}</figure>" if caption_markup else media
 
 
-__all__ = ["audio", "collage", "document", "photo", "slideshow", "video"]
+__all__ = ["collage", "document", "photo", "slideshow", "video"]

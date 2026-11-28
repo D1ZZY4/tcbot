@@ -108,33 +108,6 @@ def quote(text: str, *, author: object | None = None) -> str:
     return _quote(text, author=author)
 
 
-def heading(text: object, level: int = 2) -> str:
-    """Render a rich section heading."""
-    from tcbot.modules.helper.rich.formats import (  # noqa: PLC0415
-        heading as _heading,
-    )
-
-    return _heading(text, level)
-
-
-def subscript(text: object) -> str:
-    """Render text as rich subscript."""
-    from tcbot.modules.helper.rich.style import (  # noqa: PLC0415
-        subscript as _subscript,
-    )
-
-    return _subscript(text)
-
-
-def superscript(text: object) -> str:
-    """Render text as rich superscript."""
-    from tcbot.modules.helper.rich.style import (  # noqa: PLC0415
-        superscript as _superscript,
-    )
-
-    return _superscript(text)
-
-
 def bullet_list(lines: list[str]) -> str:
     """Render already-formatted lines as a rich bulleted block."""
     from tcbot.modules.helper.rich.list import bullet_list as _bullet_list  # noqa: PLC0415

@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Rich block formats: headings, text, quotes, highlights, code, maps and footnotes.
+"""Rich block formats: headings, text, quotes, highlights, code and footnotes.
 
 Every helper returns rich HTML inline or block markup. Untrusted text is
 escaped by ``rich.style.esc``; callers may pass trusted rendered markup only
@@ -111,32 +111,6 @@ def math_block(expression: object) -> str:
     return f"<tg-math-block>{content}</tg-math-block>" if content else ""
 
 
-def map_block(
-    latitude: float,
-    longitude: float,
-    *,
-    zoom: int | None = None,
-    caption: str | None = None,
-    credit: object | None = None,
-) -> str:
-    """Render a map block with an optional figure caption and credit.
-
-    ``zoom`` follows Kurigram's 0-24 range. Width and height are fields of the
-    typed block but are not part of the rich HTML tag, so they are not exposed.
-    """
-    if zoom is not None and not 0 <= zoom <= 24:
-        raise ValueError(f"Invalid rich map zoom: {zoom!r}")
-    attrs = f' lat="{esc(latitude)}" long="{esc(longitude)}"'
-    if zoom is not None:
-        attrs += f' zoom="{int(zoom)}"'
-    tag = f"<tg-map{attrs}/>"
-    if not caption and credit is None:
-        return tag
-    cite = f"<cite>{esc(credit)}</cite>" if credit else ""
-    label = esc(caption) if caption else ""
-    return f"<figure>{tag}<figcaption>{label}{cite}</figcaption></figure>"
-
-
 def time_tag(unix: int, fmt: str, label: object) -> str:
     """Render a formatted date-time entity.
 
@@ -164,7 +138,6 @@ __all__ = [
     "footnote_ref",
     "heading",
     "highlight",
-    "map_block",
     "math",
     "math_block",
     "paragraph",
