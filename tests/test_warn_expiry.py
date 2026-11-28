@@ -88,6 +88,34 @@ async def test_a_warning_carries_its_deadline(
     assert stored["expires_at"] == stored["created_at"] + timedelta(days=7)
 
 
+async def test_a_warning_reads_the_clock_after_the_mutation_lock(
+    warn_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A TTL that elapses while waiting for the lock must not file an expired warn."""
+    _lifetime(monkeypatch, 1)
+    base = utc_now()
+    calls = 0
+
+    def _clock() -> Any:
+        nonlocal calls
+        calls += 1
+        return base + timedelta(days=calls - 1)
+
+    async def _lock(*_args: object) -> None:
+        # * Time passes while the advisory lock is held by another writer.
+        _clock()
+
+    monkeypatch.setattr(warns_db, "utc_now", _clock)
+    monkeypatch.setattr(warns_db, "_lock_warn_mutation", _lock)
+
+    await warns_db.add_warn(42, "spam", 1, 5)
+
+    stored = await _stored_warning()
+    assert stored is not None
+    assert stored["created_at"] == base + timedelta(days=1)
+    assert stored["expires_at"] == base + timedelta(days=2)
+
+
 async def test_a_warning_without_a_lifetime_never_expires(
     warn_db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

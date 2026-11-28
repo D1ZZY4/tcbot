@@ -161,9 +161,6 @@ async def add_warn(
     filed. A warning that runs out stops counting towards the threshold
     without its history being rewritten.
     """
-    now = utc_now()
-    lifetime = timedelta(days=cfg.warn_expiry_days)
-    expires_at = now + lifetime if cfg.warn_expiry_days > 0 else None
 
     async def _work(sess: AsyncSession) -> int:
         # * A burst of warnings for the same group and user has to reach the
@@ -171,6 +168,13 @@ async def add_warn(
         # * committed before it, so two moderators warning at once cannot
         # * both read a count below the limit and skip the automatic ban.
         await _lock_warn_mutation(sess, user_id, chat_id)
+        # * Read the clock after the lock. A warning whose TTL elapses while
+        # * this writer waits would otherwise be filed as already expired and
+        # * never count toward the threshold. Mutes and bans read it after
+        # * their advisory lock for the same reason.
+        now = utc_now()
+        lifetime = timedelta(days=cfg.warn_expiry_days)
+        expires_at = now + lifetime if cfg.warn_expiry_days > 0 else None
         case_id = await _open_case(sess, user_id, admin_id, reason, chat_id)
         upload_id = None
         if proof_items and destination_chat_id:
