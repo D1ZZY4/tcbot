@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import find_dotenv, load_dotenv
+from psycopg.errors import RaiseException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DatabaseError
 
@@ -63,12 +64,23 @@ def _database_url() -> str:
     return url
 
 
+def _is_guard_error(exc: DatabaseError) -> bool:
+    """Return True only for an explicit PL/pgSQL guard refusal."""
+    orig = getattr(exc, "orig", None)
+    return isinstance(orig, RaiseException) or "RaiseException" in str(exc)
+
+
 def _expect_failure(conn, failures: list[str], label: str, action: Callable) -> None:
-    """Run *action* and record a failure when it did not raise."""
+    """Run *action* and record a failure unless the schema guard refused it."""
     try:
         with conn.begin_nested():
             action()
-    except DatabaseError:
+    except DatabaseError as exc:
+        if _is_guard_error(exc):
+            return
+        # * An undefined column or syntax error in this probe is a broken
+        # * check, not proof that the guard still holds.
+        failures.append(f"{label} failed for an unrelated reason: {type(exc).__name__}")
         return
     failures.append(f"{label} was accepted")
 

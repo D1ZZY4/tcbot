@@ -9,12 +9,16 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from psycopg.errors import RaiseException
+from sqlalchemy.exc import DatabaseError
 
 from scripts.check_migration import CHECK_SCHEMA, _alembic_config
 from scripts.check_schema import CHECK_SCHEMA as INVARIANT_SCHEMA
+from scripts.check_schema import _is_guard_error
 from scripts.dump_schema import (
     _FUNCTION_NAME,
     _function_domain,
+    _function_groups,
     _loaded_function_domains,
     _require_export,
     _validate_function_domains,
@@ -47,6 +51,17 @@ def test_dump_schema_rejects_foreign_schemas(schema: str) -> None:
     """A free-form schema name must never rewrite the committed files."""
     with pytest.raises(SystemExit, match="Refusing to export schema"):
         _validate_schema(schema)
+
+
+def test_only_a_guard_refusal_counts_as_a_held_invariant() -> None:
+    """A broken probe statement must not be reported as a passing guard."""
+    guard = DatabaseError("INSERT", {}, Exception("wrapped"))
+    guard.orig = RaiseException("guard fired")
+    drift = DatabaseError("INSERT", {}, Exception("wrapped"))
+    drift.orig = Exception("UndefinedColumn: column does not exist")
+
+    assert _is_guard_error(guard) is True
+    assert _is_guard_error(drift) is False
 
 
 def test_dump_schema_refuses_an_empty_export() -> None:
@@ -105,6 +120,18 @@ def test_every_committed_function_routes_to_a_loaded_file() -> None:
     assert all(_function_domain(name) in _loaded_function_domains() for name in names)
     assert _function_domain("guard_erased_user_identity") == "identity"
     assert _function_domain("validate_moderation_evidence_upload") == "moderation_audit"
+
+
+def test_a_raw_pg_dump_routes_functions_to_the_same_domain() -> None:
+    """A fresh dump names the concrete schema, not the portable placeholder."""
+    statements = [
+        "CREATE OR REPLACE FUNCTION public.guard_moderation_action() RETURNS trigger",
+        "CREATE OR REPLACE FUNCTION public.expire_due_role_assignments() RETURNS void",
+    ]
+    grouped = _function_groups(statements, "public")
+
+    assert sorted(grouped) == ["moderation", "rbac"]
+    _validate_function_domains(grouped)
 
 
 def test_dump_schema_refuses_an_unloaded_function_domain() -> None:

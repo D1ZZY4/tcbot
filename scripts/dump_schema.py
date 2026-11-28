@@ -350,11 +350,19 @@ def _function_domain(name: str) -> str:
     return "core"
 
 
-def _function_groups(statements: list[str]) -> dict[str, list[str]]:
-    """Route each function to its domain file."""
+def _function_groups(statements: list[str], schema: str) -> dict[str, list[str]]:
+    """Route each function to its domain file.
+
+    A fresh pg_dump still names the concrete schema, while committed files use
+    the ``%SCHEMA%`` placeholder. Both spellings must resolve to the same
+    domain or a regeneration would route every function to an unloaded file.
+    """
+    pattern = re.compile(
+        rf"FUNCTION\s+(?:%SCHEMA%|{re.escape(schema)})\.([A-Za-z0-9_]+)"
+    )
     grouped: dict[str, list[str]] = {}
     for statement in statements:
-        match = _FUNCTION_NAME.search(statement)
+        match = pattern.search(statement)
         name = match.group(1) if match else ""
         grouped.setdefault(_function_domain(name), []).append(statement)
     return grouped
@@ -525,7 +533,7 @@ def main() -> int:
     url = _database_url()
     dump = _dump(url, schema)
     grouped = _split(dump)
-    function_files = _function_groups(grouped["functions.sql"])
+    function_files = _function_groups(grouped["functions.sql"], schema)
     _validate_function_domains(function_files)
     seed = _seed_statements(url, schema)
     _require_export(grouped, seed)

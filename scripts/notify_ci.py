@@ -16,12 +16,18 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from dotenv import find_dotenv, load_dotenv  # noqa: E402
 from pyrogram import Client  # noqa: E402
 
 from tcbot.modules.helper.rich.block import html_message  # noqa: E402
 from tcbot.modules.helper.rich.formats import heading, paragraph  # noqa: E402
 from tcbot.modules.helper.rich.link import link  # noqa: E402
 from tcbot.modules.helper.rich.send_msg import send_rich  # noqa: E402
+
+# * Local runs keep their credentials in config.env like the other operator
+# * scripts. CI injects the same names as real environment variables, which
+# * load_dotenv leaves untouched.
+load_dotenv(find_dotenv("config.env") or find_dotenv(".env"))
 
 
 async def _notify() -> None:

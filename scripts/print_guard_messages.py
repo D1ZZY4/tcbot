@@ -152,6 +152,7 @@ def main() -> int:
         metadata.create_all(conn)
         apply_schema(conn)
 
+    missing: list[str] = []
     with scoped_engine.begin() as conn:
         for statement in _SETUP:
             conn.execute(text(statement))
@@ -160,11 +161,18 @@ def main() -> int:
             try:
                 conn.execute(text(statement))
                 print(f"{label}: NO ERROR")
+                missing.append(label)
             except Exception as exc:
                 first = str(exc).splitlines()[0]
                 print(f"{label}: {first}")
             savepoint.rollback()
     scoped_engine.dispose()
+    if missing:
+        print(
+            f"{len(missing)} guard(s) did not fire: {', '.join(missing)}",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
