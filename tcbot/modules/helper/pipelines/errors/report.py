@@ -142,6 +142,10 @@ def _schedule_record(record: logging.LogRecord) -> None:
             future = asyncio.run_coroutine_threadsafe(coro, loop)
         except RuntimeError:
             coro.close()
+            # * _approved already reserved the dedupe slot. Releasing it keeps
+            # * a later identical error from being suppressed because a
+            # * delivery that never reached the loop was counted as reported.
+            _release_dedupe(record)
             with _send_lock:
                 _suppressed_in_window += 1
             return
@@ -352,6 +356,14 @@ def _dedup(exc: BaseException | None, record: logging.LogRecord | None) -> bool:
     if exc is not None:
         return _seen_recently(_fingerprint_exc(exc))
     return _seen_recently(_fingerprint_record(record)) if record else False
+
+
+def _release_dedupe(record: logging.LogRecord) -> None:
+    """Undo the dedupe slot taken for a delivery that could not be scheduled."""
+    exc = record.exc_info[1] if record.exc_info else None
+    fp = _fingerprint_exc(exc) if exc is not None else _fingerprint_record(record)
+    with _dedupe_lock:
+        _recent.pop(fp, None)
 
 
 # * Telegram caps at 4096 chars; budget keeps output safely under it.

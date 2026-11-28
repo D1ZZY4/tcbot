@@ -135,6 +135,33 @@ async def test_a_duplicate_record_never_reaches_the_sink(
     assert len(tracker.spawned) == 1
 
 
+def test_a_dropped_cross_thread_delivery_releases_its_dedupe_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A delivery that never reached the loop must not suppress a retry."""
+
+    class _Loop:
+        def is_running(self) -> bool:
+            return True
+
+    def _closed_loop(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("loop closed")
+
+    previous = error_reporter._suppressed_in_window
+    error_reporter._loop = _Loop()  # type: ignore[assignment]
+    monkeypatch.setattr(error_reporter, "_bot", object())
+    monkeypatch.setattr(
+        error_reporter.asyncio, "run_coroutine_threadsafe", _closed_loop
+    )
+    try:
+        error_reporter._schedule_record(_record("thread-drop"))
+        assert error_reporter._recent == {}
+        assert error_reporter._suppressed_in_window == previous + 1
+    finally:
+        error_reporter._loop = None
+        error_reporter._suppressed_in_window = previous
+
+
 def test_a_worker_thread_record_reaches_the_attached_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
