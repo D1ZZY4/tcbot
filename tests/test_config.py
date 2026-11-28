@@ -176,6 +176,22 @@ def test_port_falls_back_to_default_for_invalid_values(
     assert _load(monkeypatch, PORT="8080").port == 8080
 
 
+def test_python_only_numeric_spellings_are_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Operator values are plain decimals, not Python numeric literals.
+
+    int() would silently accept an underscore or a leading plus, so a typo
+    could become the federation Owner or disagree with Compose's raw PORT.
+    """
+    assert parse_port("5_000") == 5000
+    assert parse_port("+5000") == 5000
+    assert parse_chat_id("1_000") == (0, None)
+    assert _load(monkeypatch, KURIGRAM_WORKERS="1_6").kurigram_workers == 0
+    with pytest.raises(RuntimeError, match="OWNER_ID is required"):
+        _load(monkeypatch, OWNER_ID="1_000")
+
+
 def test_prefixes_are_immutable_and_defaulted(monkeypatch: pytest.MonkeyPatch) -> None:
     """Prefix lists are tuples, so no caller can mutate the shared config."""
     loaded = _load(monkeypatch)

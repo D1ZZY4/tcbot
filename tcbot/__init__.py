@@ -54,6 +54,20 @@ DB_SCHEMAS: frozenset[str] = frozenset({"public", "test", "development"})
 # * marked expired, so an old card cannot block a fresh request forever.
 # * Zero disables the expiry and keeps requests pending indefinitely.
 _DEFAULT_PROMOTION_REQUEST_TTL_DAYS: int = 7
+# * Configuration values are operator text, not Python literals. int() also
+# * accepts underscores and a leading plus, so a typo like 5_000 would pass
+# * validation here while Compose maps that raw string into the port table.
+_DECIMAL_RE = re.compile(r"-?[0-9]+\Z")
+
+
+def _parse_decimal(raw: str) -> int | None:
+    """Parse a plain decimal integer, rejecting Python-only numeric syntax."""
+    text = raw.strip()
+    if not _DECIMAL_RE.fullmatch(text):
+        return None
+    return int(text)
+
+
 # * Numeric levels for ``cfg.log_level`` (stdlib-compatible ints consumed by
 # * ``utils.logger.setup``); WARN and FATAL are kept as aliases.
 _LOG_LEVELS: dict[str, int] = {
@@ -107,9 +121,8 @@ def parse_port(port_str: str) -> int:
     # * so the process listened on 5000 while Compose mapped "auto:auto".
     if not port_str:
         return _DEFAULT_PORT
-    try:
-        port = int(port_str)
-    except ValueError:
+    port = _parse_decimal(port_str)
+    if port is None:
         log.warning("Invalid PORT '%s', defaulting to %d.", port_str, _DEFAULT_PORT)
         return _DEFAULT_PORT
     if 1 <= port <= 65_535:
@@ -132,10 +145,11 @@ def parse_chat_id(raw: str) -> tuple[int, int | None]:
     try:
         if "/" in raw:
             chat_str, thread_str = raw.split("/", 1)
-            chat_id = int(chat_str)
-            try:
-                thread_id = int(thread_str)
-            except ValueError:
+            chat_id = _parse_decimal(chat_str)
+            if chat_id is None:
+                return 0, None
+            thread_id = _parse_decimal(thread_str)
+            if thread_id is None:
                 # * A bad thread segment must not discard an otherwise valid
                 # * chat: the destination still works without a forum topic.
                 thread_id = 0
@@ -147,7 +161,11 @@ def parse_chat_id(raw: str) -> tuple[int, int | None]:
                 )
                 return chat_id, None
             return chat_id, thread_id
-        return int(raw), None
+        parsed = _parse_decimal(raw)
+        if parsed is None:
+            log.warning("Invalid CHAT_ID format, defaulting to 0.")
+            return 0, None
+        return parsed, None
     except ValueError, TypeError:
         log.warning("Invalid CHAT_ID format, defaulting to 0.")
         return 0, None
@@ -158,10 +176,9 @@ def _owner_id_from_env() -> int:
     raw = os.getenv("OWNER_ID")
     if raw is None or not raw.strip():
         raise RuntimeError(_ERR_OWNER_ID)
-    try:
-        owner_id = int(raw.strip())
-    except ValueError as exc:
-        raise RuntimeError(_ERR_OWNER_ID) from exc
+    owner_id = _parse_decimal(raw)
+    if owner_id is None:
+        raise RuntimeError(_ERR_OWNER_ID)
     if owner_id <= 0:
         raise RuntimeError(_ERR_OWNER_ID)
     return owner_id
@@ -215,9 +232,8 @@ def _warn_database_url_fmt(url: str) -> None:
 def _int_from_env(key: str, default: int, *, minimum: int | None = None) -> int:
     """Read an integer env var, returning default on bad or low values."""
     raw = os.getenv(key, str(default))
-    try:
-        value = int(raw)
-    except ValueError:
+    value = _parse_decimal(raw)
+    if value is None:
         log.warning("Invalid integer for %s, using %d.", key, default)
         return default
     if minimum is not None and value < minimum:
@@ -237,9 +253,8 @@ def _workers_from_env() -> int:
     raw = os.getenv("KURIGRAM_WORKERS", "").strip()
     if not raw:
         return 0
-    try:
-        value = int(raw)
-    except ValueError:
+    value = _parse_decimal(raw)
+    if value is None:
         log.warning("Invalid KURIGRAM_WORKERS, using automatic sizing.")
         return 0
     if value < 1:
@@ -284,9 +299,8 @@ def _infra_chat_ids_from_env() -> tuple[int, ...]:
     """
     ids: list[int] = []
     for raw in _env_list("INFRA_CHAT_IDS"):
-        try:
-            value = int(raw)
-        except ValueError:
+        value = _parse_decimal(raw)
+        if value is None:
             log.warning("Ignoring non-numeric INFRA_CHAT_IDS entry.")
             continue
         if value < 0:
@@ -303,12 +317,12 @@ def _chat_id_from_env(key: str) -> int:
     raw = os.getenv(key, "").strip()
     if not raw:
         return 0
-    try:
-        return int(raw)
-    except ValueError:
-        # * The value may identify a private chat, so it stays out of the log.
-        log.warning("Invalid %s value, defaulting to 0.", key)
-        return 0
+    value = _parse_decimal(raw)
+    if value is not None:
+        return value
+    # * The value may identify a private chat, so it stays out of the log.
+    log.warning("Invalid %s value, defaulting to 0.", key)
+    return 0
 
 
 def _main_group_from_env() -> int:
