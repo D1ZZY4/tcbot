@@ -131,9 +131,12 @@ exactly one owner row, then clears all role cache keys.
 
 ## Cross-group isolation
 
-Conversations are registered `per_chat=True, per_user=True`. `modules/helper/scope.py`
-returns the per-chat, per-user `ctx.user_data` payload directly, so two actions
-of one moderator in different groups cannot overwrite each other.
+`KeyedUpdateProcessor` serializes updates per `(chat, user)` pair, and
+`modules/helper/scope.py` returns the matching per-chat, per-user
+`ctx.user_data` payload through `flow_scope()`. The application-level
+`ConversationHandler` only flattens entry points, states, and fallbacks into
+Kurigram handlers; it does not own conversation keying. Two actions of one
+moderator in different groups therefore cannot overwrite each other.
 `callback_is_current()` rejects buttons from an older prompt or a callback
 with no recorded prompt identity.
 

@@ -681,6 +681,8 @@ All notable changes to this project are documented here. For workflow details, s
 
 ### Documentation
 
+- **Flow and operator guides describe the shipped conversation and pool model** (`docs/architecture/security.md`, `docs/flows/permissions.md`, `docs/reference/commands.md`, `docs/operations/performance.md`, `docs/operations/ci-cd.md`): conversations are keyed per `(chat, user)` by the update processor and flow scope, the application handler container only flattens handlers, the database pool defaults to five connections plus five overflow, and the Pytest workflow supplies its proof destination from the test fixtures rather than workflow environment. Behavior changes: none; documentation only.
+
 - **The connection guide matches scoped replay idempotency** (`docs/flows/connection.md`): the remainder queue is now described as one run per in-force decision with a token scoped to one connect invocation, instead of unbounded idempotency across reconnects. Behavior changes: none; documentation only.
 - **The architecture overview states the metrics condition** (`docs/architecture/overview.md`): `/metrics` is registered only when the observability extra is installed, matching the keep-alive server and the deployment guide. Behavior changes: none; documentation only.
 - **The Telegram API surface is recorded version by version** (`docs/reference/telegram-api.md`, `docs/README.md`): the installed Kurigram 2.2.27 distribution, import namespace, TL layer, raw methods used, and the separation between protocol reach, bot identity, chat rights, and target state now have one reference page. Version-pinned documentation gaps are stated explicitly instead of being filled by inference. Behavior changes: none; documentation only.

@@ -26,7 +26,8 @@ Kurigram's dispatcher workers are sized from CPU count and the database pool,
 capped at the application's 64-slot handler limit. `KURIGRAM_WORKERS` can
 override the count, also capped at 64. More workers improve throughput across
 independent chats; they do not reduce the round trip of a single command or
-edit, and an unbounded count only creates contention on the 10-connection pool.
+edit, and an unbounded count only creates contention on the configured database
+pool (five connections by default, plus up to five overflow connections).
 The MTProto store keeps a bounded in-process peer cache so each rich edit does
 not resolve its peer through PostgreSQL again.
 

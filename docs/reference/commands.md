@@ -62,8 +62,10 @@ Callback-only panels are listed at the end.
   second, and `log_execution` innermost. Message-event handlers are exempt from
   per-handler rate limits.
 - Callback handlers answer `q.answer()` before visible work.
-- Multi-step actions run in a `ConversationHandler` under
-  `modules/helper/pipelines/`, registered per chat and per user.
+- Multi-step actions are built by factories under `modules/helper/pipelines/`
+  and flattened by the `ConversationHandler` in `modules/helper/handlers.py`.
+  Flow state is keyed per `(chat, user)` by `KeyedUpdateProcessor` and
+  `flow_scope()`, not by the handler container.
 - Every callback payload and conversation state is listed in
   [Callbacks and states](callbacks.md).
 

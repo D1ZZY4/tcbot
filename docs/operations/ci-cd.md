@@ -20,10 +20,12 @@ Related pages: [setup](../getting-started/setup.md) and
 
 ## Lint and type workflows
 
-All three validation workflows install Python 3.14, install `uv`, run
-`uv sync --locked` with `UV_LOCKED=1` so a stale lockfile fails the build, and
-use dummy values for `BOT_TOKEN`, `DATABASE_URL`, `OWNER_ID`, and `PROOFS` so
-importing the package does not require real secrets.
+All three validation workflows install Python 3.14, install `uv`, and run
+`uv sync --locked` with `UV_LOCKED=1` so a stale lockfile fails the build. The
+two lint workflows and the observability job set dummy values for `BOT_TOKEN`,
+`DATABASE_URL`, `OWNER_ID`, and `PROOFS`. The Pytest test job sets the first
+three in the workflow and supplies `PROOFS` from `tests/conftest.py`, so none of
+them needs real secrets.
 
 - Ruff runs `ruff format --check .` and `ruff check .`. It also enforces the
   1,000-line file budget across `tcbot/` and checks that `import tcbot` works.

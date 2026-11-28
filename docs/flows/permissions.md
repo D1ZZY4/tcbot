@@ -216,8 +216,10 @@ flowchart TD
     CN -->|disconnected or outage| FAIL
 ```
 
-- Conversations are registered `per_chat=True, per_user=True`. `flow_scope(ctx)`
-  returns the per-chat, per-user `ctx.user_data` payload directly, so a second
+- `KeyedUpdateProcessor` serializes updates for one `(chat, user)` pair, and
+  `flow_scope(ctx)` returns the matching per-chat, per-user `ctx.user_data`
+  payload. The application-level `ConversationHandler` only groups and flattens
+  handlers; it does not register per-chat or per-user conversations. A second
   action in another group cannot overwrite the first one's target and reason.
   `clear_flow_scope()` drops the scope's keys, and `callback_is_current()`
   rejects buttons from an older prompt or a callback with no recorded identity.
