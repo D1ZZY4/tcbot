@@ -236,6 +236,25 @@ async def _mute_state_with_retry(user_id: int) -> ActiveMuteDoc | None:
 _REPAIR_REASON: str = "Fail-closed removal: rejoin could not be delivered"
 
 
+async def _protected_owner_on_failure(user_id: int, source: str) -> bool:
+    """Return True only when a fresh role read proves the protected Owner.
+
+    A failed read cannot prove the exemption, so it returns False and the
+    fail-closed removal still runs. The ban or mute state was already
+    unverifiable at this point; skipping removal on an unknown role would
+    admit a possibly restricted member during an outage.
+    """
+    try:
+        return await db.users_roles.get_effective_role(user_id, fresh=True) == "owner"
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning(
+            "Owner role check failed on %s for uid=%d: %s", source, user_id, exc
+        )
+        return False
+
+
 async def _repair_failed_removal(chat_id: int, user_id: int, source: str) -> None:
     """Record and queue the rejoin that a fail-closed removal could not finish.
 
@@ -398,6 +417,12 @@ async def _handle_member(
             ban,
             exc_info=ban,
         )
+        if await _protected_owner_on_failure(member.id, "new_member"):
+            log.warning(
+                "Skipping fail-closed removal against protected Owner uid=%d",
+                member.id,
+            )
+            return
         await _fail_closed_join(bot, chat_id_of(chat), member.id, "new_member")
         return
     if isinstance(mute, BaseException):
@@ -411,6 +436,12 @@ async def _handle_member(
             mute,
             exc_info=mute,
         )
+        if await _protected_owner_on_failure(member.id, "new_member_mute"):
+            log.warning(
+                "Skipping fail-closed mute removal against protected Owner uid=%d",
+                member.id,
+            )
+            return
         await _fail_closed_join(bot, chat_id_of(chat), member.id, "new_member_mute")
         return
 
@@ -481,6 +512,9 @@ async def _handle_member(
                     chat_id_of(chat),
                 )
                 await _queue_join_repair(mute, chat_id_of(chat), member.id)
+                # * The restriction did not land. Do not welcome a member who
+                # * still has full posting rights until the repair completes.
+                return
 
     if greet:
         await reply_rich(
@@ -614,6 +648,14 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             ban,
             exc_info=ban,
         )
+        # * The protected Owner is never a valid enforcement target, whichever
+        # * join path they use. The request-time check already applies this
+        # * rule; an outage on the ban read must not bypass it here.
+        if await _protected_owner_on_failure(user.id, "join_request_approved"):
+            log.warning(
+                "Skipping fail-closed removal against protected Owner uid=%d", user.id
+            )
+            return
         # * No later event re-checks an approved request, so silence would
         # * leave a possibly banned member in the group indefinitely.
         await _fail_closed_join(
@@ -666,6 +708,12 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             mute,
             exc_info=mute,
         )
+        if await _protected_owner_on_failure(user.id, "join_request_approved_mute"):
+            log.warning(
+                "Skipping fail-closed mute removal against protected Owner uid=%d",
+                user.id,
+            )
+            return
         await _fail_closed_join(
             ctx.bot, chat_id_of(chat), user.id, "join_request_approved_mute"
         )

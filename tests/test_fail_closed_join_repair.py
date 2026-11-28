@@ -352,6 +352,99 @@ async def test_a_failed_join_restriction_queues_a_repair(
 
 
 @pytest.mark.asyncio
+async def test_a_protected_owner_is_not_removed_on_a_fail_closed_ban(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ban/mute lookups failing do not override the protected Owner rule."""
+
+    async def _harvest(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _ban(_user_id: int) -> None:
+        raise RuntimeError("ban store unavailable")
+
+    async def _mute(_user_id: int) -> None:
+        return None
+
+    async def _role(_user_id: int, *, fresh: bool) -> str:
+        return "owner"
+
+    monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
+    monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
+    monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    bot = _Bot(None, [None])
+    member = SimpleNamespace(
+        id=42, is_bot=False, first_name="M", username=None, last_name=None
+    )
+    chat = SimpleNamespace(id=-100, title="Group")
+
+    await greeting._handle_member(
+        member,
+        SimpleNamespace(chat=chat),
+        chat,
+        bot,
+        "en-US",  # type: ignore[arg-type]
+    )
+
+    assert bot.bans == []
+    assert bot.unbans == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_mute_reapply_does_not_welcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A member still holding posting rights must not receive a welcome."""
+
+    async def _harvest(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _ban(_user_id: int) -> None:
+        return None
+
+    async def _mute(_user_id: int) -> dict[str, object]:
+        return {"id": 17, "user_id": 42, "until_date": None}
+
+    async def _demote(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _queue(*_args: Any) -> int:
+        return 12
+
+    async def _reply(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("a failed restriction must not be welcomed")
+
+    class _Bot:
+        async def restrict_chat_member(
+            self, chat_id: int, user_id: int, **_: Any
+        ) -> None:
+            raise RuntimeError("Telegram refused")
+
+    monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
+    monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
+    monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
+    monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
+    monkeypatch.setattr(greeting, "reply_rich", _reply)
+
+    member = SimpleNamespace(
+        id=42, is_bot=False, first_name="M", username=None, last_name=None
+    )
+    chat = SimpleNamespace(id=-100, title="Group")
+
+    await greeting._handle_member(
+        member,
+        SimpleNamespace(chat=chat),
+        chat,
+        _Bot(),
+        "en-US",
+        greet=True,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.asyncio
 async def test_the_active_mute_projection_carries_the_decision_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
