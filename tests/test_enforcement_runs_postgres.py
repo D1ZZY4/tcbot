@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, cast
 
@@ -32,6 +33,7 @@ from tcbot.database.base import (
     telegram_users,
 )
 from tcbot.database.types import as_int
+from tcbot.utils.time_and_date import utc_now
 from tests.postgres_support import reset_community, seed_chats, seed_users
 
 if TYPE_CHECKING:
@@ -172,6 +174,45 @@ async def test_a_revoke_run_sees_a_newer_active_decision(run_db: str) -> None:
     assert action is not None
     assert action["newer_active"] is True
     assert action["active_ban"] is True
+
+
+async def test_an_expired_newer_decision_does_not_supersede_a_revoke(
+    run_db: str,
+) -> None:
+    """A decision past its deadline is not in force before the expiry sweep."""
+    await bans_db.create_ban(
+        42,
+        "first",
+        7,
+        501,
+        0,
+        "liferun0103",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+    )
+    _, run_id = await bans_db.revoke_ban_and_queue_unban(42, 8, [-1001])
+    assert run_id is not None
+    await bans_db.create_ban(
+        42,
+        "second",
+        7,
+        502,
+        0,
+        "liferun0104",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        # * A real short deadline: the facts row is immutable by design, so
+        # * the decision has to be filed with the expiry it will actually have.
+        until_date=utc_now() + timedelta(seconds=1),
+    )
+    await asyncio.sleep(1.2)
+
+    action = await enforcement_ledger.load_run_action(run_id)
+    assert action is not None
+    assert action["newer_active"] is False
+    assert action["active_ban"] is False
 
 
 async def test_appeal_approval_is_one_decision(run_db: str) -> None:

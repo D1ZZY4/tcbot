@@ -141,6 +141,7 @@ _RUN_ACTION = text(
                 WHERE n.target_user_id = a.target_user_id
                   AND n.action_type = a.action_type
                   AND n.status = 'active'
+                  AND (n.expires_at IS NULL OR n.expires_at > now())
                   AND n.id > a.id
            ) AS newer_active,
            EXISTS (
@@ -149,6 +150,7 @@ _RUN_ACTION = text(
                 WHERE b.target_user_id = a.target_user_id
                   AND b.action_type = 'ban'
                   AND b.status = 'active'
+                  AND (b.expires_at IS NULL OR b.expires_at > now())
            ) AS active_ban,
            EXISTS (
                SELECT 1
