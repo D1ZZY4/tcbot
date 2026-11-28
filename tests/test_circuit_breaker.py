@@ -88,6 +88,29 @@ def test_a_transient_failure_reopens_a_half_open_circuit() -> None:
     assert cb.try_acquire() is False
 
 
+def test_cancelling_a_closed_call_keeps_another_callers_probe() -> None:
+    """A CLOSED admission owns no recovery probe to release."""
+    cb = CircuitBreaker("x", failure_threshold=5, recovery_timeout=60.0)
+    started = asyncio.Event()
+
+    async def _pending() -> str:
+        started.set()
+        await asyncio.sleep(5)
+        return "ok"
+
+    async def _main() -> None:
+        task = asyncio.create_task(cb.call(_pending()))
+        await started.wait()
+        cb._state = CircuitState.HALF_OPEN
+        assert cb.try_acquire() is True
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(_main())
+    assert cb._half_open_probe_in_flight is True
+
+
 def test_a_nested_call_counts_one_failure_once() -> None:
     """A failure that passes through two breakers is one failure.
 

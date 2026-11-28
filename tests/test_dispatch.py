@@ -184,6 +184,35 @@ def test_fan_out_propagates_cancellation() -> None:
         asyncio.run(_main())
 
 
+def test_a_cancelled_slot_does_not_release_another_callers_probe() -> None:
+    """A slot admitted before the claim owns no recovery probe to release.
+
+    HALF_OPEN admits one probe at a time. A cancelled slot says nothing about
+    Telegram health, so clearing the flag would let a second probe run beside
+    the caller that actually reserved it.
+    """
+
+    async def _pending() -> str:
+        await asyncio.sleep(5)
+        return "ok"
+
+    async def _main() -> None:
+        task = asyncio.create_task(fan_out([_pending()], admission_reserved=True))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    _cb.telegram.reset()
+    _cb.telegram._state = _cb.CircuitState.HALF_OPEN
+    try:
+        assert _cb.telegram.try_acquire() is True
+        asyncio.run(_main())
+        assert _cb.telegram._half_open_probe_in_flight is True
+    finally:
+        _cb.telegram.reset()
+
+
 def test_fan_out_counts_a_wrapper_timeout_against_the_circuit() -> None:
     """A caller-side timeout is a transport stall, not a service response."""
 

@@ -162,11 +162,16 @@ class CircuitBreaker:
         threshold promises.
 
         """
+        state = self.state
         if not self.try_acquire():
             close = getattr(coro, "close", None)
             if callable(close):
                 close()
             raise CircuitOpenError(f"Circuit [{self._name}] is OPEN; call rejected.")
+        # * Only a HALF_OPEN admission reserves the single probe. A cancelled
+        # * CLOSED call carries no health information and must not clear a
+        # * recovery probe held by another caller.
+        owns_probe = state is CircuitState.HALF_OPEN
 
         try:
             result: T = await coro
@@ -177,8 +182,8 @@ class CircuitBreaker:
                 self._record_failure(exc)
             raise exc from None
         except BaseException:
-            # * Cancellation must not leave a HALF_OPEN probe permanently reserved.
-            self._release_probe()
+            if owns_probe:
+                self._release_probe()
             raise
 
         self._record_success()

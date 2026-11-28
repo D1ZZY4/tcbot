@@ -170,14 +170,21 @@ async def fan_out[T](
         thunk: Callable[[], Awaitable[T]], coro: Awaitable[T]
     ) -> T | BaseException:
         async with sem:
-            if (
-                not (probe_reserved or admission_reserved)
-                and not _cb.telegram.try_acquire()
-            ):
-                skipped = thunk()
-                if inspect.iscoroutine(skipped):
-                    skipped.close()
-                return _cb.CircuitOpenError("Telegram circuit is OPEN; call skipped.")
+            # * A caller that reserved the probe delegates its settlement here;
+            # * an admission-reserved slot owns no probe at all.
+            owns_probe = probe_reserved
+            if not (probe_reserved or admission_reserved):
+                # * Reading state first settles the OPEN -> HALF_OPEN transition,
+                # * so the captured state names the probe this slot acquires.
+                state = _cb.telegram.state
+                if not _cb.telegram.try_acquire():
+                    skipped = thunk()
+                    if inspect.iscoroutine(skipped):
+                        skipped.close()
+                    return _cb.CircuitOpenError(
+                        "Telegram circuit is OPEN; call skipped."
+                    )
+                owns_probe = state is _cb.CircuitState.HALF_OPEN
             started.add(id(coro))
             try:
                 result = await thunk()
@@ -200,7 +207,12 @@ async def fan_out[T](
                 log.debug("fan_out: network error (counted against circuit): %s", exc)
                 return exc
             except asyncio.CancelledError:
-                _cb.telegram.release_probe()
+                if owns_probe:
+                    # ! CRITICAL: only the owner may release the single probe.
+                    # * A cancelled slot with no probe says nothing about
+                    # * Telegram, so clearing another caller's flag would admit
+                    # * a second recovery probe beside the first.
+                    _cb.telegram.release_probe()
                 raise
             except Exception as exc:
                 # * A refusal proves the service answered, so the transport is

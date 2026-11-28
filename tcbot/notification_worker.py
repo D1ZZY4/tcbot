@@ -266,6 +266,7 @@ async def _process_task(
         # * the claim itself already consumes a retry attempt. A reserved slot must
         # * not reject itself here. In CLOSED a second worker could otherwise issue
         # * a concurrent probe, so the call site still admits each edit.
+        state = _cb.telegram.state
         if not probe_reserved and not _cb.telegram.try_acquire():
             log.warning(
                 "Review-card edit for action=%d skipped: Telegram circuit is not "
@@ -277,7 +278,9 @@ async def _process_task(
             # * recorded as failed even though Telegram never saw an edit.
             await _release_claim()
             return
-        probe_acquired = not probe_reserved
+        # * A CLOSED admission reserves no probe. Only a HALF_OPEN acquisition
+        # * (or the caller's delegated probe) belongs to this edit.
+        probe_acquired = not probe_reserved and state is CircuitState.HALF_OPEN
         try:
             async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
                 await edit_rich(

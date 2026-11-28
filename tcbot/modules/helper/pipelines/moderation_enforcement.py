@@ -385,6 +385,10 @@ async def _process_run(
         # * target's three attempts, so a circuit that opens during the claim
         # * await must not leave those slots skipped with no Telegram call.
         admitted = probe_reserved
+        # * A CLOSED admission reserves no probe. Only a worker that acquired
+        # * the single HALF_OPEN probe, or one settling the caller's delegated
+        # * probe, may release it on an early exit.
+        owns_probe = probe_reserved or state is CircuitState.HALF_OPEN
         if not admitted:
             for _ in range(chunk_size):
                 if not _cb.telegram.try_acquire():
@@ -399,11 +403,11 @@ async def _process_run(
         try:
             targets = await db.enforcement_ledger.claim_targets(run_id, chunk_size)
         except BaseException:
-            if admitted and not probe_reserved:
+            if owns_probe:
                 _cb.telegram.release_probe()
             raise
         if not targets:
-            if admitted and not probe_reserved:
+            if owns_probe:
                 _cb.telegram.release_probe()
             if not results:
                 # * A repair with no claimable target is not a successful
