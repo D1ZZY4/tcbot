@@ -17,6 +17,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.database import bans_db, moderation_db, mutes_db
 from tcbot.database import engine as engine_module
+from tcbot.database.bans_db import _shared as bans_shared
 from tcbot.database.base import moderation_actions, moderation_cases
 from tcbot.modules.helper import guards
 from tcbot.modules.helper.decorators import ratelimit
@@ -38,6 +39,34 @@ def test_a_deadline_that_passed_by_a_fraction_of_a_second_is_refused() -> None:
     with pytest.raises(ValueError):
         moderation_db.remaining_seconds(now, now)
     assert moderation_db.remaining_seconds(now + timedelta(seconds=2), now) == 2
+
+
+def test_active_ban_in_force_uses_the_database_clock() -> None:
+    """The expiry predicate must match the view and the expiry trigger clock."""
+    compiled = str(
+        bans_shared._in_force().compile(compile_kwargs={"literal_binds": True})
+    )
+    assert "now()" in compiled.lower()
+
+
+def test_composed_ban_doc_trusts_the_server_flag() -> None:
+    """A ban document must not re-decide in-force state with the host clock."""
+    row = {
+        "id": 1,
+        "external_ref": "ban0001",
+        "target_user_id": 42,
+        "reason": "spam",
+        "actor_user_id": 7,
+        "created_at": "stamp",
+        "status": "active",
+        "expires_at": None,
+        "metadata": {},
+        "case_id": 1,
+        "is_active": False,
+    }
+    doc = bans_db.compose_row(row, {}, None, None)
+
+    assert doc["is_active"] is False
 
 
 @pytest.fixture

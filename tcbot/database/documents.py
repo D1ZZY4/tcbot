@@ -193,6 +193,7 @@ class ActiveMuteDoc(TypedDict, total=False):
     user_id: UserId
     until_date: datetime | None
     timestamp: datetime
+    server_now: datetime
 
 
 class WarnDoc(TypedDict, total=False):

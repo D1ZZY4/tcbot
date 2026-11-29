@@ -541,6 +541,128 @@ async def test_a_cancelled_run_is_not_re_driven(run_db: str) -> None:
     assert (await enforcement_ledger.redrive_run(999_999)).state == "missing"
 
 
+async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
+    """A cancelled run leaves no pending target that a worker could claim."""
+    ban = await bans_db.create_ban(
+        45,
+        "spam",
+        7,
+        501,
+        0,
+        "liferun0010",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await enforcement_ledger.claim_run(run_id) is not None
+
+    await enforcement_ledger.cancel_run(run_id, error_detail="unaddressable target")
+
+    run = await engine_module.fetch_one(
+        select(moderation_enforcement_runs.c.status).where(
+            moderation_enforcement_runs.c.id == run_id
+        )
+    )
+    assert run == {"status": "cancelled"}
+    target = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_targets.c.status,
+            moderation_enforcement_targets.c.last_error_kind,
+            moderation_enforcement_targets.c.last_error_detail,
+            moderation_enforcement_targets.c.next_retry_at,
+        ).where(moderation_enforcement_targets.c.run_id == run_id)
+    )
+    assert target is not None
+    assert target["status"] == "failed"
+    assert target["last_error_kind"] == "permanent"
+    assert target["last_error_detail"] == "unaddressable target"
+    assert target["next_retry_at"] is None
+    assert await enforcement_ledger.claim_targets(run_id) == []
+
+
+async def test_bulk_redrive_skips_a_permanent_target(run_db: str) -> None:
+    await seed_chats(-1002)
+    ban = await bans_db.create_ban(
+        46,
+        "spam",
+        7,
+        501,
+        0,
+        "liferun0011",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001, -1002],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await enforcement_ledger.claim_run(run_id) is not None
+    targets = await enforcement_ledger.claim_targets(run_id)
+    assert len(targets) == 2
+    for target in targets:
+        permanent = as_int(target["chat_id"]) == -1001
+        await enforcement_ledger.complete_target(
+            as_int(target["id"]),
+            status="failed",
+            outcome="failed",
+            error_kind="permanent" if permanent else "Forbidden",
+            error_detail="no address" if permanent else "temporary",
+        )
+
+    repaired = await enforcement_ledger.redrive_run(run_id)
+    assert repaired.state == "queued"
+    assert repaired.targets == 1
+    rows = await engine_module.fetch_all(
+        select(
+            moderation_enforcement_targets.c.chat_id,
+            moderation_enforcement_targets.c.next_retry_at,
+        ).where(moderation_enforcement_targets.c.run_id == run_id)
+    )
+    assert {
+        as_int(row["chat_id"]): row["next_retry_at"] is not None for row in rows
+    } == {-1001: False, -1002: True}
+
+
+async def test_single_chat_redrive_overrides_the_permanent_guard(run_db: str) -> None:
+    """After restoring access an operator can retry one permanent group."""
+    ban = await bans_db.create_ban(
+        47,
+        "spam",
+        7,
+        501,
+        0,
+        "liferun0012",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await enforcement_ledger.claim_run(run_id) is not None
+    targets = await enforcement_ledger.claim_targets(run_id)
+    await enforcement_ledger.complete_target(
+        as_int(targets[0]["id"]),
+        status="failed",
+        outcome="failed",
+        error_kind="permanent",
+        error_detail="no rights",
+    )
+
+    skipped = await enforcement_ledger.redrive_run(run_id)
+    assert skipped.state == "permanent_only"
+    assert skipped.targets == 1
+
+    retried = await enforcement_ledger.redrive_run(
+        run_id, chat_id=-1001, include_permanent=True
+    )
+    assert retried.state == "queued"
+    assert retried.targets == 1
+
+
 async def test_defer_runs_returns_only_untouched_claims(run_db: str) -> None:
     """A stopped run goes back to the queue; an in-flight target stays owned."""
     first = await bans_db.create_ban(

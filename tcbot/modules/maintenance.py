@@ -533,7 +533,11 @@ async def cmd_repair(ctx: Ctx) -> None:
         )
         return
     try:
-        result = await db.enforcement_ledger.redrive_run(run_id, chat_id=chat_id)
+        result = await db.enforcement_ledger.redrive_run(
+            run_id,
+            chat_id=chat_id,
+            include_permanent=chat_id is not None,
+        )
     except Exception:
         log.exception("redrive_run failed for run=%d", run_id)
         await reply_rich(
@@ -566,6 +570,7 @@ async def cmd_repair(ctx: Ctx) -> None:
         )
         return
     key = {
+        "permanent_only": "maintenance.repair.permanent",
         "no_failed_target": "maintenance.repair.no_failed",
         "in_progress": "maintenance.repair.in_progress",
         "cancelled": "maintenance.repair.cancelled",

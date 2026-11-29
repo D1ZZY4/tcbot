@@ -141,12 +141,11 @@ async def record_mute(
                         moderation_actions.c.target_user_id == user_id,
                         moderation_actions.c.action_type == "mute",
                         moderation_actions.c.status == "active",
-                        # * A mute that ran out is not in force any more,
-                        # * even before the sweep moves it to its expired
-                        # * state. Superseding it would target a row that
-                        # * is no longer active and fail the whole write.
+                        # * The server clock decides which mute is in force,
+                        # * matching the view and the insert trigger. The
+                        # * application clock is only for the new row's stamps.
                         (moderation_actions.c.expires_at.is_(None))
-                        | (moderation_actions.c.expires_at > now),
+                        | (moderation_actions.c.expires_at > func.now()),
                     )
                     .with_for_update()
                 )
@@ -324,7 +323,6 @@ async def revoke_mute_and_queue_unmute(
 
 async def get_active_mute(user_id: int) -> ActiveMuteDoc | None:
     """Return the active mute for a user, or None if none exists or has expired."""
-    now = utc_now()
     row = await db_call(
         lambda: fetch_one(
             select(
@@ -332,12 +330,13 @@ async def get_active_mute(user_id: int) -> ActiveMuteDoc | None:
                 moderation_actions.c.target_user_id,
                 moderation_actions.c.expires_at,
                 moderation_actions.c.created_at,
+                func.now().label("server_now"),
             ).where(
                 moderation_actions.c.target_user_id == UserId(user_id),
                 moderation_actions.c.action_type == "mute",
                 moderation_actions.c.status == "active",
                 (moderation_actions.c.expires_at.is_(None))
-                | (moderation_actions.c.expires_at > now),
+                | (moderation_actions.c.expires_at > func.now()),
             )
         )
     )
@@ -348,6 +347,7 @@ async def get_active_mute(user_id: int) -> ActiveMuteDoc | None:
         user_id=UserId(int(row["target_user_id"])),
         until_date=row.get("expires_at"),
         timestamp=row["created_at"],
+        server_now=row["server_now"],
     )
 
 
@@ -356,7 +356,6 @@ async def active_mute_docs() -> list[ActiveMuteDoc]:
 
     Expired timed mutes (``expires_at <= now``) are excluded at query time.
     """
-    now = utc_now()
     rows = await db_call(
         lambda: fetch_all(
             select(
@@ -364,11 +363,12 @@ async def active_mute_docs() -> list[ActiveMuteDoc]:
                 moderation_actions.c.target_user_id,
                 moderation_actions.c.expires_at,
                 moderation_actions.c.created_at,
+                func.now().label("server_now"),
             ).where(
                 moderation_actions.c.action_type == "mute",
                 moderation_actions.c.status == "active",
                 (moderation_actions.c.expires_at.is_(None))
-                | (moderation_actions.c.expires_at > now),
+                | (moderation_actions.c.expires_at > func.now()),
             )
         )
     )
@@ -378,6 +378,7 @@ async def active_mute_docs() -> list[ActiveMuteDoc]:
             user_id=UserId(int(row["target_user_id"])),
             until_date=row.get("expires_at"),
             timestamp=row["created_at"],
+            server_now=row["server_now"],
         )
         for row in rows
     ]

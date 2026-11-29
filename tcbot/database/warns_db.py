@@ -342,7 +342,6 @@ async def get_warns(
         if newest_first
         else (moderation_actions.c.created_at.asc(), moderation_actions.c.id.asc())
     )
-    now = utc_now()
     stmt = (
         select(*_WARN_COLUMNS)
         .where(
@@ -355,7 +354,7 @@ async def get_warns(
             # * condition a target with no warnings in force could still
             # * render a page of expired ones under a zero header count.
             (moderation_actions.c.expires_at.is_(None))
-            | (moderation_actions.c.expires_at > now),
+            | (moderation_actions.c.expires_at > func.now()),
         )
         # * The surrogate id breaks timestamp ties so a page boundary
         # * cannot repeat or skip a record.
@@ -395,9 +394,9 @@ async def remove_last_warn(user_id: int, chat_id: int) -> bool:
 
     async def _work(sess: AsyncSession) -> bool:
         await _lock_warn_mutation(sess, user_id, chat_id)
-        # * Read the clock after the lock: a warning that expires while the
-        # * caller waits is no longer a candidate for removal.
-        now = utc_now()
+        # * The server clock decides which warning is still in force, matching
+        # * the counter and the list. The advisory lock is taken before this
+        # * read, so a warning expiring while the caller waits is excluded.
         action_id = await sess.scalar(
             select(moderation_actions.c.id)
             .where(
@@ -406,7 +405,7 @@ async def remove_last_warn(user_id: int, chat_id: int) -> bool:
                 moderation_actions.c.chat_id == chat_id,
                 moderation_actions.c.status == "completed",
                 (moderation_actions.c.expires_at.is_(None))
-                | (moderation_actions.c.expires_at > now),
+                | (moderation_actions.c.expires_at > func.now()),
             )
             .order_by(
                 moderation_actions.c.created_at.desc(), moderation_actions.c.id.desc()

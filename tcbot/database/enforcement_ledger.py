@@ -21,9 +21,7 @@ from tcbot.database.engine import run_transaction
 from tcbot.database.types import as_int
 from tcbot.utils.time_and_date import utc_now
 
-# * Single source of truth for the delivery budget of one enforcement target.
-# * The worker and the stale-run requeue must agree, or a stranded target can
-# * receive an extra Telegram delivery after its attempts are exhausted.
+# * One delivery budget so stale recovery cannot add an extra attempt.
 MAX_ATTEMPTS: int = 3
 
 if TYPE_CHECKING:
@@ -63,10 +61,7 @@ _CLAIM_ONE_RUN = text(
     """
 )
 
-# * The primary group is registered inactive so it stays out of the connected
-# * list. Its failed targets still need the normal retry path, so the active
-# * check admits it explicitly instead of reopening retries for every
-# * disconnected group.
+# * The inactive primary group keeps retries; disconnected groups stay excluded.
 _REQUEUE_RUNS = text(
     """
     UPDATE moderation_enforcement_runs AS r
@@ -94,12 +89,8 @@ _REQUEUE_RUNS = text(
     """
 )
 
-# * A target of an abandoned run is released as failed with a due retry
-# * deadline, never as pending: the target trigger only accepts
-# * in_progress -> succeeded|skipped|failed. The run is re-queued below, so
-# * the next tick claims the due target through the failed-retry branch.
-# * A target that already used its attempt budget becomes terminal instead,
-# * so a stale run cannot deliver an extra time during a Telegram outage.
+# * Abandoned in_progress targets become failed with a due retry; the trigger
+# * only accepts in_progress -> terminal, and exhausted rows stay terminal.
 _REQUEUE_TARGETS = text(
     """
     UPDATE moderation_enforcement_targets AS t
@@ -134,6 +125,7 @@ _RUN_ACTION = text(
            a.status AS action_status,
            a.action_origin,
             a.expires_at,
+           now() AS server_now,
            r.operation,
            EXISTS (
                SELECT 1
@@ -218,9 +210,7 @@ _TARGET_LOCK = text(
     """
 )
 
-# * The attempt guard requires the target to still be in_progress with the
-# * attempt number being inserted, so the attempt lands before the status
-# * move.
+# * The attempt row lands only while the target is still in_progress.
 _ATTEMPT_INSERT = text(
     """
     INSERT INTO moderation_enforcement_attempts (
@@ -276,15 +266,34 @@ _CANCEL_RUN = text(
            metadata = metadata || jsonb_build_object(
                'cancel_reason', CAST(:error_detail AS text)
            )
-     WHERE id = :run_id AND status = 'running'
+     WHERE id = :run_id AND status IN ('queued', 'running', 'failed', 'partial')
     """
 )
 
-# * A claimed run can be left running when the Telegram circuit opens before
-# * any of its targets were claimed, or when a tick is cancelled between runs.
-# * Returning it to the queue immediately avoids waiting for the stale-run
-# * window. A run with an in_progress target is never touched: that target is
-# * owned by a worker and the stale pass owns its recovery.
+# * Cancellation terminalises targets via pending -> in_progress -> terminal
+# * before the run is cancelled; a cancelled run is a terminal guard.
+_CANCEL_TARGETS_START = text(
+    """
+    UPDATE moderation_enforcement_targets
+       SET status = 'in_progress', updated_at = now()
+     WHERE run_id = :run_id AND status = 'pending'
+    """
+)
+
+_CANCEL_TARGETS_END = text(
+    """
+    UPDATE moderation_enforcement_targets
+       SET status = 'failed',
+           last_error_kind = 'permanent',
+           last_error_detail = :error_detail,
+           next_retry_at = NULL,
+           completed_at = now(),
+           updated_at = now()
+     WHERE run_id = :run_id AND status = 'in_progress'
+    """
+)
+
+# * Claimed runs with no in_progress target return to the queue immediately.
 _DEFER_RUNS = text(
     """
     UPDATE moderation_enforcement_runs AS r
@@ -320,11 +329,8 @@ _RUN_BY_KEY = text(
     """
 )
 
-# * ``chat_ids`` is the enforcement scope computed by the caller: connected
-# * groups plus the primary group and an originating chat. The primary group
-# * is deliberately inactive, so the predicate admits it explicitly; every
-# * other inactive chat (a disconnected group or a stale callback origin) is
-# * refused by the database trigger and must not be queued in the first place.
+# * Scope includes connected groups, the inactive primary and the origin.
+# * The predicate admits the primary; other inactive chats are never queued.
 _QUEUE_TARGETS = text(
     """
     INSERT INTO moderation_enforcement_targets (run_id, chat_id)
@@ -388,9 +394,7 @@ _CONNECT_REPLAY_ACTIONS = text(
     """
 )
 
-# * The operator view of the ledger: only the runs a person may still have to
-# * act on. A completed run is absent even when it is recent, because the
-# * delivery already landed and there is nothing to repair.
+# * Only runs a person may still have to act on.
 _UNSETTLED_RUNS = text(
     """
     SELECT r.id, r.action_id, r.operation, r.status, r.target_count,
@@ -420,9 +424,8 @@ _REDRIVE_RUN_LOCK = text(
     """
 )
 
-# * A manual replay only brings the retry deadline forward. The target
-# * trigger accepts failed -> failed when next_retry_at changes, and the
-# * attempt history keeps what actually happened.
+# * Replay brings the retry deadline forward; the trigger accepts failed ->
+# * failed when it changes and attempt history is preserved.
 _REDRIVE_TARGETS = text(
     """
     UPDATE moderation_enforcement_targets
@@ -430,8 +433,24 @@ _REDRIVE_TARGETS = text(
            updated_at = now()
      WHERE run_id = :run_id
        AND status = 'failed'
+       AND (
+           CAST(:include_permanent AS boolean)
+           OR last_error_kind IS DISTINCT FROM 'permanent'
+       )
        AND (CAST(:chat_id AS bigint) IS NULL OR chat_id = :chat_id)
     RETURNING id
+    """
+)
+
+_REDRIVE_FAILED_COUNTS = text(
+    """
+    SELECT count(*) FILTER (WHERE status = 'failed') AS failed,
+           count(*) FILTER (
+               WHERE status = 'failed' AND last_error_kind = 'permanent'
+           ) AS permanent
+      FROM moderation_enforcement_targets
+     WHERE run_id = :run_id
+       AND (CAST(:chat_id AS bigint) IS NULL OR chat_id = :chat_id)
     """
 )
 
@@ -591,9 +610,7 @@ async def queue_connect_replay(
             .mappings()
             .all()
         )
-        # * A caller-supplied token identifies one connect invocation, so the
-        # * bounded retries of that invocation share one idempotency key. A
-        # * later reconnect gets a new token and therefore a new repair run.
+        # * One token per invocation deduplicates retries; reconnect gets fresh work.
         event = replay_token or utc_now().strftime("%Y%m%dT%H%M%S")
         queued = 0
         for row in rows:
@@ -659,14 +676,17 @@ async def list_unsettled_runs(limit: int = 10) -> list[dict[str, object]]:
     return await run_transaction(_work)
 
 
-async def redrive_run(run_id: int, *, chat_id: int | None = None) -> RepairResult:
-    """Bring the failed targets of one run forward for another attempt.
+async def redrive_run(
+    run_id: int,
+    *,
+    chat_id: int | None = None,
+    include_permanent: bool = False,
+) -> RepairResult:
+    """Bring retryable failed targets of one run forward for another attempt.
 
-    The repair keeps the original decision and run: a new moderation
-    action would be a new verdict, while the operator only wants the
-    delivery of the existing one. A run that a worker still owns is left
-    alone, and a cancelled run is terminal. When *chat_id* is given, only
-    that one group is re-driven.
+    A permanent refusal cannot recover until the bot's access is restored, so
+    bulk re-drive leaves it terminal. An explicit single-group re-drive is the
+    deliberate override after the operator has fixed that condition.
     """
 
     async def _work(sess: AsyncSession) -> RepairResult:
@@ -677,16 +697,19 @@ async def redrive_run(run_id: int, *, chat_id: int | None = None) -> RepairResul
             return RepairResult("cancelled")
         if status in ("queued", "running"):
             return RepairResult("in_progress")
-        rows = (
-            (
-                await sess.execute(
-                    _REDRIVE_TARGETS, {"run_id": run_id, "chat_id": chat_id}
-                )
-            )
-            .mappings()
-            .all()
-        )
+        params = {
+            "run_id": run_id,
+            "chat_id": chat_id,
+            "include_permanent": include_permanent,
+        }
+        rows = (await sess.execute(_REDRIVE_TARGETS, params)).mappings().all()
         if not rows:
+            counts = (
+                (await sess.execute(_REDRIVE_FAILED_COUNTS, params)).mappings().first()
+            )
+            permanent = int(dict(counts or {}).get("permanent") or 0)
+            if permanent:
+                return RepairResult("permanent_only", permanent)
             return RepairResult("no_failed_target")
         await sess.execute(_REDRIVE_RUN, {"run_id": run_id})
         return RepairResult("queued", len(rows))
@@ -739,6 +762,7 @@ def report_landed_count(report: dict[str, object] | None) -> int:
 
 RepairState = Literal[
     "queued",
+    "permanent_only",
     "no_failed_target",
     "in_progress",
     "cancelled",
@@ -767,16 +791,11 @@ class DeliveryOutcome:
 def delivery_outcome(
     report: dict[str, object] | None, fallback_total: int = 0
 ) -> DeliveryOutcome:
-    """Summarise a run from its targets, falling back to its counters.
+    """Summarise from target rows, falling back to run counters.
 
-    The target rows are the authoritative per-group results, but a
-    requested chat can be absent from them: the queue only records an
-    active connected chat, so a group disconnected during the proof window
-    leaves no row. The caller passes the requested scope as
-    *fallback_total*, and a shortfall counts as pending instead of
-    disappearing from the total. The run counters are only a fallback for
-    a report that could not be read: the answer then reports every group
-    as pending instead of claiming a delivery nobody observed.
+    *fallback_total* is the requested scope: a group disconnected during the
+    proof window has no target row and counts as pending. Run counters are
+    used only when the report could not be read at all.
     """
     targets = report_targets(report)
     if targets:
@@ -822,20 +841,14 @@ def report_settled(report: dict[str, object] | None) -> bool:
 
 
 async def requeue_stale_runs(stale_after: timedelta = timedelta(minutes=30)) -> None:
-    """Return abandoned runs and their in-flight targets to the queue.
+    """Return abandoned runs and in-flight targets to the queue.
 
-    The target release runs first: it moves a stranded ``in_progress``
-    target to ``failed`` with a due retry deadline (the only transition the
-    target trigger accepts), and the run refresh trigger may then close the
-    run. The run statement re-queues both the stale runs and any run that
-    holds a due retry, so the next tick claims the target again.
+    A stranded in_progress target becomes failed with a due retry, the only
+    transition the trigger accepts; the next tick then claims it again.
     """
 
     async def _work(sess: AsyncSession) -> None:
-        # * The main group is registered inactive to stay out of the
-        # * connected list, but it is a permanent enforcement destination.
-        # * Its failed targets must keep the same retry path as active
-        # * groups; genuinely disconnected groups stay excluded.
+        # * The inactive main group keeps its retry path; others stay excluded.
         params = {
             "stale_seconds": int(stale_after.total_seconds()),
             "max_attempts": MAX_ATTEMPTS,
@@ -901,9 +914,8 @@ async def complete_target(
         raise ValueError(f"Refusing unknown enforcement target status {status!r}")
     if outcome not in ("succeeded", "skipped", "failed"):
         raise ValueError(f"Refusing unknown enforcement outcome {outcome!r}")
-    # * The deadline is compared with PostgreSQL now() by the claim, report,
-    # * and requeue statements. Compute it on the server so a skew between the
-    # * host and the database cannot delay or prematurely admit a retry.
+    # * Claim, report and requeue compare with now(); compute the deadline on
+    # * the server so host skew cannot move a retry.
     retry_after_seconds = (
         retry_after.total_seconds() if retry_after is not None else None
     )
@@ -974,6 +986,13 @@ async def cancel_run(run_id: int, *, error_detail: str) -> None:
     """
 
     async def _work(sess: AsyncSession) -> None:
+        # ! CRITICAL: terminalise targets while the run is active; a cancelled
+        # ! run is terminal and the guard rejects any later status change.
+        await sess.execute(_CANCEL_TARGETS_START, {"run_id": run_id})
+        await sess.execute(
+            _CANCEL_TARGETS_END,
+            {"run_id": run_id, "error_detail": error_detail},
+        )
         await sess.execute(
             _CANCEL_RUN, {"run_id": run_id, "error_detail": error_detail}
         )

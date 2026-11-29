@@ -344,15 +344,13 @@ async def update_ban(
         # * read is the authoritative one. An elapsed deadline is excluded:
         # * the insert trigger expires that row itself, and naming it as the
         # * superseded action would then fail the supersession rule.
-        now = utc_now()
         active_id = await sess.scalar(
             select(moderation_actions.c.id)
             .where(
                 moderation_actions.c.target_user_id == target_id,
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
-                (moderation_actions.c.expires_at.is_(None))
-                | (moderation_actions.c.expires_at > now),
+                _in_force(),
             )
             .order_by(
                 moderation_actions.c.created_at.desc(),

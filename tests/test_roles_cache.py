@@ -121,6 +121,17 @@ def test_get_effective_role_outage_raises_and_does_not_poison(
     assert recovered == "moderator"
 
 
+def test_an_active_assignment_uses_the_database_clock() -> None:
+    """Role expiry must follow the same clock as the permission function."""
+    conditions = users_roles._active_assignment()
+    compiled = " ".join(
+        str(condition.compile(compile_kwargs={"literal_binds": True}))
+        for condition in conditions
+    )
+
+    assert "now()" in compiled.lower()
+
+
 def test_is_staff_fail_closed_on_outage_and_reraises_cancelled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

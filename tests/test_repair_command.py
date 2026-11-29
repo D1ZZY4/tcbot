@@ -93,11 +93,13 @@ def test_tcrepair_lists_the_unsettled_runs(
 def test_tcrepair_retries_one_run_through_the_worker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seen: list[tuple[int, int | None]] = []
+    seen: list[tuple[int, int | None, bool]] = []
     delivered: list[int] = []
 
-    async def _redrive(run_id: int, *, chat_id: int | None = None) -> Any:
-        seen.append((run_id, chat_id))
+    async def _redrive(
+        run_id: int, *, chat_id: int | None = None, include_permanent: bool = False
+    ) -> Any:
+        seen.append((run_id, chat_id, include_permanent))
         return enforcement_ledger.RepairResult("queued", 2)
 
     async def _deliver(bot: Any, run_id: int) -> bool:
@@ -129,16 +131,53 @@ def test_tcrepair_retries_one_run_through_the_worker(
     )
     asyncio.run(inspect.unwrap(maintenance.cmd_repair)(ctx))
 
-    assert seen == [(42, -1001)]
+    assert seen == [(42, -1001, True)]
     assert delivered == [42]
     assert message.replies
     assert "2" in message.replies[-1]
 
 
+def test_tcrepair_explains_a_permanent_only_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _redrive(
+        run_id: int, *, chat_id: int | None = None, include_permanent: bool = False
+    ) -> Any:
+        return enforcement_ledger.RepairResult("permanent_only", 1)
+
+    monkeypatch.setattr(maintenance.db.enforcement_ledger, "redrive_run", _redrive)
+    monkeypatch.setattr(maintenance, "locale_for_update", _locale)
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        return "admin"
+
+    async def _owner(*, fresh: bool = False) -> int:
+        return 1
+
+    monkeypatch.setattr(maintenance.db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(maintenance.db.users_roles, "get_owner_id", _owner)
+
+    message = _Message("/tcrepair retry 42")
+    ctx = SimpleNamespace(
+        bot=object(),
+        effective_message=message,
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+        effective_chat=None,
+        user_data={},
+    )
+    asyncio.run(inspect.unwrap(maintenance.cmd_repair)(ctx))
+
+    assert message.replies
+    assert "permanent" in message.replies[-1].lower()
+    assert "/tcrepair retry" in message.replies[-1]
+
+
 def test_tcrepair_rejects_an_incomplete_retry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _redrive(run_id: int, *, chat_id: int | None = None) -> Any:
+    async def _redrive(
+        run_id: int, *, chat_id: int | None = None, include_permanent: bool = False
+    ) -> Any:
         raise AssertionError("a malformed command must not touch the ledger")
 
     monkeypatch.setattr(maintenance.db.enforcement_ledger, "redrive_run", _redrive)

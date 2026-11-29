@@ -8,14 +8,30 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import bindparam, cast
+from sqlalchemy import bindparam, case, cast, func
 from sqlalchemy.dialects.postgresql import JSONB
 
 from tcbot.database.base import moderation_actions
-from tcbot.utils.time_and_date import utc_now
 
 if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
+
+
+def _in_force() -> ColumnElement[bool]:
+    """Return the condition an active ban has to meet to still be in force.
+
+    A timed ban stops being active at its deadline, even before the daily
+    sweep moves the row to ``expired``. Every active read applies the same
+    condition as the ``active_bans`` view, so a count, a list, an appeal,
+    and a decision cannot disagree about a ban whose deadline passed.
+    The view, the expiry sweep and the insert trigger all use the server
+    clock; reading with the application clock could select a row those
+    statements already consider expired.
+    """
+    return (moderation_actions.c.expires_at.is_(None)) | (
+        moderation_actions.c.expires_at > func.now()
+    )
+
 
 # * The surrogate primary key stays out of the returned documents: the
 # * helpers expose the community fields, not the storage identity.
@@ -39,6 +55,16 @@ ACTION_COLUMNS = (
     moderation_actions.c.chat_id,
     moderation_actions.c.origin_chat_id,
     moderation_actions.c.metadata,
+    # * The document's in-force flag is decided by the server clock in the
+    # * same statement that reads the row. A separate Python comparison would
+    # * disagree with the views, the sweep and the trigger on clock skew.
+    case(
+        (
+            (moderation_actions.c.status == "active") & _in_force(),
+            True,
+        ),
+        else_=False,
+    ).label("is_active"),
 )
 
 # * Names of the two unique constraints that can reject an insert.
@@ -61,19 +87,6 @@ _METADATA = moderation_actions.c.metadata
 
 # * Name of the bound parameter that carries the JSONB patch.
 _PATCH_BIND = "review_patch"
-
-
-def _in_force() -> ColumnElement[bool]:
-    """Return the condition an active ban has to meet to still be in force.
-
-    A timed ban stops being active at its deadline, even before the daily
-    sweep moves the row to ``expired``. Every active read applies the same
-    condition as the ``active_bans`` view, so a count, a list, an appeal,
-    and a decision cannot disagree about a ban whose deadline passed.
-    """
-    return (moderation_actions.c.expires_at.is_(None)) | (
-        moderation_actions.c.expires_at > utc_now()
-    )
 
 
 def _slot_is_free() -> ColumnElement[bool]:

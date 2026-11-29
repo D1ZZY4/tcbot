@@ -108,15 +108,15 @@ _ADMIN_ROLE: str = "admin"
 
 # * An assignment is in force while it is active and its expiry is in the
 # * future. The expiry is part of the condition, so it is read here
-# * instead of in an index predicate. The predicate is built per call: a
-# * timestamp frozen at import time would keep an assignment alive for
-# * the whole process lifetime, long after its expiry passed.
+# * instead of in an index predicate. The server clock decides it, matching
+# * the permission function and the role-expiry job in the database; the
+# * application clock is only used for the timestamps this layer writes.
 def _active_assignment() -> tuple[ColumnElement[bool], ...]:
     """Return the condition that selects the assignments that are in force."""
     return (
         role_assignments.c.status == "active",
         (role_assignments.c.expires_at.is_(None))
-        | (role_assignments.c.expires_at > utc_now()),
+        | (role_assignments.c.expires_at > func.now()),
     )
 
 
