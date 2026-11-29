@@ -26,6 +26,7 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
 )
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.logger import get_logger
+from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -309,6 +310,22 @@ async def gather_bounded[T](
     # ! must propagate so shutdown is never misreported as per-item failures.
     throw_if_cancelled(results)
     return results
+
+
+async def with_telegram_deadline[T](
+    factory: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any
+) -> T:
+    """Bound one Telegram call so a stalled RPC cannot hold a fan-out slot.
+
+    ``fan_out`` waits for every admitted slot, so a call with no client-side
+    deadline can block the handler and never produce the builtin timeout the
+    breaker classifies as a transport failure. Callers pass the callable and
+    its arguments, never an already-created coroutine: a slot skipped by an
+    open circuit closes the wrapper before it starts, and no Telegram
+    coroutine should exist to leak in that case.
+    """
+    async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+        return await factory(*args, **kwargs)
 
 
 def throw_if_cancelled(results: Iterable[object]) -> None:

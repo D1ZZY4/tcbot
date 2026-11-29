@@ -36,6 +36,7 @@ from tcbot.utils.dispatch import (
     is_permanent_telegram_error,
     summarize_fanout,
     throw_if_cancelled,
+    with_telegram_deadline,
 )
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
@@ -557,7 +558,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         else:
             results = await fan_out(
                 [
-                    telegram_actions.ban_member(bot, grp["chat_id"], target_id)
+                    with_telegram_deadline(
+                        telegram_actions.ban_member, bot, grp["chat_id"], target_id
+                    )
                     for grp in groups
                 ]
             )

@@ -30,6 +30,7 @@ from tcbot.utils.dispatch import (
     is_benign_telegram_error,
     is_circuit_skip,
     throw_if_cancelled,
+    with_telegram_deadline,
 )
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import monotonic, utc_now
@@ -130,7 +131,12 @@ class ConnectionReplayMixin:
             chunk = pending[:_REPLAY_ROUND]
             eligible = [uid for uid in chunk if await _replay_allowed(bot, uid, "ban")]
             results = await fan_out(
-                [telegram_actions.ban_member(bot, chat_id, uid) for uid in eligible]
+                [
+                    with_telegram_deadline(
+                        telegram_actions.ban_member, bot, chat_id, uid
+                    )
+                    for uid in eligible
+                ]
             )
             # * A circuit skip never reached Telegram. It is queued for repair
             # * below, so it must not inflate the operator's applied count.
@@ -177,7 +183,8 @@ class ConnectionReplayMixin:
                     eligible.append(doc)
             results = await fan_out(
                 [
-                    telegram_actions.mute_member(
+                    with_telegram_deadline(
+                        telegram_actions.mute_member,
                         bot,
                         chat_id,
                         int(doc.get("user_id", 0)),

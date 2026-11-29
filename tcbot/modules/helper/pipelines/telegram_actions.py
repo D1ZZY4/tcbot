@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from pyrogram import Client, raw
@@ -14,6 +15,7 @@ from pyrogram.types import ChatPermissions
 
 from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 from tcbot.utils.time_and_date import to_utc
+from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -91,7 +93,15 @@ async def resolve_target(bot: Client, user_id: int) -> object:
     group can receive the action, so callers must stop before fan-out.
     """
     try:
-        peer = await bot.resolve_peer(user_id)
+        # * A cold peer falls through to a Telegram lookup. Without an
+        # * application deadline the preflight can stall for the client's
+        # * whole write timeout and hold the enforcement path with it.
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            peer = await bot.resolve_peer(user_id)
+    except TimeoutError as exc:
+        raise TimeoutError(
+            f"Timed out resolving target user {user_id} to an addressable peer"
+        ) from exc
     except PeerIdInvalid as exc:
         if not _is_local_peer_miss(exc):
             raise

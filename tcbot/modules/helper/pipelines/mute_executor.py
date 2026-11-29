@@ -35,6 +35,7 @@ from tcbot.utils.dispatch import (
     is_permanent_telegram_error,
     summarize_fanout,
     throw_if_cancelled,
+    with_telegram_deadline,
 )
 from tcbot.utils.i18n import Safe, bold, t, user_ref
 from tcbot.utils.logger import get_logger
@@ -318,7 +319,8 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             failed_targets = groups
         else:
             restrict_coros = [
-                telegram_actions.mute_member(
+                with_telegram_deadline(
+                    telegram_actions.mute_member,
                     bot,
                     int(grp.get("chat_id", 0)),
                     target_id,
