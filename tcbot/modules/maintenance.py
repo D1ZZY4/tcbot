@@ -81,11 +81,11 @@ __help__: replies.HelpEntry = get_help()
 
 # ────────────────── Command Leave All </leaveall> ───────────────── #
 
-# * Primary groups (main_group) are required federation destinations and are
+# * Deployment destinations are required federation infrastructure and are
 # * seeded into the connected-group registry at startup. They must not be
 # * torn down by leaveall / cleanup / disconnect / rmtc paths. Guarded by
-# * cfg.is_primary_group (single source of truth in tcbot/__init__.py) at
-# * every call site below.
+# * cfg.is_infrastructure_chat, which includes the primary group, at every
+# * call site below.
 
 
 @dataclass(frozen=True)
@@ -219,7 +219,10 @@ async def cmd_leaveall(ctx: Ctx) -> None:
     # * Never tear down the primary groups. They are in the registry as
     # * required enforcement destinations, but leaveall must keep them
     # * reachable; the explicit guard is defence in depth.
-    groups = [g for g in all_groups if not cfg.is_primary_group(g.get("chat_id"))]
+    # ! CRITICAL: is_infrastructure_chat includes the primary group and
+    # * every other deployment destination. Leaving a configured log, proof,
+    # * appeal, or extra infrastructure chat would break federation delivery.
+    groups = [g for g in all_groups if not cfg.is_infrastructure_chat(g.get("chat_id"))]
     if not groups:
         status_msg = ctx.effective_message
         if status_msg is not None:
@@ -300,7 +303,7 @@ async def _should_remove(bot: Client, grp: GroupDoc) -> bool:
     chat_id = grp.get("chat_id")
     if chat_id is None:
         return True
-    if cfg.is_primary_group(chat_id):
+    if cfg.is_infrastructure_chat(chat_id):
         return False
     try:
         member = await asyncio.wait_for(
