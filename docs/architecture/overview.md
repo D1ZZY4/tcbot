@@ -23,6 +23,13 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 ├── pyproject.toml          Dependencies and tool configuration
 ├── uv.lock                 Locked dependency graph
 ├── pyrightconfig.json      Static type checker configuration
+├── alembic.ini             Alembic configuration
+├── .python-version         Python version pinned for uv
+├── README.md               User-facing setup and overview
+├── CONTRIBUTING.md         Human contribution workflow
+├── SECURITY.md             Security policy
+├── CHANGELOG.md            Change history and release index
+├── LICENSE                 Project license
 └── AGENTS.md               Top-level repository guide
 ```
 
@@ -61,9 +68,11 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
 6. Enter the native long-polling idle loop. There is one transport in every
    environment.
 
-Shutdown runs `_shutdown_subsystems()`, which stops the scheduler and drains
-proof uploads, identity refreshes and error reports before closing the client and
-every external connection.
+Shutdown runs `_shutdown_subsystems()`. It releases the MTProto lease and
+disconnects the client first, because a free lease with a still-connected client
+lets a rolling-restart peer reuse the same auth key. It then stops the scheduler
+and drains proof uploads, identity refreshes and error reports before closing
+Redis and the database.
 
 ## Module discovery and registration
 
@@ -108,6 +117,7 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `decorators/` | Rate-limit and authorization decorators plus execution logging. |
 | `guards.py`, `identity.py`, `targets.py`, `extraction/` | Who may act, on whom, and how a target is resolved. |
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
+| `context.py`, `handlers.py` | Bot identity and handler context plus update dispatch helpers. |
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
 | `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, plus shared enforcement infrastructure (`telegram_actions.py`, `moderation_enforcement.py`, `errors/`). |
 | `buttons/` | Every inline keyboard builder. |
@@ -119,7 +129,7 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 `tcbot/utils/` owns cross-cutting behaviour without domain rules. The main
 modules are `i18n.py`, `dispatch.py`, `circuit_breaker.py`, `transport.py`,
 `time_and_date.py`, `prefixes.py`, `logger.py`, `metrics.py`, `tasks.py`,
-`update_processor.py`, and `pagination.py`. Error reporting lives
+`update_processor.py`, `pagination.py`, and `redaction.py`. Error reporting lives
 in `tcbot/modules/helper/pipelines/errors/`. See [Runtime](runtime.md).
 
 ## Service boundaries

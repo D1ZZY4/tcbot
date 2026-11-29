@@ -259,13 +259,13 @@ Rich HTML escaping for button labels and attributes is `esc()` in
 `rich/style.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`
 (`heading`, `paragraph`, `quote` with an optional author, `pull_quote`,
 `highlight` with an optional author, `code`, `pre`, `code_block`, `footnote`,
-`footnote_ref`, `divider`, `footer`, `anchor`, `math`, `math_block`, `map_block`,
+`footnote_ref`, `divider`, `footer`, `anchor`, `math`, `math_block`,
 `time_tag`, `emoji`), `rich/style.py` (`bold`, `italic`, `underline`, `strike`,
-`spoiler`, `subscript`, `superscript`), `rich/link.py` (`link`, `email_link`,
-`phone_link`), `rich/list.py` (`bullet_list`, `ordered_list` with
-`start`/`marker`/`reversed_order` and per-item `ordered_item` labels, `checklist`,
-`details`), `rich/table.py` (`table`), and `rich/media.py` (`photo`, `video`,
-`audio`, `document`, `slideshow`, `collage`).
+`spoiler`, `subscript`, `superscript`), `rich/link.py` (`link`), `rich/list.py`
+(`bullet_list`, `ordered_list` with `start`/`marker`/`reversed_order` and
+per-item `ordered_item` labels, `checklist`, `details`), `rich/table.py`
+(`table`), and `rich/media.py` (`photo`, `video`, `document`, `slideshow`,
+`collage`).
 `rich/text.py` exposes `style(text)`, a verbatim passthrough. `rich/block.py`
 owns `html_message`, `blocks_message` and `blocks()`, which converts a rendered
 multiline fragment into rich block markup. Rich
@@ -297,8 +297,6 @@ tables. `send_log(bot, text, **kwargs)` in `rich/edit_msg.py` always posts to
 | `chat_id_to_link_id(chat_id)` | Strip the `-100` supergroup prefix for a `t.me/c/` URL. |
 | `message_link(chat_id, message_id, thread_id=None)` | `https://t.me/c/<id>/<message_id>` plus `?thread=<id>` when provided. |
 | `appeal_deep_link(bot_username, ban_id)` | `https://t.me/<username>?start=appeal_<ban_id>`, or empty when the username is unknown. |
-| `email_link(text, address)` | `<a href="mailto:...">` with an escaped label and address. |
-| `phone_link(text, number)` | `<a href="tel:...">` with an escaped label and number. |
 | `resolve(bot, chat_id)` | Public username or invite link, cached for 300 s with the shared 3 s lookup timeout (`TELEGRAM_LOOKUP_TIMEOUT`). |
 | `display(bot, chat_id)` | `resolve()` result, falling back to the numeric chat id. |
 | `forget(chat_id)`, `clear()` | Drop one cached link or every cached link. |
