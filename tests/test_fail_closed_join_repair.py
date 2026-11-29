@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -68,14 +69,16 @@ async def test_a_transient_mute_lookup_is_retried(
         calls += 1
         if calls == 1:
             raise RuntimeError("stalled")
-        return {"until_date": None}
+        return {"until_date": None, "server_now": datetime.now(UTC)}
 
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _mute)
 
     result = await greeting._mute_state_with_retry(42)
 
     assert calls == 2
-    assert result == {"until_date": None}
+    assert result is not None
+    assert result.get("until_date") is None
+    assert isinstance(result.get("server_now"), datetime)
 
 
 @pytest.mark.asyncio
@@ -93,7 +96,7 @@ async def test_join_enforcement_uses_the_mute_retry_helper(
 
     async def _mute(user_id: int) -> dict[str, object] | None:
         seen.append(user_id)
-        return {"until_date": None}
+        return {"until_date": None, "server_now": datetime.now(UTC)}
 
     async def _demote(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -296,7 +299,12 @@ async def test_a_mute_repair_uses_the_decision_id(
     monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
 
     await greeting._queue_join_repair(
-        {"id": 17, "user_id": 42, "until_date": None},
+        {
+            "id": 17,
+            "user_id": 42,
+            "until_date": None,
+            "server_now": datetime.now(UTC),
+        },
         -100,
         42,  # type: ignore[arg-type]
     )
@@ -318,7 +326,12 @@ async def test_a_failed_join_restriction_queues_a_repair(
         return None
 
     async def _mute(_user_id: int) -> dict[str, object]:
-        return {"id": 17, "user_id": 42, "until_date": None}
+        return {
+            "id": 17,
+            "user_id": 42,
+            "until_date": None,
+            "server_now": datetime.now(UTC),
+        }
 
     async def _demote(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -405,7 +418,12 @@ async def test_a_failed_mute_reapply_does_not_welcome(
         return None
 
     async def _mute(_user_id: int) -> dict[str, object]:
-        return {"id": 17, "user_id": 42, "until_date": None}
+        return {
+            "id": 17,
+            "user_id": 42,
+            "until_date": None,
+            "server_now": datetime.now(UTC),
+        }
 
     async def _demote(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -456,6 +474,7 @@ async def test_the_active_mute_projection_carries_the_decision_id(
             "target_user_id": 42,
             "expires_at": None,
             "created_at": "stamp",
+            "server_now": datetime.now(UTC),
         }
 
     async def _db_call(op: Any) -> Any:

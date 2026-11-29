@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from pyrogram.errors import (
@@ -28,6 +29,16 @@ from pyrogram.errors import Timeout as RPCTimeout
 
 class PollingConflictError(RuntimeError):
     """Another process is already polling the same bot identity."""
+
+
+class UnresolvableTarget(RuntimeError):
+    """A numeric user id cannot be resolved to an addressable Telegram peer.
+
+    Kurigram raises a local ``PeerIdInvalid`` when a target has no cached full
+    access hash and the lookup probe cannot supply one. No group can receive
+    the action, so this is a terminal outcome, not a retryable failure or a
+    benign no-op. Deciding it once avoids one failed RPC per federation group.
+    """
 
 
 # * Error groups shared by classification, dispatch, and operator messaging.
@@ -127,6 +138,88 @@ def is_permission_denial(exc: object) -> bool:
         return False
     text = "".join(ch for ch in str(exc).upper() if ch.isalnum())
     return any(marker in text for marker in _PERMISSION_DENIAL_MARKERS)
+
+
+# * One owner for "is this an expected operational refusal" so the error
+# * reporter and the enforcement classifier cannot disagree. Pagination and
+# * raw-free local peer misses carry PEER_ID_INVALID in their text but are
+# * code incidents, not expected group outcomes.
+_EXPECTED_REFUSAL_TYPES: tuple[type[BaseException], ...] = (
+    UnresolvableTarget,
+    UserIsBlocked,
+    BotMethodInvalid,
+    ChatWriteForbidden,
+)
+_EXPECTED_REFUSAL_MARKERS: tuple[str, ...] = (
+    "CHATADMINREQUIRED",
+    "CHATWRITEFORBIDDEN",
+    "RIGHTFORBIDDEN",
+    "NOTENOUGHRIGHTS",
+    "BOTWASKICKED",
+    "BOTISNOTAMEMBER",
+    "PEERIDINVALID",
+    "USERNOTPARTICIPANT",
+    "USERNOTFOUND",
+    "USERIDINVALID",
+    "CHATNOTFOUND",
+    "PARTICIPANTIDINVALID",
+    "INPUTUSERDEACTIVATED",
+    "USERISBOT",
+    "USERISANONYMOUS",
+)
+
+
+_RPC_TOKEN_RE = re.compile(r"\[\s*\d{3}\s+([A-Z][A-Z0-9_]*)\s*\]")
+_EXPECTED_REFUSAL_TOKENS = frozenset(_EXPECTED_REFUSAL_MARKERS)
+
+
+def matches_expected_refusal_token(text: str | None) -> bool:
+    """Match an anchored RPC token or an exact whole refusal code.
+
+    Plain ledger details and ordinary exceptions that merely mention a
+    marker in prose must not be suppressed as operational refusals.
+    """
+    if not text:
+        return False
+    token = _RPC_TOKEN_RE.search(text)
+    if token is not None:
+        return "".join(ch for ch in token.group(1) if ch.isalnum()) in (
+            _EXPECTED_REFUSAL_TOKENS
+        )
+    return "".join(ch for ch in text.strip().upper() if ch.isalnum()) in (
+        _EXPECTED_REFUSAL_TOKENS
+    )
+
+
+def is_local_peer_miss_or_pagination(exc: object) -> bool:
+    """Return True for a peer error that is a code incident, not a refusal.
+
+    A raw-free ``PeerIdInvalid`` means no request reached Telegram; an
+    ``OffsetPeerIdInvalid`` is a pagination argument bug. Both contain a peer
+    marker in their text, so one type-aware owner settles every classifier.
+    """
+    if not isinstance(exc, BaseException):
+        return False
+    if type(exc).__name__ == "OffsetPeerIdInvalid":
+        return True
+    return type(exc).__name__ == "PeerIdInvalid" and getattr(exc, "raw", None) is None
+
+
+def is_expected_telegram_refusal(exc: object) -> bool:
+    """Return True for a refusal no code change or retry can fix.
+
+    This is the single predicate the error reporter uses to keep expected
+    group outcomes out of the incident channel while the ledger and user
+    summaries still show them. A bare local ``PeerIdInvalid`` is excluded:
+    no request reached Telegram, so it is a defect, not a no-op.
+    """
+    if not isinstance(exc, BaseException):
+        return False
+    if is_local_peer_miss_or_pagination(exc):
+        return False
+    if isinstance(exc, _EXPECTED_REFUSAL_TYPES):
+        return True
+    return matches_expected_refusal_token(str(exc))
 
 
 # * A user who never started the bot, blocked it, or cannot receive its
@@ -242,12 +335,14 @@ __all__ = [
     "SessionRevoked",
     "Timedout",
     "Unauthorized",
+    "UnresolvableTarget",
     "UserIsBlocked",
     "flood_wait_delay",
     "is_api_refusal",
     "is_auth_key_duplicated",
     "is_auth_key_not_found",
     "is_bad_request",
+    "is_expected_telegram_refusal",
     "is_forbidden",
     "is_invalid_button_user",
     "is_mtproto_auth_error",
@@ -259,4 +354,5 @@ __all__ = [
     "is_telegram_timeout",
     "is_unauthorized",
     "is_user_unreachable",
+    "matches_expected_refusal_token",
 ]

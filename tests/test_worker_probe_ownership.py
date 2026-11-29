@@ -42,11 +42,15 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
     async def _not_owner(user_id: int, *, fresh: bool) -> bool:
         return False
 
+    async def _resolved(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
     ledger = enforcement.db.enforcement_ledger
     monkeypatch.setattr(ledger, "load_run_action", _action)
     monkeypatch.setattr(ledger, "claim_targets", _claim)
     monkeypatch.setattr(ledger, "complete_empty_run", _complete_empty)
     monkeypatch.setattr(enforcement.db.users_roles, "is_owner", _not_owner)
+    monkeypatch.setattr(enforcement.telegram_actions, "resolve_target", _resolved)
 
     _cb.telegram.reset()
     try:

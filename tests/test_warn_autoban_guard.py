@@ -90,6 +90,9 @@ class _FakeBot:
 
         return _Sent()
 
+    async def resolve_peer(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
     async def ban_chat_member(self, *args: Any, **kwargs: Any) -> bool:
         return True
 

@@ -1,0 +1,164 @@
+# © Copyright 2024 - 2026 Transsion Core
+# © Copyright 2024 - 2026 Dizzy
+# © Copyright 2026 Ave Labs
+
+"""Canonical member-restriction primitives for federation enforcement."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from pyrogram import Client, raw
+from pyrogram.errors import PeerIdInvalid
+from pyrogram.types import ChatPermissions
+
+from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
+from tcbot.utils.time_and_date import to_utc
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+# * Kurigram's wrappers resolve a full target peer before sending EditBanned.
+# * A numeric id the bot has never met raises a local PeerIdInvalid with no
+# * `raw` response. A zero access hash is only a lookup hint for bots, not a
+# * usable final peer for EditBanned: production showed Telegram answering
+# * 400 PEER_ID_INVALID in every group when that mode was used. There is no
+# * local shortcut. An unresolvable target is therefore one terminal outcome
+# * decided by a single preflight, never N per-group failures.
+_UNMUTE_PERMISSIONS = ChatPermissions(
+    can_send_messages=True,
+    can_send_audios=True,
+    can_send_documents=True,
+    can_send_photos=True,
+    can_send_videos=True,
+    can_send_video_notes=True,
+    can_send_voice_notes=True,
+    can_send_polls=True,
+    can_send_other_messages=True,
+    can_add_web_page_previews=True,
+    can_change_info=True,
+    can_invite_users=True,
+    can_pin_messages=True,
+    can_manage_topics=True,
+)
+
+_MUTE_PERMISSIONS = ChatPermissions(can_send_messages=False)
+
+# * Telegram treats a restriction shorter than 30 seconds as forever. Applying
+# * a nearly expired mute would leave a permanent restriction with no matching
+# * database record, so every direct path shares this floor.
+_MUTE_MIN_REMAINING = 30.0
+
+# * Kurigram's message-cache fallback can return a from-message peer even for
+# * a bot session. Telegram documents those min constructors as bot-disabled for
+# * lookups, and a min peer is not a reliably addressable final participant.
+_BOT_UNUSABLE_PEERS = (
+    raw.types.InputPeerUserFromMessage,  # type: ignore[reportPrivateImportUsage]
+    raw.types.InputPeerChannelFromMessage,  # type: ignore[reportPrivateImportUsage]
+)
+
+
+def mute_is_enforceable(*, until_date: datetime | None, server_now: datetime) -> bool:
+    """Return False when a timed mute has under 30 seconds left.
+
+    The caller supplies the clock from the same statement that proved the
+    mute active, so the 30-second floor agrees with the worker and the views
+    even when the host clock is skewed.
+    """
+    if until_date is None:
+        return True
+    remaining = (to_utc(until_date) - to_utc(server_now)).total_seconds()
+    return remaining >= _MUTE_MIN_REMAINING
+
+
+def _is_local_peer_miss(exc: PeerIdInvalid) -> bool:
+    """Distinguish Kurigram's local resolution miss from a Telegram refusal."""
+    return getattr(exc, "raw", None) is None
+
+
+def _unresolvable(user_id: int, exc: PeerIdInvalid) -> UnresolvableTarget:
+    """Build the single terminal outcome for a target Telegram cannot address."""
+    return UnresolvableTarget(
+        f"Telegram cannot resolve target user {user_id} to an addressable peer: {exc}"
+    )
+
+
+async def resolve_target(bot: Client, user_id: int) -> object:
+    """Resolve a numeric target once before a federation-wide delivery.
+
+    The returned peer is only used to prove the target is addressable; the
+    wrappers resolve it again from the cached storage. A local miss means no
+    group can receive the action, so callers must stop before fan-out.
+    """
+    try:
+        peer = await bot.resolve_peer(user_id)
+    except PeerIdInvalid as exc:
+        if not _is_local_peer_miss(exc):
+            raise
+        raise _unresolvable(user_id, exc) from exc
+    if isinstance(peer, _BOT_UNUSABLE_PEERS):
+        raise UnresolvableTarget(
+            f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
+            "with a bot session: only a from-message min peer is available"
+        )
+    return peer
+
+
+async def ban_member(bot: Client, chat_id: int, user_id: int) -> None:
+    """Ban a user by numeric id; an unresolvable target is terminal."""
+    try:
+        await bot.ban_chat_member(chat_id, user_id)
+    except PeerIdInvalid as exc:
+        if not _is_local_peer_miss(exc):
+            raise
+        raise _unresolvable(user_id, exc) from exc
+
+
+async def unban_member(bot: Client, chat_id: int, user_id: int) -> None:
+    """Lift a ban by numeric id; an unresolvable target is terminal."""
+    try:
+        await bot.unban_chat_member(chat_id, user_id)
+    except PeerIdInvalid as exc:
+        if not _is_local_peer_miss(exc):
+            raise
+        raise _unresolvable(user_id, exc) from exc
+
+
+async def mute_member(
+    bot: Client,
+    chat_id: int,
+    user_id: int,
+    *,
+    until_date: datetime | None = None,
+) -> None:
+    """Restrict a member by numeric id; an unresolvable target is terminal."""
+    try:
+        await bot.restrict_chat_member(
+            chat_id, user_id, permissions=_MUTE_PERMISSIONS, until_date=until_date
+        )
+    except PeerIdInvalid as exc:
+        if not _is_local_peer_miss(exc):
+            raise
+        raise _unresolvable(user_id, exc) from exc
+
+
+async def unmute_member(bot: Client, chat_id: int, user_id: int) -> None:
+    """Restore every permission by numeric id, with the same terminal miss."""
+    try:
+        await bot.restrict_chat_member(
+            chat_id, user_id, permissions=_UNMUTE_PERMISSIONS
+        )
+    except PeerIdInvalid as exc:
+        if not _is_local_peer_miss(exc):
+            raise
+        raise _unresolvable(user_id, exc) from exc
+
+
+__all__ = [
+    "ban_member",
+    "mute_is_enforceable",
+    "mute_member",
+    "resolve_target",
+    "unban_member",
+    "unmute_member",
+]

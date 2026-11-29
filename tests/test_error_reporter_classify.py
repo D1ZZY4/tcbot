@@ -9,11 +9,17 @@ from __future__ import annotations
 import logging
 
 import pytest
-from pyrogram.errors import BadRequest, ChatAdminRequired, ChatWriteForbidden
+from pyrogram.errors import (
+    BadRequest,
+    ChatAdminRequired,
+    ChatWriteForbidden,
+    OffsetPeerIdInvalid,
+    PeerIdInvalid,
+)
 from pyrogram.session.session import AuthKeyNotFound
 from sqlalchemy.exc import OperationalError
 
-from tcbot.modules.helper.pipelines.errors import classify
+from tcbot.modules.helper.pipelines.errors import classify, exceptions
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     AuthKeyDuplicated,
     Timedout,
@@ -139,6 +145,37 @@ def test_a_missing_right_is_not_reported_as_a_bad_call(
 def test_a_stored_missing_right_gets_the_same_label() -> None:
     exc = RuntimeError("Telegram says: [400 CHAT_ADMIN_REQUIRED] - not an admin")
     assert classify._classify(exc) == "[!] Telegram Permission Denied"
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ValueError("USER_NOT_FOUND: config key missing"),
+        RuntimeError("invalid config value for CHAT_NOT_FOUND setting"),
+        TypeError("BOT_WAS_KICKED flag must be a bool"),
+        BadRequest("USER_NOT_FOUND: config key missing"),
+    ],
+)
+def test_a_marker_in_unrelated_text_is_not_suppressed(exc: BaseException) -> None:
+    assert exceptions.is_expected_telegram_refusal(exc) is False
+    assert classify._is_benign(exc) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Telegram says: [400 USER_NOT_FOUND] - no such user",
+        "Telegram says: [403 CHAT_WRITE_FORBIDDEN] - no rights",
+        "USER_NOT_FOUND",
+    ],
+)
+def test_an_anchored_rpc_token_is_still_suppressed(text: str) -> None:
+    assert exceptions.is_expected_telegram_refusal(RuntimeError(text)) is True
+
+
+def test_pagination_and_local_peer_miss_stay_reportable() -> None:
+    assert exceptions.is_expected_telegram_refusal(OffsetPeerIdInvalid()) is False
+    assert exceptions.is_expected_telegram_refusal(PeerIdInvalid()) is False
 
 
 def test_benign_suppresses_connectivity_and_circuit() -> None:

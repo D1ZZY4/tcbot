@@ -8,19 +8,21 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pyrogram import Client
 from pyrogram.enums import ChatMembersFilter
-from pyrogram.types import ChatPermissions
 
 from tcbot import database as db
 from tcbot.modules.helper import messages
 from tcbot.modules.helper.messages import send_log
+from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.connect_common import (
     harvest_admin_identities,
     harvest_tasks,
 )
+from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.utils.dispatch import (
     count_transient_errors,
     fan_out,
@@ -91,6 +93,28 @@ async def _protected_user_ids(user_ids: list[int]) -> set[int]:
     return protected
 
 
+async def _replay_allowed(bot: Client, user_id: int, trigger: str) -> bool:
+    """Strip a staff role before replay; only a proven Owner is skipped.
+
+    The demote gate is best effort on lookup failures, matching the other
+    enforcement paths. A protected Owner verdict is binding: a target promoted
+    after the decision was filed must not be banned with federation rank.
+    """
+    try:
+        role = await demote_before_enforcement(
+            bot, user_id, str(user_id), trigger=trigger
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Replay demote gate failed for user=%d", user_id)
+        return True
+    if role == "owner":
+        log.warning("Connect replay skips protected Owner uid=%d", user_id)
+        return False
+    return True
+
+
 class ConnectionReplayMixin:
     """Replay active moderation decisions into a newly connected group."""
 
@@ -104,8 +128,9 @@ class ConnectionReplayMixin:
         failed: list[int] = []
         while pending and monotonic() < deadline:
             chunk = pending[:_REPLAY_ROUND]
+            eligible = [uid for uid in chunk if await _replay_allowed(bot, uid, "ban")]
             results = await fan_out(
-                [bot.ban_chat_member(chat_id, uid) for uid in chunk]
+                [telegram_actions.ban_member(bot, chat_id, uid) for uid in eligible]
             )
             # * A circuit skip never reached Telegram. It is queued for repair
             # * below, so it must not inflate the operator's applied count.
@@ -117,7 +142,7 @@ class ConnectionReplayMixin:
             applied += len(results) - count_transient_errors(results) - skipped
             failed.extend(
                 uid
-                for uid, result in zip(chunk, results, strict=True)
+                for uid, result in zip(eligible, results, strict=True)
                 if isinstance(result, BaseException)
                 and not is_benign_telegram_error(result)
             )
@@ -129,21 +154,36 @@ class ConnectionReplayMixin:
         bot: Client, chat_id: int, mute_docs: list[ActiveMuteDoc], deadline: float
     ) -> tuple[int, list[ActiveMuteDoc]]:
         """Fan out every active federation mute into the new group."""
-        _mute_perms = ChatPermissions(can_send_messages=False)
         pending = list(mute_docs)
         applied = 0
         failed: list[ActiveMuteDoc] = []
         while pending and monotonic() < deadline:
             chunk = pending[:_REPLAY_ROUND]
+            eligible: list[ActiveMuteDoc] = []
+            for doc in chunk:
+                until = doc.get("until_date")
+                server_now = doc.get("server_now")
+                if not isinstance(server_now, datetime) or (
+                    isinstance(until, datetime)
+                    and not telegram_actions.mute_is_enforceable(
+                        until_date=until, server_now=server_now
+                    )
+                ):
+                    # * Without the server clock the floor cannot be proven;
+                    # * a nearly expired mute would become permanent. Let it
+                    # * expire on its own instead of imposing a false ban.
+                    continue
+                if await _replay_allowed(bot, int(doc.get("user_id", 0)), "mute"):
+                    eligible.append(doc)
             results = await fan_out(
                 [
-                    bot.restrict_chat_member(
+                    telegram_actions.mute_member(
+                        bot,
                         chat_id,
                         int(doc.get("user_id", 0)),
-                        permissions=_mute_perms,
                         until_date=doc.get("until_date"),
                     )
-                    for doc in chunk
+                    for doc in eligible
                 ]
             )
             # * A circuit skip never reached Telegram. It is queued for repair
@@ -156,7 +196,7 @@ class ConnectionReplayMixin:
             applied += len(results) - count_transient_errors(results) - skipped
             failed.extend(
                 doc
-                for doc, result in zip(chunk, results, strict=True)
+                for doc, result in zip(eligible, results, strict=True)
                 if isinstance(result, BaseException)
                 and not is_benign_telegram_error(result)
             )

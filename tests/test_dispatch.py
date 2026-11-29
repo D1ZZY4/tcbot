@@ -24,6 +24,7 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
     BadRequest,
     Forbidden,
     Timedout,
+    matches_expected_refusal_token,
 )
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.dispatch import (
@@ -40,6 +41,11 @@ from tcbot.utils.dispatch import (
 def test_benign_patterns_recognized() -> None:
     assert is_benign_telegram_error(BadRequest("USER_NOT_PARTICIPANT")) is True
     assert is_benign_telegram_error(BadRequest("CHAT_NOT_FOUND")) is True
+
+
+def test_a_deleted_target_is_a_no_op() -> None:
+    """A deactivated account cannot be banned again, so no retry can help."""
+    assert is_benign_telegram_error(BadRequest("INPUT_USER_DEACTIVATED")) is True
 
 
 def test_missing_admin_rights_is_not_benign() -> None:
@@ -85,13 +91,79 @@ def test_a_local_peer_resolution_failure_is_not_a_no_op() -> None:
     assert is_benign_telegram_error(local) is False
 
 
-def test_a_server_peer_refusal_is_still_benign() -> None:
-    """The same RPC code from Telegram means the target is genuinely absent."""
+def test_pagination_and_local_miss_are_not_expected_refusals() -> None:
+    """Only real server refusals are permanent operational outcomes."""
+    offset = OffsetPeerIdInvalid()
+    local = PeerIdInvalid()
+    assert is_permanent_telegram_error(offset) is False
+    assert is_permanent_telegram_error(local) is False
+    assert matches_expected_refusal_token(str(offset)) is False
+    assert is_benign_telegram_error(local) is False
+
+
+def test_a_marker_in_unrelated_prose_is_not_an_expected_refusal() -> None:
+    """A code bug that merely mentions a marker must stay reportable."""
+    assert matches_expected_refusal_token("USER_NOT_FOUND: config key missing") is False
+    assert (
+        matches_expected_refusal_token(
+            "Telegram says: [400 CHAT_WRITE_FORBIDDEN] - no posting rights"
+        )
+        is True
+    )
+
+
+def test_every_server_peer_refusal_is_a_real_failure() -> None:
+    """The 18/18 false-applied symptom cannot return."""
+    server = PeerIdInvalid(
+        raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
+    )
+    results = [server] * 18
+    groups = [{"chat_id": -100 - i, "title": str(i)} for i in range(18)]
+    outcome = summarize_fanout(groups, results, action="Ban", target_id=42)
+
+    assert outcome.applied == 0
+    assert outcome.failed == 18
+    assert len(outcome.transient) == 18
+
+
+def test_a_chat_write_refusal_does_not_ship_an_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    refused = BadRequest("Telegram says: [400 CHAT_WRITE_FORBIDDEN] - no rights")
+    groups = [{"chat_id": -100}, {"chat_id": -200}]
+    with caplog.at_level(logging.WARNING, logger="tcbot.utils.dispatch"):
+        outcome = summarize_fanout(groups, [None, refused], action="Ban", target_id=42)
+    assert outcome.applied == 1
+    assert outcome.failed == 1
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+def test_a_server_peer_refusal_is_a_terminal_failure() -> None:
+    """Telegram cannot address the target, so the action did not land."""
     server = PeerIdInvalid(
         raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
     )
     assert server.raw is not None
-    assert is_benign_telegram_error(server) is True
+    assert is_benign_telegram_error(server) is False
+    assert is_permanent_telegram_error(server) is True
+
+
+def test_an_expected_refusal_detail_is_recognized_for_report_severity() -> None:
+    """Stored Telegram outcomes are expected, not code incidents."""
+    assert (
+        matches_expected_refusal_token(
+            "Telegram says: [400 PEER_ID_INVALID] - the peer is invalid"
+        )
+        is True
+    )
+    assert (
+        matches_expected_refusal_token(
+            "Telegram says: [400 CHAT_ADMIN_REQUIRED] - not an admin"
+        )
+        is True
+    )
+    assert matches_expected_refusal_token("unexpected database failure") is False
+    assert matches_expected_refusal_token(None) is False
 
 
 def test_human_readable_refusal_recognized() -> None:

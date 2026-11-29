@@ -16,6 +16,7 @@ from tcbot.database import engine as db_engine
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     PollingConflictError,
     is_bad_request,
+    is_expected_telegram_refusal,
     is_forbidden,
     is_invalid_button_user,
     is_mtproto_auth_error,
@@ -71,7 +72,11 @@ def _benign(exc: BaseException | None) -> bool:
     if db_engine.is_pool_timeout(exc):
         return True
     msg = str(exc).lower()
-    return any(p in msg for p in _BENIGN_PATTERNS)
+    if any(p in msg for p in _BENIGN_PATTERNS):
+        return True
+    # * Expected group outcomes are visible in the ledger and summaries, but
+    # * they are not code incidents and must not ship an Error Report.
+    return is_expected_telegram_refusal(exc)
 
 
 def _is_benign(exc: BaseException | None) -> bool:

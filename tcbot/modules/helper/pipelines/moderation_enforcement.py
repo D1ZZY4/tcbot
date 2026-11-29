@@ -16,14 +16,19 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from pyrogram import Client
-from pyrogram.types import ChatPermissions
 
 from tcbot import database as db
 from tcbot.database.types import as_int
+from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.modules.helper.pipelines.errors.exceptions import flood_wait_delay
+from tcbot.modules.helper.pipelines.errors.exceptions import (
+    UnresolvableTarget,
+    flood_wait_delay,
+    matches_expected_refusal_token,
+)
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.dispatch import (
@@ -34,8 +39,11 @@ from tcbot.utils.dispatch import (
     throw_if_cancelled,
 )
 from tcbot.utils.logger import get_logger
-from tcbot.utils.time_and_date import to_utc, utc_now
+from tcbot.utils.time_and_date import to_utc
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 log = get_logger(__name__)
 
@@ -270,7 +278,16 @@ async def _process_run(
     # * force. Applying it would ban or mute a user after the deadline the
     # * moderator set; the revoke run cannot undo the time already served.
     if operation == "apply" and expiry is not None:
-        remaining = to_utc(expiry) - utc_now()
+        # * The clock comes from the same statement that decided the action
+        # * state, so it agrees with the views and the ledger's deadlines.
+        # * A run without that clock cannot prove the deadline has not passed.
+        server_now = action.get("server_now")
+        if not isinstance(server_now, datetime):
+            await db.enforcement_ledger.cancel_run(
+                run_id, error_detail="the run carries no server clock"
+            )
+            return
+        remaining = to_utc(expiry) - to_utc(server_now)
         if remaining <= timedelta(0):
             await db.enforcement_ledger.cancel_run(
                 run_id,
@@ -292,6 +309,28 @@ async def _process_run(
             run_id, error_detail="the action carries no target"
         )
         return
+    # ! CRITICAL: resolve the target once before fan-out. A numeric id with no
+    # ! addressable peer fails identically in every group; without this guard
+    # ! one unresolvable target produced 18 identical RPC pairs, false applied
+    # ! counts and spurious warn clearing. Kurigram's resolver already tries a
+    # ! zero-hash lookup and the message cache, so a miss here is terminal.
+    try:
+        await telegram_actions.resolve_target(bot, target_user_id)
+    except asyncio.CancelledError:
+        raise
+    except UnresolvableTarget as exc:
+        log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
+        await db.enforcement_ledger.cancel_run(run_id, error_detail=str(exc))
+        return
+    except Exception as exc:
+        # * A server peer refusal is permanent too. Without this branch it
+        # * reached the broad tick handler, became an ERROR incident and left
+        # * the run queued for another attempt every tick with no target.
+        if is_permanent_telegram_error(exc):
+            log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
+            await db.enforcement_ledger.cancel_run(run_id, error_detail=str(exc))
+            return
+        raise
     if operation == "apply":
         # * A stored run can be delivered long after the decision was filed:
         # * by the scheduled tick, /tcrepair, or connect replay. The direct
@@ -483,38 +522,16 @@ async def _deliver(
     async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
         if operation == "apply":
             if action_type == "ban":
-                await bot.ban_chat_member(chat_id, user_id)
+                await telegram_actions.ban_member(bot, chat_id, user_id)
             else:
-                await bot.restrict_chat_member(
-                    chat_id,
-                    user_id,
-                    permissions=ChatPermissions(can_send_messages=False),
-                    until_date=expires_at,
+                await telegram_actions.mute_member(
+                    bot, chat_id, user_id, until_date=expires_at
                 )
             return
         if action_type in ("ban", "kick"):
-            await bot.unban_chat_member(chat_id, user_id)
+            await telegram_actions.unban_member(bot, chat_id, user_id)
         else:
-            await bot.restrict_chat_member(
-                chat_id,
-                user_id,
-                permissions=ChatPermissions(
-                    can_send_messages=True,
-                    can_send_audios=True,
-                    can_send_documents=True,
-                    can_send_photos=True,
-                    can_send_videos=True,
-                    can_send_video_notes=True,
-                    can_send_voice_notes=True,
-                    can_send_polls=True,
-                    can_send_other_messages=True,
-                    can_add_web_page_previews=True,
-                    can_change_info=True,
-                    can_invite_users=True,
-                    can_pin_messages=True,
-                    can_manage_topics=True,
-                ),
-            )
+            await telegram_actions.unmute_member(bot, chat_id, user_id)
 
 
 def report_partial_failure(
@@ -524,18 +541,36 @@ def report_partial_failure(
     failed: int,
     total: int,
     run_id: int,
-    error_detail: str | None = None,
+    error_details: Sequence[str],
 ) -> None:
-    """Surface an incomplete durable delivery at ERROR level once per action.
+    """Surface an incomplete durable delivery at the right severity.
 
-    The executor prompts already tell the moderator that groups failed, but
-    only an ERROR record reaches the operator error channel. The stored target
-    detail becomes the attached exception so the report names the real refusal
-    instead of an unknown cause. Partial delivery is retryable, so this is an
-    operator signal, not a rollback.
+    Every failed target is inspected: a run is expected only when all of its
+    details name an operational refusal. One unexpected detail must reach the
+    error channel, otherwise a genuine bug beside an ordinary rights loss is
+    silently downgraded. An empty detail list stays reportable.
     """
     if failed <= 0:
         return
+    if error_details and all(matches_expected_refusal_token(d) for d in error_details):
+        log.warning(
+            "%s enforcement for user=%d left %d/%d group(s) refused (run %s): %s",
+            action,
+            target_id,
+            failed,
+            total,
+            run_id,
+            error_details[0],
+        )
+        return
+    unexpected = next(
+        (
+            detail
+            for detail in error_details
+            if not matches_expected_refusal_token(detail)
+        ),
+        "",
+    )
     log.error(
         "%s enforcement for user=%d left %d/%d group(s) failed (run %s)",
         action,
@@ -543,8 +578,50 @@ def report_partial_failure(
         failed,
         total,
         run_id,
-        exc_info=RuntimeError(error_detail) if error_detail else None,
+        exc_info=RuntimeError(unexpected) if unexpected else None,
     )
+
+
+def report_join_enforcement_failure(
+    *,
+    action: str,
+    user_id: int,
+    chat_id: int,
+    exc: BaseException,
+) -> bool:
+    """Log one join-time enforcement refusal and return True when it is benign.
+
+    The severity decision belongs with the other enforcement outcomes so a
+    rights loss or an unaddressable target is never shipped as a code incident.
+    Call from inside the ``except`` block: unexpected failures keep their live
+    traceback through ``log.exception``. A benign refusal needs no repair; a
+    permanent refusal stays visible in the ledger's durable record.
+    """
+    if is_benign_telegram_error(exc):
+        log.debug(
+            "%s on join was benign for uid=%d in chat=%d: %s",
+            action,
+            user_id,
+            chat_id,
+            exc,
+        )
+        return True
+    if is_permanent_telegram_error(exc):
+        log.warning(
+            "%s on join refused for uid=%d in chat=%d: %s",
+            action,
+            user_id,
+            chat_id,
+            exc,
+        )
+        return False
+    log.exception(
+        "%s on join failed for uid=%d in chat=%d",
+        action,
+        user_id,
+        chat_id,
+    )
+    return False
 
 
 async def _clear_landed_warns(user_id: int, chat_ids: list[int]) -> None:

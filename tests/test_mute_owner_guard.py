@@ -112,6 +112,55 @@ def test_a_target_promoted_to_owner_before_the_write_stops_the_mute(
     assert "refuse.mute.owner" not in str(prompts[0])
 
 
+def test_an_executor_demoted_during_the_gate_cannot_file_a_mute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The demote gate's awaits must be covered by a fresh rank check."""
+
+    async def _locale(_update: Any) -> str:
+        return "en-US"
+
+    async def _groups() -> list[dict[str, Any]]:
+        return [{"chat_id": 101, "title": "Group A"}]
+
+    state = {"executor": "moderator"}
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str | None:
+        return state["executor"] if user_id == 1 else None
+
+    async def _demote(*args: Any, **kwargs: Any) -> str | None:
+        state["executor"] = "user"
+        return None
+
+    written: list[tuple[Any, ...]] = []
+
+    async def _record(*args: Any, **kwargs: Any) -> tuple[int, int]:
+        written.append(args)
+        return 1, 55
+
+    async def _prompt(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(mute_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(mute_executor, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.mutes_db, "record_mute", _record)
+    monkeypatch.setattr(mute_executor, "safe_edit_message", _prompt)
+
+    bot = _FakeBot()
+    asyncio.run(
+        mute_executor.execute_mute(
+            bot,  # type: ignore[arg-type]
+            _FakeUpdate(),  # type: ignore[arg-type]
+            _meta(),  # type: ignore[arg-type]
+        )
+    )
+
+    assert written == []
+    assert bot.restricts == []
+
+
 def test_a_late_owner_verdict_cannot_hide_a_committed_mute(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

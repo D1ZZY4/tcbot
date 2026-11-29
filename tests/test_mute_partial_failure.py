@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -206,7 +206,11 @@ def test_unmute_total_failure_keeps_its_delivery_run(
         return "en-US"
 
     async def _active_mute(user_id: int) -> dict[str, Any]:
-        return {"user_id": user_id, "until_date": None}
+        return {
+            "user_id": user_id,
+            "until_date": None,
+            "server_now": datetime.now(UTC),
+        }
 
     async def _groups() -> list[dict[str, Any]]:
         return [

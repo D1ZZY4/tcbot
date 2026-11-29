@@ -23,13 +23,17 @@ from tcbot.modules.helper.messages import (
     replies,
     safe_edit_message,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.modules.helper.pipelines.errors.exceptions import is_user_unreachable
+from tcbot.modules.helper.pipelines.errors.exceptions import (
+    UnresolvableTarget,
+    is_user_unreachable,
+)
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
 from tcbot.modules.helper.rich.edit_msg import clear_markup
 from tcbot.utils.dispatch import (
     fan_out,
+    is_permanent_telegram_error,
     summarize_fanout,
     throw_if_cancelled,
 )
@@ -517,9 +521,8 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 group.get("chat_id", 0),
                 error,
             )
-        # * The durable path builds its exception from stored target fields,
-        # * so an incomplete delivery reaches the operator error channel with
-        # * the real refusal attached. The legacy fan-out path below already
+        # * Stored target details feed the shared reporter: expected refusals
+        # * are a WARNING, unexpected ones an ERROR. The legacy fan-out below
         # * reports through summarize_fanout().
         moderation_enforcement.report_partial_failure(
             action="Ban",
@@ -527,18 +530,44 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             failed=failed,
             total=total,
             run_id=enforcement_run_id,
-            error_detail=str(transient[0][1]) if transient else None,
+            error_details=[str(exc) for _, exc in transient],
         )
     else:
-        # * Legacy callers without a queued run keep the direct fan-out.
-        results = await fan_out(
-            [bot.ban_chat_member(grp["chat_id"], target_id) for grp in groups]
-        )
-        outcome = summarize_fanout(groups, results, action="Ban", target_id=target_id)
-        applied = outcome.applied
-        total = outcome.total
-        failed = outcome.failed
-        transient = list(outcome.transient)
+        # * Legacy callers without a queued run keep the direct fan-out, but
+        # * an unaddressable target is still one terminal decision, not one
+        # * failed RPC in every group.
+        try:
+            await telegram_actions.resolve_target(bot, target_id)
+        except asyncio.CancelledError:
+            raise
+        except UnresolvableTarget as exc:
+            log.warning("Ban not delivered: %s", exc)
+            applied = 0
+            total = len(groups)
+            failed = total
+            transient = [(grp, exc) for grp in groups]
+        except Exception as exc:
+            if not is_permanent_telegram_error(exc):
+                raise
+            log.warning("Ban not delivered: %s", exc)
+            applied = 0
+            total = len(groups)
+            failed = total
+            transient = [(grp, exc) for grp in groups]
+        else:
+            results = await fan_out(
+                [
+                    telegram_actions.ban_member(bot, grp["chat_id"], target_id)
+                    for grp in groups
+                ]
+            )
+            outcome = summarize_fanout(
+                groups, results, action="Ban", target_id=target_id
+            )
+            applied = outcome.applied
+            total = outcome.total
+            failed = outcome.failed
+            transient = list(outcome.transient)
     log.info(
         "Ban enforced: target=%d applied=%d/%d pending=%d",
         target_id,

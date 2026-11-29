@@ -10,7 +10,6 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from pyrogram import Client
-from pyrogram.types import ChatPermissions
 
 from tcbot import cfg
 from tcbot import database as db
@@ -23,8 +22,9 @@ from tcbot.modules.helper.messages import (
     safe_edit_message,
     send_log,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
+from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
@@ -32,6 +32,7 @@ from tcbot.modules.helper.pipelines.proof_post import (
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import (
     fan_out,
+    is_permanent_telegram_error,
     summarize_fanout,
     throw_if_cancelled,
 )
@@ -62,7 +63,6 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
     prompt_chat = meta.get("mute_prompt_chat")
     prompt_id = meta.get("mute_prompt_id")
     dur_str = fmt_duration(duration, locale)
-    perms = ChatPermissions(can_send_messages=False)
     admin_fname = meta.get("mute_admin_fname", "Admin")
     chat_id = ctx.effective_chat.id if ctx.effective_chat else None
     if chat_id is None:
@@ -178,6 +178,30 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
+    # * The demote gate reads and writes a role and sends a log and a DM. None
+    # * of those awaits was covered by the gate after the proof upload, so a
+    # * moderator demoted in that window could still file a federation mute.
+    # * Re-run the gate before the decision write, while it can still be stopped.
+    late_refusal = await guards.enforcement_refusal(
+        admin_id,
+        target_id,
+        min_role="moderator",
+        action="Mute",
+        locale=locale,
+    )
+    if late_refusal is not None:
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            late_refusal,
+            parse_mode=None,
+            reply_markup=None,
+            log_level="debug",
+            log_label="execute_mute rank-refusal after demote",
+            catch_all=True,
+        )
+        return
 
     # * The decision lands before the fan-out: no group is touched on a
     # * database failure. The decision and the live state are one record,
@@ -233,11 +257,10 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
-    # * The pre-write gate above is the only protected-target check that can
-    # * still stop this mute. The decision and its durable run are already
-    # * committed here, so a later "owner" verdict could not retract them and
-    # * would only tell the moderator the action was refused while the worker
-    # * delivered it. Ban and warn follow the same single pre-write gate.
+    # * The last protected-target check that could stop this mute ran after
+    # * the demote gate and before the write. The decision and its durable run
+    # * are now committed, so no later verdict can retract them without telling
+    # * the moderator the action was refused while the worker delivered it.
     total = len(groups)
     failed = 0
     pending = 0
@@ -274,27 +297,44 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             failed=failed,
             total=total,
             run_id=run_id,
-            error_detail=(
-                str(failed_targets[0].get("last_error_detail") or "")
-                if failed_targets
-                else None
-            ),
+            error_details=[
+                str(target.get("last_error_detail") or "") for target in failed_targets
+            ],
         )
     else:
-        restrict_coros = [
-            bot.restrict_chat_member(
-                grp.get("chat_id", 0),
-                target_id,
-                permissions=perms,
-                until_date=until,
+        try:
+            await telegram_actions.resolve_target(bot, target_id)
+        except asyncio.CancelledError:
+            raise
+        except UnresolvableTarget as exc:
+            log.warning("Mute not delivered: %s", exc)
+            total = len(groups)
+            failed = total
+            failed_targets = groups
+        except Exception as exc:
+            if not is_permanent_telegram_error(exc):
+                raise
+            log.warning("Mute not delivered: %s", exc)
+            total = len(groups)
+            failed = total
+            failed_targets = groups
+        else:
+            restrict_coros = [
+                telegram_actions.mute_member(
+                    bot,
+                    int(grp.get("chat_id", 0)),
+                    target_id,
+                    until_date=until,
+                )
+                for grp in groups
+            ]
+            results = await fan_out(restrict_coros)
+            outcome = summarize_fanout(
+                groups, results, action="Mute", target_id=target_id
             )
-            for grp in groups
-        ]
-        results = await fan_out(restrict_coros)
-        outcome = summarize_fanout(groups, results, action="Mute", target_id=target_id)
-        total = outcome.total
-        failed = outcome.failed
-        failed_targets = [grp for grp, _exc in outcome.transient]
+            total = outcome.total
+            failed = outcome.failed
+            failed_targets = [grp for grp, _exc in outcome.transient]
     proof_link: str | None = proof_upload.link if proof_upload else None
     proof_btn = buttons.action_proof_btn(target_id, proof_link, locale)
     transient = [(grp, RuntimeError("delivery failed")) for grp in failed_targets]

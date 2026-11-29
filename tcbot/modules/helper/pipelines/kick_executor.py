@@ -21,13 +21,18 @@ from tcbot.modules.helper.messages import (
     safe_edit_message,
     send_log,
 )
+from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
 from tcbot.modules.helper.scope import flow_scope
-from tcbot.utils.dispatch import is_benign_telegram_error, throw_if_cancelled
+from tcbot.utils.dispatch import (
+    is_benign_telegram_error,
+    is_permanent_telegram_error,
+    throw_if_cancelled,
+)
 from tcbot.utils.i18n import Safe, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
@@ -209,9 +214,36 @@ async def execute_kick(
                 parse_mode=None,
             )
             return
+        # * The demote gate awaits a fresh role read, a role write, a log send
+        # * and a DM. Those awaits are not covered by the gate after the proof
+        # * upload, so a moderator demoted in that window could still land the
+        # * kick. Re-run the gate before touching Telegram and fail the audit
+        # * row when it refuses.
+        late_refusal = await guards.enforcement_refusal(
+            admin_id,
+            target_id,
+            min_role="moderator",
+            action="Kick",
+            locale=locale,
+        )
+        if late_refusal is not None:
+            try:
+                await db.kicks_db.mark_kick_failed(kick_action_id)
+            except Exception:
+                log.exception(
+                    "Kick status ctx failed on late rank refusal for action=%s",
+                    kick_action_id,
+                )
+            await reply_rich(
+                msg,
+                late_refusal,
+                log_label="execute_kick rank-refusal after demote",
+                parse_mode=None,
+            )
+            return
         try:
             await asyncio.wait_for(
-                ctx.bot.ban_chat_member(chat_id, target_id),
+                telegram_actions.ban_member(ctx.bot, chat_id, target_id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
         except TimeoutError:
@@ -246,7 +278,7 @@ async def execute_kick(
         # * "kicked" while the user is still banned.
         unban_result, log_send_result = await asyncio.gather(
             asyncio.wait_for(
-                ctx.bot.unban_chat_member(chat_id, target_id),
+                telegram_actions.unban_member(ctx.bot, chat_id, target_id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             ),
             send_log(
@@ -268,7 +300,7 @@ async def execute_kick(
             )
             try:
                 await asyncio.wait_for(
-                    ctx.bot.unban_chat_member(chat_id, target_id),
+                    telegram_actions.unban_member(ctx.bot, chat_id, target_id),
                     timeout=TELEGRAM_ACTION_TIMEOUT,
                 )
                 log.info("kick unban retry succeeded for target=%d", target_id)
@@ -367,13 +399,18 @@ async def execute_kick(
             # * the durable reconcile run before the cancellation propagates.
             await _queue_unban_repair()
         raise
-    except Exception:
+    except Exception as exc:
         # * Ban failed while the proof upload may still be in flight: cancel
         # * it so no orphan upload outlives this executor.
         if proof_task is not None and not proof_task.done():
             proof_task.cancel()
             await asyncio.gather(proof_task, return_exceptions=True)
-        log.exception("Kick failed for %s in %s", target_id, chat_id)
+        # * An unaddressable target or lost right is an expected outcome.
+        # * It stays visible in the failed audit row without an Error Report.
+        if is_permanent_telegram_error(exc):
+            log.warning("Kick not delivered for %s in %s: %s", target_id, chat_id, exc)
+        else:
+            log.exception("Kick failed for %s in %s", target_id, chat_id)
         if kick_action_id is not None and not kick_delivered:
             try:
                 await db.kicks_db.mark_kick_failed(kick_action_id)

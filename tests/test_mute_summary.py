@@ -25,6 +25,9 @@ class _Bot:
     ) -> None:
         self.edits.append(str(getattr(rich_message, "html", "") or rich_message))
 
+    async def resolve_peer(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
     async def restrict_chat_member(self, *args: Any, **kwargs: Any) -> None:
         return None
 

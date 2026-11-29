@@ -20,6 +20,7 @@ from tcbot.utils.time_and_date import utc_now
 class _Log:
     def __init__(self) -> None:
         self.errors: list[tuple[str, dict[str, Any]]] = []
+        self.warnings: list[str] = []
 
     def debug(self, *_args: Any, **_kwargs: Any) -> None:
         return None
@@ -27,8 +28,8 @@ class _Log:
     def info(self, *_args: Any, **_kwargs: Any) -> None:
         return None
 
-    def warning(self, *_args: Any, **_kwargs: Any) -> None:
-        return None
+    def warning(self, msg: str, *args: Any, **_kwargs: Any) -> None:
+        self.warnings.append(msg % args if args else msg)
 
     def exception(self, *_args: Any, **_kwargs: Any) -> None:
         return None
@@ -187,8 +188,9 @@ async def test_a_partial_enforcement_reports_its_actual_error(
 
     await ban_executor.execute_ban(_Bot(), [], _meta())  # type: ignore[arg-type]
 
-    failures = [entry for entry in log.errors if "left 1/2 group" in entry[0]]
-    assert len(failures) == 1
-    exc_info = failures[0][1].get("exc_info")
-    assert isinstance(exc_info, BaseException)
-    assert "CHAT_ADMIN_REQUIRED" in str(exc_info)
+    # * A missing right is an expected group outcome: visible as a warning,
+    # * with the stored refusal in the text, never an operator error incident.
+    assert log.errors == []
+    refusals = [line for line in log.warnings if "left 1/2 group" in line]
+    assert len(refusals) == 1
+    assert "CHAT_ADMIN_REQUIRED" in refusals[0]

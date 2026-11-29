@@ -17,11 +17,12 @@ from tcbot.modules.helper import buttons, guards, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich, send_log
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import (
     Demote,
     demote_before_enforcement,
 )
+from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
@@ -30,6 +31,7 @@ from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import (
     fan_out,
     is_benign_telegram_error,
+    is_permanent_telegram_error,
     summarize_fanout,
     throw_if_cancelled,
 )
@@ -438,30 +440,55 @@ async def execute_warn(
                 failed=failed_count,
                 total=total_groups,
                 run_id=ban_run_id,
-                error_detail=str(transient[0][1]) if transient else None,
+                error_details=[str(exc) for _, exc in transient],
             )
         else:
-            ban_results = await fan_out(
-                [ctx.bot.ban_chat_member(grp["chat_id"], target_id) for grp in groups]
-            )
-            outcome = summarize_fanout(
-                groups, ban_results, action="Warn threshold ban", target_id=target_id
-            )
-            total_groups = outcome.total
-            applied = outcome.applied
-            failed_count = outcome.failed
-            transient = list(outcome.transient)
-            # * A benign refusal (bot removed, chat gone) means there is nobody
-            # * to warn any more, so the group counts as landed here, matching
-            # * summarize_fanout() and landed_report_chat_ids() on the queued
-            # * path. Excluding it would leave an at-limit warning behind that
-            # * re-fires a federation ban after the next unban.
-            landed_chat_ids = [
-                int(grp["chat_id"])
-                for grp, result in zip(groups, ban_results, strict=True)
-                if not isinstance(result, BaseException)
-                or is_benign_telegram_error(result)
-            ]
+            try:
+                await telegram_actions.resolve_target(ctx.bot, target_id)
+            except asyncio.CancelledError:
+                raise
+            except UnresolvableTarget as exc:
+                log.warning("Warn threshold ban not delivered: %s", exc)
+                total_groups = len(groups)
+                applied = 0
+                failed_count = total_groups
+                transient = [(grp, exc) for grp in groups]
+                landed_chat_ids = []
+            except Exception as exc:
+                if not is_permanent_telegram_error(exc):
+                    raise
+                log.warning("Warn threshold ban not delivered: %s", exc)
+                total_groups = len(groups)
+                applied = 0
+                failed_count = total_groups
+                transient = [(grp, exc) for grp in groups]
+                landed_chat_ids = []
+            else:
+                ban_results = await fan_out(
+                    [
+                        telegram_actions.ban_member(ctx.bot, grp["chat_id"], target_id)
+                        for grp in groups
+                    ]
+                )
+                outcome = summarize_fanout(
+                    groups,
+                    ban_results,
+                    action="Warn threshold ban",
+                    target_id=target_id,
+                )
+                total_groups = outcome.total
+                applied = outcome.applied
+                failed_count = outcome.failed
+                transient = list(outcome.transient)
+                # * A benign refusal (bot removed, chat gone) means there is
+                # * nobody to warn any more, so the group counts as landed,
+                # * matching landed_report_chat_ids() on the queued path.
+                landed_chat_ids = [
+                    int(grp["chat_id"])
+                    for grp, result in zip(groups, ban_results, strict=True)
+                    if not isinstance(result, BaseException)
+                    or is_benign_telegram_error(result)
+                ]
         # * ban_id only proves a decision row exists; it does not prove the
         # * ban landed anywhere. When every target fails permanently there is
         # * no enforcement even though the decision was recorded, so success

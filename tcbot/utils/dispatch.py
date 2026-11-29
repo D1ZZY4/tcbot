@@ -13,15 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 from pyrogram.errors import (
     OffsetPeerIdInvalid,
-    PeerIdInvalid,
     ReplyMessageIdInvalid,
     UserIsBot,
 )
 
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     TRANSPORT_TIMEOUT_ERRORS,
+    UnresolvableTarget,
     is_api_refusal,
     is_bad_request,
+    is_local_peer_miss_or_pagination,
 )
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.logger import get_logger
@@ -52,11 +53,11 @@ _BENIGN_BAD_REQUEST_SUBSTRINGS: tuple[str, ...] = (
     "USER_NOT_PARTICIPANT",  # user was not in the target group
     "USER_ID_INVALID",  # bad user id at protocol level
     "CHAT_NOT_FOUND",  # group was deleted
-    "PEER_ID_INVALID",  # user or chat id rejected by Telegram
     "USER_NOT_FOUND",  # Telegram does not know the user
     "USER_IS_BOT",  # bot users cannot be banned/muted/etc.
     "USER_IS_ANONYMOUS",  # GroupAnonymousBot placeholder
     "PARTICIPANT_ID_INVALID",  # user not a participant of the chat
+    "INPUT_USER_DEACTIVATED",  # the target account was deleted
 )
 
 # * Substrings that mean the action did not land and a retry cannot fix it:
@@ -71,6 +72,10 @@ _PERMANENT_BAD_REQUEST_SUBSTRINGS: tuple[str, ...] = (
     "NOT_ENOUGH_RIGHTS",  # bot lacks the right the operation needs
     "BOT_WAS_KICKED",  # bot is no longer a member of the chat
     "BOT_IS_NOT_A_MEMBER",  # bot was removed from the chat
+    # * A server peer refusal means Telegram cannot address the target at all.
+    # * It is terminal, not a no-op: the action did not land anywhere. The
+    # * local variant with no raw response is handled by UnresolvableTarget.
+    "PEER_ID_INVALID",
 )
 
 
@@ -346,16 +351,9 @@ def is_benign_telegram_error(exc: BaseException) -> bool:
     A missing
     permission is not benign; see :func:`is_permanent_telegram_error`.
     """
-    # * OFFSET_PEER_ID_INVALID normalizes to a string containing PEERIDINVALID
-    # * but is a pagination error, not a no-op moderation target.
-    if isinstance(exc, OffsetPeerIdInvalid):
-        return False
-    # ! CRITICAL: Kurigram raises PeerIdInvalid locally when the cached access
-    # * hash of a peer is missing, before any request reaches Telegram. Such a
-    # * delivery did not happen and must count as a failure, unlike the server
-    # * refusal with the same code, where the target is genuinely absent. Only
-    # * a server error carries the raw RPC response.
-    if isinstance(exc, PeerIdInvalid) and getattr(exc, "raw", None) is None:
+    # ! CRITICAL: a pagination error or a local peer miss never reached Telegram
+    # ! and must stay a reportable failure. One owner decides both classifiers.
+    if is_local_peer_miss_or_pagination(exc):
         return False
     if isinstance(exc, UserIsBot):
         return True
@@ -375,6 +373,12 @@ def is_permanent_telegram_error(exc: BaseException) -> bool:
     records a terminal failure instead of scheduling another attempt. An
     operator has to restore the bot's access before the delivery can work.
     """
+    if isinstance(exc, UnresolvableTarget):
+        return True
+    # ! CRITICAL: pagination errors and raw-free local misses never reached
+    # ! Telegram and must stay reportable. One owner decides both classifiers.
+    if is_local_peer_miss_or_pagination(exc):
+        return False
     if is_api_refusal(exc):
         normalized = _normalize(str(exc).upper())
         for target in _PERMANENT_NORMALIZED:
@@ -445,19 +449,21 @@ def transient_groups(
 
 
 def first_transient_error(results: Sequence[object]) -> BaseException | None:
-    """Return the first non-benign failure in *results*, or None.
+    """Return the first failure that is neither benign nor permanent, or None.
 
     Used to attach a representative exception as ``exc_info`` to the
     error-level fan-out summary so the error reporter classifies the
     record by its real type and shows a traceback instead of the
-    misleading "[?] Unknown / Needs a code fix" label. Only non-benign
-    (transient) failures qualify; benign refusals are not reportable
-    failures.
+    misleading "[?] Unknown / Needs a code fix" label. Expected Telegram
+    refusals (missing rights, unaddressable target, absent participant)
+    are real failures for counting, but they are not code incidents and
+    must not reach the operator error channel.
     """
     for r in results:
         if (
             isinstance(r, BaseException)
             and not is_benign_telegram_error(r)
+            and not is_permanent_telegram_error(r)
             and not is_circuit_skip(r)
         ):
             return r
@@ -482,14 +488,27 @@ def log_fanout_error(
     """
     failed = count_transient_errors(results)
     if failed:
-        log.error(
-            "%s fan-out had %d/%d transient failures for target=%d",
-            action,
-            failed,
-            total,
-            target_id,
-            exc_info=first_transient_error(results),
-        )
+        reportable = first_transient_error(results)
+        if reportable is None:
+            # * Missing rights and unaddressable targets are expected group
+            # * outcomes. They stay visible in the per-group warnings and the
+            # * applied summary, but they are not code incidents.
+            log.warning(
+                "%s fan-out had %d/%d expected refusals for target=%d",
+                action,
+                failed,
+                total,
+                target_id,
+            )
+        else:
+            log.error(
+                "%s fan-out had %d/%d transient failures for target=%d",
+                action,
+                failed,
+                total,
+                target_id,
+                exc_info=reportable,
+            )
     return failed
 
 

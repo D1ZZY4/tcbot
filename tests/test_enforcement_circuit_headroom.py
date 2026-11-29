@@ -17,6 +17,9 @@ from tcbot.utils import circuit_breaker as _cb
 
 
 class _FakeBot:
+    async def resolve_peer(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
     async def unban_chat_member(self, *_args: Any, **_kwargs: Any) -> bool:
         return True
 

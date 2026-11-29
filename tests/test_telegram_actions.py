@@ -1,0 +1,166 @@
+# © Copyright 2024 - 2026 Transsion Core
+# © Copyright 2024 - 2026 Dizzy
+# © Copyright 2026 Ave Labs
+
+"""Canonical enforcement primitives decide an unresolvable target exactly once."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from pyrogram import raw
+from pyrogram.errors import PeerIdInvalid
+from pyrogram.raw.types import RpcError
+
+from tcbot.modules.helper.pipelines import telegram_actions
+from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
+
+
+class _FakeBot:
+    def __init__(self, peer: Any, *, miss: bool = True) -> None:
+        self.peer = peer
+        self.miss = miss
+        self.queries: list[Any] = []
+        self.banned: list[tuple[int, int]] = []
+        self.unbans: list[tuple[int, int]] = []
+        self.restricted: list[tuple[int, int, Any, Any]] = []
+
+    async def resolve_peer(self, chat_id: int) -> Any:
+        if self.miss:
+            raise PeerIdInvalid()
+        return self.peer
+
+    async def invoke(self, query: Any) -> Any:
+        self.queries.append(query)
+        return None
+
+    async def ban_chat_member(self, chat_id: int, user_id: int) -> None:
+        if self.miss:
+            raise PeerIdInvalid()
+        self.banned.append((chat_id, user_id))
+
+    async def unban_chat_member(self, chat_id: int, user_id: int) -> None:
+        if self.miss:
+            raise PeerIdInvalid()
+        self.unbans.append((chat_id, user_id))
+
+    async def restrict_chat_member(
+        self,
+        chat_id: int,
+        user_id: int,
+        *,
+        permissions: Any = None,
+        until_date: Any = None,
+    ) -> None:
+        if self.miss:
+            raise PeerIdInvalid()
+        self.restricted.append((chat_id, user_id, permissions, until_date))
+
+
+def _calls(operation: str, bot: _FakeBot) -> Any:
+    calls = {
+        "ban": lambda: telegram_actions.ban_member(bot, -100, 9),
+        "unban": lambda: telegram_actions.unban_member(bot, -100, 9),
+        "mute": lambda: telegram_actions.mute_member(bot, -100, 9),
+        "unmute": lambda: telegram_actions.unmute_member(bot, -100, 9),
+    }
+    return calls[operation]()
+
+
+@pytest.mark.parametrize("operation", ["ban", "unban", "mute", "unmute"])
+def test_a_local_peer_miss_is_one_terminal_outcome(operation: str) -> None:
+    """No zero-hash route exists: an unmet id cannot be enforced anywhere."""
+    bot = _FakeBot(None)
+
+    with pytest.raises(UnresolvableTarget):
+        asyncio.run(_calls(operation, bot))  # type: ignore[arg-type]
+
+    assert bot.queries == []
+    assert bot.banned == []
+    assert bot.unbans == []
+    assert bot.restricted == []
+
+
+def test_a_resolved_target_keeps_the_kurigram_wrapper() -> None:
+    """The high-level method stays the primary path when it succeeds."""
+    bot = _FakeBot(None, miss=False)
+
+    asyncio.run(telegram_actions.ban_member(bot, -123456, 9))  # type: ignore[arg-type]
+
+    assert bot.queries == []
+    assert bot.banned == [(-123456, 9)]
+
+
+@pytest.mark.parametrize("operation", ["ban", "unban", "mute", "unmute"])
+def test_a_server_peer_refusal_propagates_unchanged(operation: str) -> None:
+    """A real Telegram refusal is not converted into a local terminal result."""
+    bot = _FakeBot(None, miss=False)
+
+    async def _raise(*_args: Any, **_kwargs: Any) -> None:
+        raise PeerIdInvalid(
+            raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
+        )
+
+    methods = {
+        "ban": "ban_chat_member",
+        "unban": "unban_chat_member",
+        "mute": "restrict_chat_member",
+        "unmute": "restrict_chat_member",
+    }
+    setattr(bot, methods[operation], _raise)
+
+    with pytest.raises(PeerIdInvalid) as caught:
+        asyncio.run(_calls(operation, bot))  # type: ignore[arg-type]
+    assert caught.value.raw is not None
+    assert bot.queries == []
+
+
+def test_preflight_proves_the_target_is_addressable_once() -> None:
+    """A federation run resolves a target before touching any group."""
+    bot = _FakeBot(None, miss=False)
+    assert asyncio.run(telegram_actions.resolve_target(bot, 9)) is None  # type: ignore[arg-type]
+
+    with pytest.raises(UnresolvableTarget):
+        asyncio.run(telegram_actions.resolve_target(_FakeBot(None), 9))  # type: ignore[arg-type]
+
+
+def test_preflight_rejects_a_from_message_min_peer() -> None:
+    """A bot cannot reliably ban a target addressed only through a message."""
+    peer = raw.types.InputPeerUserFromMessage(
+        peer=raw.types.InputPeerChannel(channel_id=1, access_hash=2),
+        msg_id=7,
+        user_id=9,
+    )
+    bot = _FakeBot(peer, miss=False)
+
+    with pytest.raises(UnresolvableTarget):
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert bot.queries == []
+
+
+def test_a_nearly_expired_mute_is_not_enforceable() -> None:
+    """Telegram reads a sub-30-second restriction as permanent."""
+    now = datetime.now(UTC)
+    assert (
+        telegram_actions.mute_is_enforceable(
+            until_date=now + timedelta(days=1), server_now=now
+        )
+        is True
+    )
+    assert (
+        telegram_actions.mute_is_enforceable(
+            until_date=now + timedelta(seconds=10), server_now=now
+        )
+        is False
+    )
+    assert (
+        telegram_actions.mute_is_enforceable(
+            until_date=now - timedelta(seconds=1), server_now=now
+        )
+        is False
+    )
+    assert telegram_actions.mute_is_enforceable(until_date=None, server_now=now) is True

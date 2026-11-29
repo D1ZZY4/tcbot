@@ -275,6 +275,53 @@ def test_the_kick_executor_refuses_on_a_role_lookup_failure(
     assert order == []
 
 
+def test_the_kick_executor_rechecks_an_executor_demoted_during_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A demotion during the demote gate must still stop the kick."""
+    order: list[str] = []
+    ctx = _install_kick_doubles(monkeypatch, order)
+
+    async def _log_kick(*args: Any, **kwargs: Any) -> int:
+        order.append("log_kick")
+        return 77
+
+    state = {"executor": "developer"}
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str | None:
+        return state["executor"] if user_id == 111 else None
+
+    async def _demote(*args: Any, **kwargs: Any) -> str | None:
+        order.append("demote")
+        # * The gate awaits a role read, a write, a log send and a DM before
+        # * this executor loses rank; only a fresh check can catch that.
+        state["executor"] = "user"
+        return None
+
+    failed: list[int | None] = []
+
+    async def _mark_failed(action_id: int) -> None:
+        failed.append(action_id)
+
+    monkeypatch.setattr(db.kicks_db, "log_kick", _log_kick)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(kick_executor, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
+
+    asyncio.run(
+        kick_executor.execute_kick(
+            _FakeUpdate(_FakeMsg()),  # type: ignore[arg-type]
+            ctx,  # type: ignore[arg-type]
+            999,
+            "Target",
+            "spam",
+        )
+    )
+
+    assert order == ["log_kick", "demote"]
+    assert failed == [77]
+
+
 # ──────────────────────────── The ban executor ──────────────────────── #
 
 

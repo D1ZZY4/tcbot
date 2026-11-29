@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pyrogram import Client, ContinuePropagation, filters
 from pyrogram.enums import ChatMemberStatus
-from pyrogram.types import Chat, ChatPermissions, Message, User
+from pyrogram.types import Chat, Message, User
 
 from tcbot import cfg
 from tcbot import database as db
@@ -36,8 +37,13 @@ from tcbot.modules.helper.messages import (
     reply_rich_result,
     send_text,
 )
+from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.utils.dispatch import is_benign_telegram_error, throw_if_cancelled
+from tcbot.utils.dispatch import (
+    is_benign_telegram_error,
+    is_permanent_telegram_error,
+    throw_if_cancelled,
+)
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
@@ -127,12 +133,10 @@ async def _send_join_ban_notices(
     *,
     reply_to: Message | None,
 ) -> None:
-    """Send the group notice and the target DM for a ban enforced on join.
+    """Send the group notice and target DM for a ban enforced on join.
 
-    The group notice names the identity and carries the log, proof, and
-    appeal links. The DM carries the community, the group, the reason, and
-    the same links, but it never repeats the group wording. A missing log or
-    proof reference drops only its own button.
+    The group notice carries identity and links; the DM carries community,
+    group and reason. A missing reference drops only its own button.
     """
     proof_id = int(ban.get("proof_message_id") or 0)
     log_id = int(ban.get("log_message_id") or 0)
@@ -156,11 +160,8 @@ async def _send_join_ban_notices(
         username=f"@{member.username}" if member.username else "-",
         ban=Safe(code(ban_id)) if ban_id else "-",
     )
-    # * The DM goes to the banned member, so it follows their locale, not
-    # * the group's. Every other ban DM resolves the recipient this way.
     dm_locale = await locale_for_user(member.id)
-    # * Build both sends after the last await: a cancellation while resolving
-    # * the recipient's locale would otherwise abandon an unawaited coroutine.
+    # * Build both sends after the last await so cancellation cannot abandon one.
     group_send = (
         reply_rich_result(reply_to, group_text, reply_markup=keyboard)
         if reply_to is not None
@@ -295,14 +296,14 @@ async def _fail_closed_join(
     """
     try:
         await asyncio.wait_for(
-            bot.ban_chat_member(chat_id, user_id), timeout=TELEGRAM_ACTION_TIMEOUT
+            telegram_actions.ban_member(bot, chat_id, user_id),
+            timeout=TELEGRAM_ACTION_TIMEOUT,
         )
     except asyncio.CancelledError:
         raise
     except TimeoutError:
-        # * A client deadline only cancels the local RPC: Telegram may still
-        # * have applied the ban. Queue the same repair as a landed ban,
-        # * because an unban of a user who is not banned is benign.
+        # * A deadline cancels only the local RPC; queue the same repair as a
+        # * landed ban because unbanning a non-banned user is benign.
         log.warning(
             "Fail-closed removal timed out on %s for uid=%d in chat=%d; "
             "the ban may have landed",
@@ -312,32 +313,34 @@ async def _fail_closed_join(
         )
         await _repair_failed_removal(chat_id, user_id, source)
         return
-    except Exception:
-        # * A definite refusal means the ban never landed, so there is
-        # * nothing to undo or repair.
-        log.exception(
-            "Fail-closed removal failed on %s for uid=%d in chat=%d",
-            source,
-            user_id,
-            chat_id,
-        )
+    except Exception as exc:
+        # * A definite refusal means nothing landed; a permanent rights loss
+        # * still needs a durable, visible record.
+        if moderation_enforcement.report_join_enforcement_failure(
+            action=f"Fail-closed removal ({source})",
+            user_id=user_id,
+            chat_id=chat_id,
+            exc=exc,
+        ):
+            return
+        if is_permanent_telegram_error(exc):
+            await _repair_failed_removal(chat_id, user_id, source)
         return
 
     try:
         await asyncio.wait_for(
-            bot.unban_chat_member(chat_id, user_id),
+            telegram_actions.unban_member(bot, chat_id, user_id),
             timeout=TELEGRAM_ACTION_TIMEOUT,
         )
     except asyncio.CancelledError:
         await _repair_failed_removal(chat_id, user_id, source)
         raise
     except Exception as first_exc:
-        # * A transient refusal or deadline must not strand the member. One
-        # * bounded retry covers the common case; a benign refusal means they
-        # * are already absent and needs no repair.
+        # * One bounded retry covers a transient refusal; a benign one means
+        # * the member is already absent.
         try:
             await asyncio.wait_for(
-                bot.unban_chat_member(chat_id, user_id),
+                telegram_actions.unban_member(bot, chat_id, user_id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
         except asyncio.CancelledError:
@@ -354,6 +357,17 @@ async def _fail_closed_join(
                     chat_id,
                     second_exc,
                 )
+            elif is_permanent_telegram_error(first_exc) and is_permanent_telegram_error(
+                second_exc
+            ):
+                log.warning(
+                    "Fail-closed unban refused twice on %s for uid=%d in chat=%d: %s",
+                    source,
+                    user_id,
+                    chat_id,
+                    second_exc,
+                )
+                await _repair_failed_removal(chat_id, user_id, source)
             else:
                 log.exception(
                     "Fail-closed unban failed twice on %s for uid=%d in chat=%d",
@@ -407,9 +421,8 @@ async def _handle_member(
     # ! CRITICAL: a cancelled read must propagate, never degrade into a
     # ! clean greet: shutdown would otherwise welcome a banned joiner.
     throw_if_cancelled((harvest_r, ban, mute))
-    # * An unverifiable ban state is not a clean join: remove the member so a
-    # * later join is checked against a healthy database. Staying silent while
-    # * leaving them in the group would let a banned user in during an outage.
+    # * An unverifiable ban is not a clean join: remove the member so a later
+    # * join is checked against a healthy database.
     if isinstance(ban, BaseException):
         log.error(
             "get_active_ban failed on join for uid=%d: %s",
@@ -446,28 +459,30 @@ async def _handle_member(
         return
 
     if ban:
-        # * Best-effort demote keeps the role-vs-state invariant (a
-        # * banned user must not hold a federation role). Enforcement runs
-        # * unless the verdict names the protected Owner, which the guard
-        # * below skips.
+        # * Best-effort demote keeps a banned user from holding a federation
+        # * role; only a protected Owner verdict skips enforcement.
         enforced_role = await demote_before_enforcement(
             bot, member.id, display_name(member), trigger="ban"
         )
         if enforced_role == "owner":
-            # * The protected Owner is never a valid enforcement target. The
-            # * helper already logged the refusal; skip the Telegram ban.
+            # * The helper already logged the protected-Owner refusal.
             return
         try:
             await asyncio.wait_for(
-                bot.ban_chat_member(chat_id_of(chat), member.id),
+                telegram_actions.ban_member(bot, chat_id_of(chat), member.id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
-        except Exception:
-            log.exception(
-                "Ban on join failed for uid=%d in chat=%d",
-                member.id,
-                chat_id_of(chat),
-            )
+        except asyncio.CancelledError:
+            await _queue_join_repair(ban, chat_id_of(chat), member.id)
+            raise
+        except Exception as exc:
+            if moderation_enforcement.report_join_enforcement_failure(
+                action="Ban on join",
+                user_id=member.id,
+                chat_id=chat_id_of(chat),
+                exc=exc,
+            ):
+                return
             await _queue_join_repair(ban, chat_id_of(chat), member.id)
             return
         await _send_join_ban_notices(
@@ -492,29 +507,44 @@ async def _handle_member(
             )
         else:
             until = mute.get("until_date")
-            perms = ChatPermissions(can_send_messages=False)
-            try:
-                await asyncio.wait_for(
-                    bot.restrict_chat_member(
-                        chat_id_of(chat), member.id, permissions=perms, until_date=until
-                    ),
-                    timeout=TELEGRAM_ACTION_TIMEOUT,
+            server_now = mute.get("server_now")
+            if not isinstance(server_now, datetime) or not (
+                telegram_actions.mute_is_enforceable(
+                    until_date=until, server_now=server_now
                 )
+            ):
                 log.info(
-                    "Re-applied active federation mute for uid=%d in chat=%d",
+                    "Skipping mute re-apply with under 30s left for uid=%d in chat=%d",
                     member.id,
                     chat_id_of(chat),
                 )
-            except Exception:
-                log.exception(
-                    "Mute re-apply on join failed for uid=%d in chat=%d",
-                    member.id,
-                    chat_id_of(chat),
-                )
-                await _queue_join_repair(mute, chat_id_of(chat), member.id)
-                # * The restriction did not land. Do not welcome a member who
-                # * still has full posting rights until the repair completes.
-                return
+            else:
+                try:
+                    await asyncio.wait_for(
+                        telegram_actions.mute_member(
+                            bot, chat_id_of(chat), member.id, until_date=until
+                        ),
+                        timeout=TELEGRAM_ACTION_TIMEOUT,
+                    )
+                    log.info(
+                        "Re-applied active federation mute for uid=%d in chat=%d",
+                        member.id,
+                        chat_id_of(chat),
+                    )
+                except asyncio.CancelledError:
+                    await _queue_join_repair(mute, chat_id_of(chat), member.id)
+                    raise
+                except Exception as exc:
+                    if moderation_enforcement.report_join_enforcement_failure(
+                        action="Mute re-apply on join",
+                        user_id=member.id,
+                        chat_id=chat_id_of(chat),
+                        exc=exc,
+                    ):
+                        return
+                    await _queue_join_repair(mute, chat_id_of(chat), member.id)
+                    # * No welcome while the member still has full posting rights.
+                    return
 
     if greet:
         await reply_rich(
@@ -531,15 +561,11 @@ async def _handle_member(
 
 @decorators.log_execution
 async def on_new_member(ctx: Ctx) -> None:
-    """Enforce bans on new members in all connected groups; greet only in the main group.
+    """Enforce bans in every connected group; greet only in the main group.
 
-    Previously this handler returned early for chats that were not the main
-    group, meaning a federation-banned user who joined a secondary
-    connected group would not be removed. This version checks ``is_connected``
-    freshly for non-primary chats so a disconnect in another process stops
-    enforcement at once, and runs ``_handle_member`` with ``greet=False`` for
-    them so bans are enforced everywhere without producing welcome-message
-    noise in secondary groups.
+    Non-primary chats get a fresh ``is_connected`` read so a disconnect
+    elsewhere stops enforcement at once. They pass ``greet=False`` to avoid
+    welcome noise while still enforcing bans.
     """
     msg = ctx.effective_message
     chat = ctx.effective_chat
@@ -555,12 +581,7 @@ async def on_new_member(ctx: Ctx) -> None:
     # * One chat, one locale: resolve once for the whole batch below.
     locale = await locale_for_chat(chat)
 
-    # * Process all new members concurrently but bounded; handles batch
-    # * joins via invite links without exhausting the database pool or
-    # * bursting Telegram traffic. Failures stay per-member via
-    # * return_exceptions=True, as before.
-    # * Shared global semaphore (module-level _join_sem); do not re-create a
-    # * per-ctx Semaphore here.
+    # * Bounded batch joins share the module semaphore; failures stay per-member.
 
     async def _bounded(m: User) -> None:
         async with _join_sem:
@@ -571,9 +592,8 @@ async def on_new_member(ctx: Ctx) -> None:
         return_exceptions=True,
     )
     throw_if_cancelled(join_results)
-    # * One failed member must not hide the enforcement failure for the whole
-    # * batch. The individual helper already logs its own Telegram refusal,
-    # * but an unexpected error before that call only surfaced here.
+    # * One failed member must not hide the batch failure; the helper logs
+    # * its own refusals, but an earlier error only surfaces here.
     for failure in join_results:
         if isinstance(failure, BaseException) and not isinstance(
             failure, asyncio.CancelledError
@@ -627,8 +647,7 @@ async def on_join_request_approved(ctx: Ctx) -> None:
     if await _in_federation(chat_id_of(chat), action="join_request_approved") is False:
         return
 
-    # * Identity harvest in parallel with mute/ban lookups.
-    # * harvest_user_identity skips the DB write when identity is unchanged (L1 hit).
+    # * Harvest identity in parallel; unchanged identities skip the DB write.
     harvest_r, mute, ban = await asyncio.gather(
         db.users_cache.harvest_user_identity(
             user.id, user.username, display_name(user), user.last_name or None
@@ -648,9 +667,8 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             ban,
             exc_info=ban,
         )
-        # * The protected Owner is never a valid enforcement target, whichever
-        # * join path they use. The request-time check already applies this
-        # * rule; an outage on the ban read must not bypass it here.
+        # * An outage on the ban read must not bypass the protected-Owner rule
+        # * that the request-time check already applies.
         if await _protected_owner_on_failure(user.id, "join_request_approved"):
             log.warning(
                 "Skipping fail-closed removal against protected Owner uid=%d", user.id
@@ -663,11 +681,9 @@ async def on_join_request_approved(ctx: Ctx) -> None:
         )
         return
     if ban:
-        # * The request-time decline in on_join_request can be beaten by a
-        # * ban created after approval or a failed decline. Enforce here as
-        # * well; ban_chat_member on an already-removed user is benign.
-        # * Checked before the mute-failure early-return below so a mute-DB
-        # * outage cannot disable ban enforcement on this path.
+        # * A ban filed after approval or a failed decline is enforced here;
+        # * re-banning an absent user is benign. Run before the mute-outage
+        # * early return so a mute failure cannot disable ban enforcement.
         enforced_role = await demote_before_enforcement(
             ctx.bot, user.id, display_name(user), trigger="ban"
         )
@@ -675,15 +691,20 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             return
         try:
             await asyncio.wait_for(
-                ctx.bot.ban_chat_member(chat_id_of(chat), user.id),
+                telegram_actions.ban_member(ctx.bot, chat_id_of(chat), user.id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
-        except Exception:
-            log.exception(
-                "Ban on join_request_approved failed for uid=%d in chat=%d",
-                user.id,
-                chat_id_of(chat),
-            )
+        except asyncio.CancelledError:
+            await _queue_join_repair(ban, chat_id_of(chat), user.id)
+            raise
+        except Exception as exc:
+            if moderation_enforcement.report_join_enforcement_failure(
+                action="Ban on join_request_approved",
+                user_id=user.id,
+                chat_id=chat_id_of(chat),
+                exc=exc,
+            ):
+                return
             # * No later join event rechecks an approved request, so a failed
             # * enforcement must be queued or the member stays unchecked.
             await _queue_join_repair(ban, chat_id_of(chat), user.id)
@@ -732,11 +753,19 @@ async def on_join_request_approved(ctx: Ctx) -> None:
         )
         return
     until = mute.get("until_date")
-    perms = ChatPermissions(can_send_messages=False)
+    server_now = mute.get("server_now")
+    if not isinstance(server_now, datetime) or not (
+        telegram_actions.mute_is_enforceable(until_date=until, server_now=server_now)
+    ):
+        log.info(
+            "Skipping mute re-apply with under 30s left on approved request uid=%d",
+            user.id,
+        )
+        return
     try:
         await asyncio.wait_for(
-            ctx.bot.restrict_chat_member(
-                chat_id_of(chat), user.id, permissions=perms, until_date=until
+            telegram_actions.mute_member(
+                ctx.bot, chat_id_of(chat), user.id, until_date=until
             ),
             timeout=TELEGRAM_ACTION_TIMEOUT,
         )
@@ -745,12 +774,17 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             user.id,
             chat_id_of(chat),
         )
-    except Exception:
-        log.exception(
-            "Mute re-apply on join_request_approved failed for uid=%d in chat=%d",
-            user.id,
-            chat_id_of(chat),
-        )
+    except asyncio.CancelledError:
+        await _queue_join_repair(mute, chat_id_of(chat), user.id)
+        raise
+    except Exception as exc:
+        if moderation_enforcement.report_join_enforcement_failure(
+            action="Mute re-apply on join_request_approved",
+            user_id=user.id,
+            chat_id=chat_id_of(chat),
+            exc=exc,
+        ):
+            return
         await _queue_join_repair(mute, chat_id_of(chat), user.id)
 
 
@@ -780,9 +814,8 @@ async def on_join_request(ctx: Ctx) -> None:
     if await _in_federation(chat_id_of(chat), action="join_request") is False:
         return
 
-    # * The protected Owner is never a valid enforcement target, whichever
-    # * join path they use. A lookup failure fails closed: the join is
-    # * declined rather than admitted on an unverified owner.
+    # * A failed owner-role read fails closed: decline instead of admitting
+    # * an unverified protected Owner.
     try:
         is_owner = (
             await db.users_roles.get_effective_role(user.id, fresh=True) == "owner"
@@ -903,8 +936,7 @@ async def on_chat_migration(ctx: Ctx) -> None:
         if old_id and new_id and old_id != new_id:
             if old_id == cfg.main_group:
                 # ! WARNING: the config is immutable after load. Without a
-                # * restart the new id is neither primary nor connected, so
-                # * join enforcement stops in the migrated main group.
+                # * restart, the new id is not primary, so enforcement stops.
                 log.warning(
                     "MAIN_GROUP migrated from %d to %d; set MAIN_GROUP to the "
                     "new supergroup id and restart to restore primary-group "

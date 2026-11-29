@@ -21,6 +21,9 @@ class _Bot:
     def __init__(self) -> None:
         self.unbanned: list[tuple[int, int]] = []
 
+    async def resolve_peer(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
     async def unban_chat_member(self, chat_id: int, user_id: int) -> None:
         self.unbanned.append((chat_id, user_id))
 

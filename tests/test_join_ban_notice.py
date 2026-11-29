@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -328,7 +329,7 @@ def test_join_enforcement_never_mutes_the_protected_owner(
         return None
 
     async def _mute(*args: object, **kwargs: object) -> dict[str, object]:
-        return {"until_date": None}
+        return {"until_date": None, "server_now": datetime.now(UTC)}
 
     async def _demote(*args: object, **kwargs: object) -> str:
         return "owner"

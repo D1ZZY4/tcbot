@@ -140,7 +140,11 @@ async def post_appeal(
         if markup is False or isinstance(markup, BaseException):
             # * A gone target returns False, not an exception. Without this
             # * branch the card id stays recorded and the appeal has no buttons.
-            log.error("Appeal review keyboard attach failed: %s", markup)
+            log.error(
+                "Appeal review keyboard attach failed: %s",
+                markup,
+                exc_info=markup if isinstance(markup, BaseException) else None,
+            )
             for chat_id, message_id in (
                 (cfg.main_group, review_msg_id),
                 (appeal_chat, appeals_review_id),
@@ -219,7 +223,9 @@ async def post_appeal(
         except Exception as exc:
             log.warning("Appeal user-cache upsert failed for %d: %s", uid, exc)
     if review_msg_id is None:
-        log.error("submit_appeal: review post failed for user=%d ban=%s", uid, ban_id)
+        # * The actual cause was logged with its exception above; a bare
+        # * context-only ERROR would ship an uncategorised incident card.
+        log.warning("submit_appeal: review post failed for user=%d ban=%s", uid, ban_id)
         await report_delivery_failure(
             ctx.bot,
             msg,

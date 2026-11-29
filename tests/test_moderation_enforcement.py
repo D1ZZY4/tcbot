@@ -12,6 +12,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from pyrogram import raw
+from pyrogram.errors import PeerIdInvalid
+from pyrogram.raw.types import RpcError
 
 from tcbot import database as db
 from tcbot.database import enforcement_ledger
@@ -42,6 +45,17 @@ class _FakeBot:
         self.banned: list[tuple[int, int]] = []
         self.restricted: list[tuple[int, int, Any]] = []
         self.restrict_until: list[Any] = []
+        self.raw_queries: list[Any] = []
+        self.peers: dict[int, Any] = {}
+
+    async def resolve_peer(self, chat_id: int) -> Any:
+        """Return the chat peer; unknown ids stay basic groups by default."""
+        return self.peers.get(chat_id, raw.types.InputPeerChat(chat_id=chat_id))
+
+    async def invoke(self, query: Any) -> Any:
+        """Capture raw MTProto calls without contacting Telegram."""
+        self.raw_queries.append(query)
+        return None
 
     async def ban_chat_member(self, chat_id: int, user_id: int) -> None:
         self.banned.append((chat_id, user_id))
@@ -156,10 +170,133 @@ def test_an_active_ban_apply_is_delivered(monkeypatch: pytest.MonkeyPatch) -> No
     assert completed == [(3, {"status": "succeeded", "outcome": "succeeded"})]
 
 
+def test_an_unresolvable_target_is_cancelled_before_any_group_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One failed lookup must not become one failed RPC in every group."""
+    claimed: list[int] = []
+    cancelled: list[tuple[int, str]] = []
+
+    async def _requeue(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _claim_runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "apply"}]
+
+    async def _load(run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active",
+            "operation": "apply",
+            "expires_at": None,
+        }
+
+    async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        claimed.append(run_id)
+        return [{"id": 3, "chat_id": -100, "attempt_count": 0}]
+
+    async def _cancel(run_id: int, *, error_detail: str = "") -> None:
+        cancelled.append((run_id, error_detail))
+
+    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
+    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
+    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
+    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+
+    bot = _FakeBot()
+
+    async def _local_miss(_user_id: int) -> None:
+        raise PeerIdInvalid()
+
+    bot.resolve_peer = _local_miss  # type: ignore[method-assign]
+
+    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+
+    assert claimed == []
+    assert bot.banned == []
+    assert len(cancelled) == 1
+    assert "cannot resolve target user 9" in cancelled[0][1]
+
+
+def test_a_server_peer_refusal_at_preflight_cancels_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real Telegram peer refusal is terminal, not an ERROR + requeue loop."""
+    claimed: list[int] = []
+    cancelled: list[str] = []
+
+    async def _noop(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "apply"}]
+
+    async def _load(_run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active",
+            "operation": "apply",
+            "expires_at": None,
+        }
+
+    async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        claimed.append(run_id)
+        return []
+
+    async def _cancel(run_id: int, *, error_detail: str = "") -> None:
+        cancelled.append(error_detail)
+
+    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _noop)
+    monkeypatch.setattr(enforcement_ledger, "claim_runs", _runs)
+    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
+    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
+    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+
+    bot = _FakeBot()
+
+    async def _server_miss(_user_id: int) -> None:
+        raise PeerIdInvalid(
+            raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
+        )
+
+    bot.resolve_peer = _server_miss  # type: ignore[method-assign]
+
+    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+
+    assert claimed == []
+    assert bot.banned == []
+    assert len(cancelled) == 1
+    assert "PEER_ID_INVALID" in cancelled[0]
+
+
 def test_partial_durable_delivery_reaches_the_error_channel(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A failed group in a queued run is an operator-visible incident."""
+    """A rights refusal is visible but is not an operator error incident."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Mute",
+            target_id=9,
+            failed=2,
+            total=5,
+            run_id=77,
+            error_details=["CHAT_ADMIN_REQUIRED"],
+        )
+    assert "2/5" in caplog.text
+    assert "CHAT_ADMIN_REQUIRED" in caplog.text
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+def test_an_unexpected_partial_delivery_reaches_the_error_channel(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failure no classifier explains still ships an ERROR report."""
     with caplog.at_level(
         logging.ERROR,
         logger="tcbot.modules.helper.pipelines.moderation_enforcement",
@@ -170,10 +307,49 @@ def test_partial_durable_delivery_reaches_the_error_channel(
             failed=2,
             total=5,
             run_id=77,
-            error_detail="CHAT_ADMIN_REQUIRED",
+            error_details=["an unexplained storage failure"],
         )
     assert "2/5" in caplog.text
-    assert "CHAT_ADMIN_REQUIRED" in caplog.text
+    assert "an unexplained storage failure" in caplog.text
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+def test_a_mixed_run_keeps_the_unexpected_failure_reportable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One genuine bug beside an ordinary rights loss must not be downgraded."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=77,
+            error_details=["CHAT_ADMIN_REQUIRED", "an unexpected storage failure"],
+        )
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert "an unexpected storage failure" in caplog.text
+
+
+def test_all_expected_refusals_stay_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=77,
+            error_details=["CHAT_ADMIN_REQUIRED", "CHAT_WRITE_FORBIDDEN"],
+        )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
 
 
 def test_a_fully_delivered_run_is_not_an_error(
@@ -184,7 +360,12 @@ def test_a_fully_delivered_run_is_not_an_error(
         logger="tcbot.modules.helper.pipelines.moderation_enforcement",
     ):
         moderation_enforcement.report_partial_failure(
-            action="Ban", target_id=9, failed=0, total=5, run_id=77
+            action="Ban",
+            target_id=9,
+            failed=0,
+            total=5,
+            run_id=77,
+            error_details=[],
         )
     assert caplog.text == ""
 
@@ -522,6 +703,7 @@ def test_an_active_mute_apply_keeps_its_deadline(
             "action_status": "active",
             "operation": "apply",
             "expires_at": deadline,
+            "server_now": datetime.now(UTC),
         }
 
     async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
@@ -571,6 +753,7 @@ def test_an_apply_that_outlived_its_deadline_is_cancelled(
             "action_status": "active",
             "operation": "apply",
             "expires_at": deadline,
+            "server_now": datetime.now(UTC),
         }
 
     async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
@@ -615,6 +798,7 @@ def test_a_mute_with_under_30s_left_is_cancelled(
             "action_status": "active",
             "operation": "apply",
             "expires_at": deadline,
+            "server_now": datetime.now(UTC),
         }
 
     async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
@@ -1193,3 +1377,45 @@ def test_an_immediate_delivery_leaves_the_run_queued_on_an_open_circuit(
 
     assert delivered is False
     assert claimed == []
+
+
+def test_join_admin_right_loss_is_a_warning_not_an_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        benign = moderation_enforcement.report_join_enforcement_failure(
+            action="Ban on join",
+            user_id=42,
+            chat_id=-100,
+            exc=BadRequest("Telegram says: [400 USER_NOT_PARTICIPANT]"),
+        )
+        refused = moderation_enforcement.report_join_enforcement_failure(
+            action="Ban on join",
+            user_id=42,
+            chat_id=-100,
+            exc=BadRequest("Telegram says: [400 CHAT_ADMIN_REQUIRED]"),
+        )
+    assert benign is True
+    assert refused is False
+    assert any("refused" in record.getMessage() for record in caplog.records)
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+def test_join_unexpected_failure_still_reports(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(
+        logging.ERROR,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        result = moderation_enforcement.report_join_enforcement_failure(
+            action="Ban on join",
+            user_id=42,
+            chat_id=-100,
+            exc=RuntimeError("an unexpected storage failure"),
+        )
+    assert result is False
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
