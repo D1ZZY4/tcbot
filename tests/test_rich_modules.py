@@ -365,12 +365,12 @@ def test_help_command_section_uses_a_real_table() -> None:
 def test_blocks_can_omit_the_command_header_row() -> None:
     """Read-only panels use a title and no column header row."""
     html = rich_text.blocks(
-        "<code>/rules</code> see rules\n<code>/tcrules</code> edit rules",
+        "<code>/help</code> read help\n<code>/tcban</code> ban a member",
         table_header=False,
     )
     assert "<th>" not in html
     assert html.count("<tr>") == 2
-    assert "<td><code>/rules</code></td>" in html
+    assert "<td><code>/help</code></td>" in html
 
 
 def test_centered_title_uses_a_borderless_one_cell_table() -> None:

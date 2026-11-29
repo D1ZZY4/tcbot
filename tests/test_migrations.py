@@ -207,7 +207,7 @@ def test_a_create_trigger_skips_a_table_from_a_later_revision() -> None:
         "FOR EACH ROW EXECUTE FUNCTION public.f()"
     )
     future = (
-        "CREATE TRIGGER trg_future BEFORE INSERT ON public.rule_publications "
+        "CREATE TRIGGER trg_future BEFORE INSERT ON public.promotion_requests "
         "FOR EACH ROW EXECUTE FUNCTION public.f()"
     )
 

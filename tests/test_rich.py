@@ -280,13 +280,13 @@ def test_table_escapes_cells_unless_explicitly_raw() -> None:
 def test_button_rows_support_callback_and_url() -> None:
     row = button_row(
         [
-            button("Go", data="rules_menu"),
+            button("Go", data="close_msg"),
             button("Open", url="https://t.me/"),
         ],
         align="center",
     )
     assert row.startswith('<tg-button-row align="center">')
-    assert 'type="callback_data" data="rules_menu"' in row
+    assert 'type="callback_data" data="close_msg"' in row
     assert 'type="url" url="https://t.me/"' in row
 
 
