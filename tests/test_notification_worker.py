@@ -372,8 +372,11 @@ def test_an_unadmitted_claim_gives_back_its_attempt(
         limit: int = 10, *, retry_after: Any
     ) -> list[dict[str, object]]:
         # * Other Telegram traffic can trip the circuit after the claim but
-        # * before this worker reaches its admission check.
+        # * before this worker reaches its admission check. The open timestamp
+        # * must be fresh, or the state getter ages straight into HALF_OPEN and
+        # * admits the very edit this case is meant to refuse.
         _cb.telegram._state = _cb.CircuitState.OPEN
+        _cb.telegram._opened_at = monotonic()
         return [_task()]
 
     async def _release(task_id: int, **kwargs: Any) -> None:
