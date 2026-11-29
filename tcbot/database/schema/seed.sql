@@ -1,7 +1,9 @@
 -- The reference data of the community: the role catalog, the permission catalog,
 -- the retention contract, and the job registry.
 -- * Mutable operator configuration, not reference data: keep values set at
--- * runtime across every apply_schema() call.
+-- * runtime across every apply_schema() call. Retention windows and job
+-- * enablement are operator-tunable too, so their seed rows never overwrite
+-- * an existing row on a schema reapply.
 INSERT INTO %SCHEMA%.community_settings (singleton_key, community, description, default_locale, timezone, settings) VALUES ('global', NULL, NULL, NULL, NULL, '{}') ON CONFLICT (singleton_key) DO NOTHING;
 
 INSERT INTO %SCHEMA%.role_definitions (role_key, display_name, priority, is_system, description) VALUES ('admin', 'Admin', 80, TRUE, 'Community administrator responsible for staff, moderation, groups, and operations.'),
@@ -181,11 +183,11 @@ INSERT INTO %SCHEMA%.retention_policies (target_table, data_class, retention_day
     ('telegram_chats', 'reference', NULL, NULL, TRUE, 'Reference data. Retained permanently.'),
     ('telegram_user_erasures', 'reference', NULL, NULL, TRUE, 'Reference data. Retained permanently.'),
     ('telegram_users', 'reference', NULL, NULL, TRUE, 'Reference data. Retained permanently.'),
-    ('user_settings', 'reference', NULL, NULL, TRUE, 'Reference data. Retained permanently.') ON CONFLICT (target_table) DO UPDATE SET data_class = EXCLUDED.data_class, retention_days = EXCLUDED.retention_days, time_column = EXCLUDED.time_column, is_enabled = EXCLUDED.is_enabled, rationale = EXCLUDED.rationale;
+    ('user_settings', 'reference', NULL, NULL, TRUE, 'Reference data. Retained permanently.') ON CONFLICT (target_table) DO NOTHING;
 
 INSERT INTO %SCHEMA%.scheduled_jobs (job_key, job_kind, job_owner, description, schedule_spec, timeout_seconds, is_enabled, idempotency_scope) VALUES ('enforcement.reconcile', 'maintenance', 'pg_cron', 'Release enforcement targets stranded in progress by a crashed worker so the run can converge and retry.', '*/5 * * * *', 60, TRUE, 'enforcement:{target_id}:recover:v1'),
     ('moderation.expire', 'maintenance', 'pg_cron', 'Expire due ban and mute actions, then queue the revoke enforcement runs that were missing for the expired decisions.', '*/5 * * * *', 120, TRUE, 'moderation:{action_id}:revoke:expire:v1'),
     ('retention.sweep', 'maintenance', 'application', 'Apply the retention policies: prune runtime telemetry and identity caches past their window, and remove expired runtime session state.', '17 3 * * *', 300, TRUE, 'retention:{target_table}:{day}'),
     ('role.expire', 'maintenance', 'pg_cron', 'Expire due role assignments and record the revocation in the audit trail.', '*/10 * * * *', 60, TRUE, 'role:{assignment_id}:expire:v1'),
     ('scheduler.drift', 'maintenance', 'pg_cron', 'Detect drift between the scheduled job registry and the pg_cron job table.', '*/15 * * * *', 60, TRUE, 'scheduler:drift:v1'),
-    ('user.erasure', 'maintenance', 'application', 'Process queued Telegram account deletions: anonymise the profile, remove personal rows, and revoke live roles and moderation actions.', '*/10 * * * *', 120, TRUE, 'telegram_user_erasure:{erasure_id}:v1') ON CONFLICT (job_key) DO UPDATE SET job_kind = EXCLUDED.job_kind, job_owner = EXCLUDED.job_owner, description = EXCLUDED.description, schedule_spec = EXCLUDED.schedule_spec, timeout_seconds = EXCLUDED.timeout_seconds, is_enabled = EXCLUDED.is_enabled, idempotency_scope = EXCLUDED.idempotency_scope;
+    ('user.erasure', 'maintenance', 'application', 'Process queued Telegram account deletions: anonymise the profile, remove personal rows, and revoke live roles and moderation actions.', '*/10 * * * *', 120, TRUE, 'telegram_user_erasure:{erasure_id}:v1') ON CONFLICT (job_key) DO NOTHING;
