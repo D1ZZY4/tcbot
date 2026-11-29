@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 from pathlib import Path
 
@@ -207,6 +208,16 @@ def test_kurigram_worker_override_is_bounded(
     assert _load(monkeypatch, KURIGRAM_WORKERS="999").kurigram_workers == 64
     assert _load(monkeypatch, KURIGRAM_WORKERS="bad").kurigram_workers == 0
     assert _load(monkeypatch).kurigram_workers == 0
+
+
+def test_explicit_zero_workers_is_automatic_without_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The template's documented automatic value is valid, not a mistake."""
+    with caplog.at_level(logging.WARNING):
+        loaded = _load(monkeypatch, KURIGRAM_WORKERS="0")
+    assert loaded.kurigram_workers == 0
+    assert "KURIGRAM_WORKERS" not in caplog.text
 
 
 def test_config_is_frozen(monkeypatch: pytest.MonkeyPatch) -> None:

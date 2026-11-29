@@ -257,8 +257,11 @@ def _workers_from_env() -> int:
     if value is None:
         log.warning("Invalid KURIGRAM_WORKERS, using automatic sizing.")
         return 0
-    if value < 1:
-        log.warning("KURIGRAM_WORKERS must be positive, using automatic sizing.")
+    # * Zero is the documented automatic value in the template, so it must
+    # * not produce a warning on a clean deployment. A warning here would
+    # * make operators believe their valid configuration was rejected.
+    if value < 0:
+        log.warning("KURIGRAM_WORKERS cannot be negative, using automatic sizing.")
         return 0
     return min(value, _KURIGRAM_WORKERS_MAX)
 
