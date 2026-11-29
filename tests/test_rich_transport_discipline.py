@@ -10,7 +10,16 @@ import ast
 import re
 from pathlib import Path
 
-_SOURCE = Path(__file__).resolve().parent.parent / "tcbot"
+_ROOT = Path(__file__).resolve().parent.parent
+# * Operator scripts send the CI notice too, so the guard covers every Python
+# * file that can reach Telegram, not only the bot package.
+_SOURCE_DIRS = (_ROOT / "tcbot", _ROOT / "scripts")
+
+
+def _python_files():
+    for directory in _SOURCE_DIRS:
+        yield from directory.rglob("*.py")
+
 
 # * A parse mode other than None reintroduces a transport the project removed.
 _PARSE_MODE = re.compile(r"""parse_mode\s*=\s*["'](?:HTML|Markdown|MarkdownV2)["']""")
@@ -22,7 +31,7 @@ _STYLE_CALL = re.compile(r"\bstyle\s*\(")
 
 def test_no_parse_mode_outside_none() -> None:
     offenders: list[str] = []
-    for path in sorted(_SOURCE.rglob("*.py")):
+    for path in sorted(_python_files()):
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if _PARSE_MODE.search(line):
                 offenders.append(f"{path.name}:{lineno}: {line.strip()}")
@@ -31,7 +40,7 @@ def test_no_parse_mode_outside_none() -> None:
 
 def test_no_style_passthrough_calls_in_production() -> None:
     offenders: list[str] = []
-    for path in sorted(_SOURCE.rglob("*.py")):
+    for path in sorted(_python_files()):
         text = path.read_text(encoding="utf-8")
         for lineno, line in enumerate(text.splitlines(), 1):
             if path.name == "text.py" and "def style(" in line:
@@ -49,13 +58,15 @@ _RAW_TRANSPORT = re.compile(
     r"send_photo|send_video|send_document|send_animation|send_media_group|"
     r"send_voice|send_audio|send_sticker|forward)\s*\("
 )
-_TRANSPORT_OWNERS = frozenset({"send_msg.py", "edit_msg.py", "forward_msg.py"})
+_RICH_OWNERS = frozenset(
+    {"send_msg.py", "reply_msg.py", "edit_msg.py", "forward_msg.py"}
+)
 
 
 def test_no_raw_message_transport_calls_outside_rich_owners() -> None:
     offenders: list[str] = []
-    for path in sorted(_SOURCE.rglob("*.py")):
-        if path.name in _TRANSPORT_OWNERS and path.parent.name == "rich":
+    for path in sorted(_python_files()):
+        if path.name in _RICH_OWNERS and path.parent.name == "rich":
             continue
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if _RAW_TRANSPORT.search(line):
@@ -111,7 +122,7 @@ def _called_method(node: ast.Call) -> str | None:
 
 def test_only_rich_owner_modules_call_delivery_methods() -> None:
     offenders: list[str] = []
-    for path in sorted(_SOURCE.rglob("*.py")):
+    for path in sorted(_python_files()):
         if path.parent.name == "rich" and path.name in _RICH_OWNERS:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
