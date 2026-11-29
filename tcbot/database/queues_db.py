@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from tcbot import cfg
+from tcbot.database import users_roles
 from tcbot.database.base import promotion_requests
 from tcbot.database.documents import PromotionRequestDoc, RequestStatus
 from tcbot.database.engine import (
@@ -378,3 +380,54 @@ async def resolve(request_id: str, status: RequestStatus, resolved_by: int) -> b
         )
     )
     return affected > 0
+
+
+async def resolve_and_grant_admin(
+    request_id: str,
+    target_id: int,
+    resolved_by: int,
+    *,
+    expected_role: str | None = None,
+    expect_no_role: bool = False,
+) -> bool:
+    """Claim a pending request and grant Admin in one transaction.
+
+    The approval used to commit the terminal claim first and grant the role
+    in a second transaction. A failed grant left an approved request with no
+    role and no way to retry it. Both writes now share a transaction, so a
+    failed grant rolls the claim back and a concurrent decision still wins
+    exactly once.
+    """
+
+    async def _work(sess: AsyncSession) -> bool:
+        result = cast(
+            "CursorResult[Any]",
+            await sess.execute(
+                promotion_requests.update()
+                .where(
+                    promotion_requests.c.request_id == request_id,
+                    promotion_requests.c.status == "pending",
+                    _pending_in_force(),
+                )
+                .values(
+                    status="approved",
+                    resolved_at=func.now(),
+                    resolved_by_user_id=resolved_by,
+                )
+            ),
+        )
+        if result.rowcount != 1:
+            return False
+        await users_roles.assign_admin_in_session(
+            sess,
+            target_id,
+            resolved_by,
+            expected_role=expected_role,
+            expect_no_role=expect_no_role,
+        )
+        return True
+
+    granted = await run_transaction(_work)
+    if granted:
+        users_roles.invalidate_role_cache(target_id)
+    return granted

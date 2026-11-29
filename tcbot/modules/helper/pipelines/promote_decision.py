@@ -177,47 +177,35 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             return
         if not await _still_owner(q, locale, admin.id):
             return
-        # * Resolve-first claim, then grant: the atomic resolve decides a
-        # * concurrent approve/reject race before any privilege is written.
+        # * The claim and the grant share one transaction. A split pair could
+        # * commit a terminal decision and then fail the grant, leaving a
+        # * request no reviewer could decide again.
         try:
-            db_resolve_r = await db.queues_db.resolve(request_id, "approved", admin.id)
-        except Exception:
-            log.exception("resolve(approved) failed for request %s", request_id)
-            await answer_ack(q)
-            await cb_error_edit(
-                q,
-                t("admins.decision.approve_fail", locale, plain=True),
-                log_label="promo_approve db-fail",
-                parse_mode=None,
-            )
-            return
-        if db_resolve_r is False:
-            await answer_ack(q)
-            await cb_error_edit(
-                q,
-                t("admins.error.request_not_found", locale, plain=True),
-                log_label="promo_approve already-resolved",
-                parse_mode=None,
-            )
-            return
-        try:
-            await db.users_roles.add_admin(
+            granted = await db.queues_db.resolve_and_grant_admin(
+                request_id,
                 target_id,
                 admin.id,
                 expected_role=target_role,
                 expect_no_role=target_role is None,
             )
+        except asyncio.CancelledError:
+            raise
         except Exception:
-            log.exception(
-                "add_admin failed for %d (request %s, already resolved)",
-                target_id,
-                request_id,
-            )
+            log.exception("approve decision failed for request %s", request_id)
             await answer_ack(q)
             await cb_error_edit(
                 q,
                 t("admins.decision.approve_fail", locale, plain=True),
                 log_label="promo_approve db-fail",
+                parse_mode=None,
+            )
+            return
+        if not granted:
+            await answer_ack(q)
+            await cb_error_edit(
+                q,
+                t("admins.error.request_not_found", locale, plain=True),
+                log_label="promo_approve already-resolved",
                 parse_mode=None,
             )
             return

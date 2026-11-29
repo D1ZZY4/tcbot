@@ -649,6 +649,86 @@ async def role_count(role: str) -> int:
     )
 
 
+async def _assign_role_in_session(
+    sess: AsyncSession,
+    user_id: int,
+    role: str,
+    assigned_by: int,
+    *,
+    expected_role: str | None = None,
+    expect_no_role: bool = False,
+) -> None:
+    """Give one role to one user inside the caller's transaction.
+
+    The revocation and the assignment share the caller's session, so a
+    decision that authorizes the grant can commit it atomically with its
+    own state change. A failure rolls both back together.
+    """
+    # * The assignment references both accounts. A target the member
+    # * cache has never seen must not fail the promotion on a foreign key.
+    await ensure_users(sess, user_id, assigned_by)
+    # ! CRITICAL: never revoke the owner assignment here. Only
+    # ! set_owner replaces the Owner; a grant that targeted the owner
+    # ! must fail the active-user uniqueness rule instead of leaving the
+    # ! community without an owner.
+    if not expect_no_role:
+        revoke = (
+            role_assignments.update()
+            .where(
+                role_assignments.c.user_id == user_id,
+                role_assignments.c.status == "active",
+                role_assignments.c.role_key != _OWNER_ROLE,
+            )
+            .values(
+                status="revoked",
+                revoked_at=utc_now(),
+                revoked_by_user_id=assigned_by,
+            )
+        )
+        if expected_role is not None:
+            # ! CRITICAL: only revoke the tier that was authorized. A
+            # ! target promoted while the ban or rank read was in flight
+            # ! must keep the new role instead of being demoted by a
+            # ! stale grant decision.
+            revoke = revoke.where(role_assignments.c.role_key == expected_role)
+        result = cast("CursorResult[Any]", await sess.execute(revoke))
+        if expected_role is not None and result.rowcount != 1:
+            raise ValueError(
+                f"expected role {expected_role!r} changed before the grant"
+            )
+    # * With expect_no_role there is nothing to revoke. The partial unique
+    # * index on active assignments rejects a concurrent grant instead of
+    # * letting this decision strip a role that appeared after the read.
+    await sess.execute(
+        pg_insert(role_assignments).values(
+            user_id=user_id,
+            role_key=role,
+            assigned_by_user_id=assigned_by,
+            assigned_at=utc_now(),
+            status="active",
+        )
+    )
+
+
+async def assign_admin_in_session(
+    sess: AsyncSession,
+    user_id: int,
+    promoted_by: int,
+    *,
+    expected_role: str | None = None,
+    expect_no_role: bool = False,
+) -> None:
+    """Grant the Admin role inside a transaction owned by the caller."""
+    await _assign_role_in_session(
+        sess,
+        user_id,
+        _ADMIN_ROLE,
+        promoted_by,
+        expected_role=expected_role,
+        expect_no_role=expect_no_role,
+    )
+
+
 async def _assign_role(
     user_id: int,
     role: str,
@@ -665,52 +745,21 @@ async def _assign_role(
     """
 
     async def _work(sess: AsyncSession) -> None:
-        # * The assignment references both accounts. A target the member
-        # * cache has never seen must not fail the promotion on a foreign key.
-        await ensure_users(sess, user_id, assigned_by)
-        # ! CRITICAL: never revoke the owner assignment here. Only
-        # ! set_owner replaces the Owner; a grant that targeted the owner
-        # ! must fail the active-user uniqueness rule instead of leaving the
-        # ! community without an owner.
-        if not expect_no_role:
-            revoke = (
-                role_assignments.update()
-                .where(
-                    role_assignments.c.user_id == user_id,
-                    role_assignments.c.status == "active",
-                    role_assignments.c.role_key != _OWNER_ROLE,
-                )
-                .values(
-                    status="revoked",
-                    revoked_at=utc_now(),
-                    revoked_by_user_id=assigned_by,
-                )
-            )
-            if expected_role is not None:
-                # ! CRITICAL: only revoke the tier that was authorized. A
-                # ! target promoted while the ban or rank read was in flight
-                # ! must keep the new role instead of being demoted by a
-                # ! stale grant decision.
-                revoke = revoke.where(role_assignments.c.role_key == expected_role)
-            result = cast("CursorResult[Any]", await sess.execute(revoke))
-            if expected_role is not None and result.rowcount != 1:
-                raise ValueError(
-                    f"expected role {expected_role!r} changed before the grant"
-                )
-        # * With expect_no_role there is nothing to revoke. The partial unique
-        # * index on active assignments rejects a concurrent grant instead of
-        # * letting this decision strip a role that appeared after the read.
-        await sess.execute(
-            pg_insert(role_assignments).values(
-                user_id=user_id,
-                role_key=role,
-                assigned_by_user_id=assigned_by,
-                assigned_at=utc_now(),
-                status="active",
-            )
+        await _assign_role_in_session(
+            sess,
+            user_id,
+            role,
+            assigned_by,
+            expected_role=expected_role,
+            expect_no_role=expect_no_role,
         )
 
     await run_transaction(_work)
+
+
+def invalidate_role_cache(user_id: int) -> None:
+    """Drop the effective-role cache after a commit made by another helper."""
+    effective_role_cache.invalidate(user_id)
 
 
 async def _revoke_role(user_id: int, role: str | None) -> bool:
