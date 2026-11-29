@@ -281,6 +281,10 @@ async def _process_task(
         # * A CLOSED admission reserves no probe. Only a HALF_OPEN acquisition
         # * (or the caller's delegated probe) belongs to this edit.
         probe_acquired = not probe_reserved and state is CircuitState.HALF_OPEN
+        # * The task carries the outcome of a delegated probe too, so it is the
+        # * only party that can settle the circuit from that outcome. The
+        # * caller's finally releases the probe only when no outcome arrived.
+        outcome_owns_probe = probe_acquired or probe_reserved
         try:
             async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
                 await edit_rich(
@@ -299,9 +303,11 @@ async def _process_task(
             if isinstance(exc, TRANSPORT_TIMEOUT_ERRORS) or (
                 isinstance(exc, OSError) and not is_bad_request(exc)
             ):
-                _cb.telegram.record_failure()
+                _cb.telegram.record_failure(owns_probe=outcome_owns_probe)
             else:
-                _cb.telegram.release_probe(reached_service=True)
+                _cb.telegram.release_probe(
+                    reached_service=True, owns_probe=outcome_owns_probe
+                )
             if is_permanent_telegram_error(exc):
                 # * Missing rights or lost membership cannot recover on retry.
                 # * Terminalize the card so an operator can see why it stayed
@@ -362,7 +368,7 @@ async def _process_task(
                 expected_attempts=attempts,
             )
             return
-        _cb.telegram.record_success()
+        _cb.telegram.record_success(owns_probe=outcome_owns_probe)
         # * The Telegram edit has landed. From here on, cancellation belongs to
         # * the settlement write, not to the claim: releasing it would grant a
         # * sixth attempt and re-edit an already-closed card.

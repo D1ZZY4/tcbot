@@ -177,16 +177,16 @@ class CircuitBreaker:
             result: T = await coro
         except Exception as exc:
             if count_failure is not None and not count_failure(exc):
-                self._record_reached_service()
+                self._record_reached_service(owns_probe=owns_probe)
             else:
-                self._record_failure(exc)
+                self._record_failure(exc, owns_probe=owns_probe)
             raise exc from None
         except BaseException:
             if owns_probe:
                 self._release_probe()
             raise
 
-        self._record_success()
+        self._record_success(owns_probe=owns_probe)
         return result
 
     def try_acquire(self) -> bool:
@@ -200,35 +200,45 @@ class CircuitBreaker:
             self._half_open_probe_in_flight = True
         return True
 
-    def release_probe(self, *, reached_service: bool = False) -> None:
-        """Release a HALF_OPEN probe.
+    def release_probe(
+        self, *, reached_service: bool = False, owns_probe: bool = True
+    ) -> None:
+        """Release a HALF_OPEN probe this caller owns.
 
         With ``reached_service=True`` the downstream answered (a refusal or
         an application error, not a transport failure), so the transport is
         healthy. A HALF_OPEN probe that ends that way closes the circuit:
         leaving it HALF_OPEN would admit one caller at a time and reject
         every concurrent one as if the service were still down.
+
+        ! CRITICAL: a caller admitted while CLOSED owns no probe. Passing
+        ``owns_probe=False`` keeps a stale call from clearing a recovery
+        probe that a different caller acquired after the circuit opened.
         """
+        if not owns_probe:
+            return
         if reached_service:
-            self._record_reached_service()
+            self._record_reached_service(owns_probe=owns_probe)
         else:
             self._release_probe()
 
-    def record_success(self) -> None:
+    def record_success(self, *, owns_probe: bool = False) -> None:
         """Record a successful outcome (use when not wrapping via call()).
 
         Intended for callers that manage their own try/except and need to
         inform the circuit without delegating the entire coroutine to it.
+        Only the HALF_OPEN owner may close the circuit and free the probe.
         """
-        self._record_success()
+        self._record_success(owns_probe=owns_probe)
 
-    def record_failure(self) -> None:
+    def record_failure(self, *, owns_probe: bool = False) -> None:
         """Record a failed outcome (use when not wrapping via call()).
 
         Increments the transient-failure counter and may trip the circuit
         to OPEN.  Intended for callers that manage their own try/except.
+        Only the HALF_OPEN owner may reopen the circuit and free the probe.
         """
-        self._record_failure()
+        self._record_failure(owns_probe=owns_probe)
 
     def reset(self) -> None:
         """Force-close the circuit (useful after operator confirms service recovery)."""
@@ -261,7 +271,18 @@ class CircuitBreaker:
         marks.add(self._marker_id)
         return False
 
-    def _record_success(self) -> None:
+    def _record_success(self, *, owns_probe: bool = False) -> None:
+        # ! CRITICAL: only the caller that acquired the single HALF_OPEN probe
+        # ! may close the circuit and free it. A call admitted while CLOSED
+        # ! that completes after another caller acquired the probe must not
+        # ! settle that caller's probe or declare its health.
+        if owns_probe and self._state is CircuitState.HALF_OPEN:
+            log.info("Circuit [%s]: HALF_OPEN -> CLOSED (probe succeeded).", self._name)
+            self._state = CircuitState.CLOSED
+            self._failure_count = 0
+            self._success_streak = 0
+            self._release_probe()
+            return
         # * Ordinary successes in CLOSED must not reset the counter
         # * immediately. fan_out runs up to 10 slots concurrently: one
         # * success interleaved between concurrent failures would erase
@@ -271,25 +292,21 @@ class CircuitBreaker:
         # * decay the lifetime count only after a sustained healthy run
         # * (twice the threshold), so failures spread over months do not
         # * combine into a spurious trip.
-        if self._state is CircuitState.HALF_OPEN:
-            log.info("Circuit [%s]: HALF_OPEN -> CLOSED (probe succeeded).", self._name)
-            self._state = CircuitState.CLOSED
-            self._failure_count = 0
-            self._success_streak = 0
-        elif self._failure_count > 0:
+        if self._failure_count > 0:
             self._success_streak += 1
             if self._success_streak >= 2 * self._failure_threshold:
                 self._failure_count = 0
                 self._success_streak = 0
-        self._release_probe()
 
-    def _record_reached_service(self) -> None:
-        # * The downstream answered, so the transport is healthy even though
-        # * the call did not succeed. A HALF_OPEN probe must close the
-        # * circuit here: staying HALF_OPEN admits one caller at a time
-        # * and rejects every concurrent one, which would serialise the
-        # * database layer and starve a federation fan-out.
-        if self._state is CircuitState.HALF_OPEN:
+    def _record_reached_service(self, *, owns_probe: bool = False) -> None:
+        # ! CRITICAL: same ownership rule as success. A non-transient outcome
+        # ! from a CLOSED admission says nothing about a recovery probe held
+        # ! by another caller.
+        if owns_probe and self._state is CircuitState.HALF_OPEN:
+            # * The downstream answered, so the transport is healthy even
+            # * though the call did not succeed. Leaving the circuit
+            # * HALF_OPEN would admit one caller at a time and reject every
+            # * concurrent one, serialising the database layer.
             log.info(
                 "Circuit [%s]: HALF_OPEN -> CLOSED (probe reached the service).",
                 self._name,
@@ -297,19 +314,22 @@ class CircuitBreaker:
             self._state = CircuitState.CLOSED
             self._failure_count = 0
             self._success_streak = 0
-        self._release_probe()
+            self._release_probe()
 
-    def _record_failure(self, exc: BaseException | None = None) -> None:
+    def _record_failure(
+        self, exc: BaseException | None = None, *, owns_probe: bool = False
+    ) -> None:
         if exc is not None and self._already_counted(exc):
             # * The same exception object travelled through a nested
             # * breaker, so it is one failure and not two. Counting it
             # * twice would trip the circuit after fewer real failures
             # * than the threshold promises.
-            self._release_probe()
+            if owns_probe:
+                self._release_probe()
             return
         self._failure_count += 1
         self._success_streak = 0
-        if self._state is CircuitState.HALF_OPEN:
+        if owns_probe and self._state is CircuitState.HALF_OPEN:
             log.warning(
                 "Circuit [%s]: HALF_OPEN -> OPEN (probe failed; retry in %.0fs).",
                 self._name,
@@ -317,7 +337,10 @@ class CircuitBreaker:
             )
             self._state = CircuitState.OPEN
             self._opened_at = monotonic()
-        elif self._failure_count >= self._failure_threshold:
+            self._release_probe()
+        elif self._state is CircuitState.CLOSED and (
+            self._failure_count >= self._failure_threshold
+        ):
             log.warning(
                 "Circuit [%s]: CLOSED -> OPEN (%d transient failures; retry in %.0fs).",
                 self._name,
@@ -326,7 +349,6 @@ class CircuitBreaker:
             )
             self._state = CircuitState.OPEN
             self._opened_at = monotonic()
-        self._release_probe()
 
     def _release_probe(self) -> None:
         self._half_open_probe_in_flight = False

@@ -175,9 +175,13 @@ async def fan_out[T](
         thunk: Callable[[], Awaitable[T]], coro: Awaitable[T]
     ) -> T | BaseException:
         async with sem:
-            # * A caller that reserved the probe delegates its settlement here;
+            # * A caller that reserved the probe delegates its outcome here;
             # * an admission-reserved slot owns no probe at all.
             owns_probe = probe_reserved
+            # * Only a slot that acquired the probe itself releases it on
+            # * cancellation. A delegated probe stays with its caller, which
+            # * settles it in its own finally when no slot completed an outcome.
+            slot_acquired = False
             if not (probe_reserved or admission_reserved):
                 # * Reading state first settles the OPEN -> HALF_OPEN transition,
                 # * so the captured state names the probe this slot acquires.
@@ -190,16 +194,17 @@ async def fan_out[T](
                         "Telegram circuit is OPEN; call skipped."
                     )
                 owns_probe = state is _cb.CircuitState.HALF_OPEN
+                slot_acquired = owns_probe
             started.add(id(coro))
             try:
                 result = await thunk()
-                _cb.telegram.record_success()
+                _cb.telegram.record_success(owns_probe=owns_probe)
                 return result
             except _FANOUT_TIMEOUTS as exc:
                 # * Callers bound individual deliveries with asyncio.timeout,
                 # * and the client raises its own deadline errors. Both are
                 # * transport stalls and have to count against the circuit.
-                _cb.telegram.record_failure()
+                _cb.telegram.record_failure(owns_probe=owns_probe)
                 log.debug("fan_out: timeout (counted against circuit): %s", exc)
                 return exc
             except OSError as exc:
@@ -208,22 +213,21 @@ async def fan_out[T](
                 # ! RPCError, not OSError, so none reach this branch. Counting
                 # ! refusals tripped the breaker after five consecutive ones
                 # ! and skipped the remaining groups unenforced.
-                _cb.telegram.record_failure()
+                _cb.telegram.record_failure(owns_probe=owns_probe)
                 log.debug("fan_out: network error (counted against circuit): %s", exc)
                 return exc
             except asyncio.CancelledError:
-                if owns_probe:
-                    # ! CRITICAL: only the owner may release the single probe.
-                    # * A cancelled slot with no probe says nothing about
-                    # * Telegram, so clearing another caller's flag would admit
-                    # * a second recovery probe beside the first.
+                if slot_acquired:
+                    # ! CRITICAL: only the acquirer may release the probe on
+                    # * cancellation. A CLOSED slot owns no probe, and a
+                    # * delegated one is settled by its caller.
                     _cb.telegram.release_probe()
                 raise
             except Exception as exc:
                 # * A refusal proves the service answered, so the transport is
                 # * healthy and a HALF_OPEN probe closes instead of stranding
                 # * the circuit. RPC timeouts were settled above.
-                _cb.telegram.release_probe(reached_service=True)
+                _cb.telegram.release_probe(reached_service=True, owns_probe=owns_probe)
                 log.debug(
                     "fan_out: coroutine failed (not counted against circuit): %s", exc
                 )

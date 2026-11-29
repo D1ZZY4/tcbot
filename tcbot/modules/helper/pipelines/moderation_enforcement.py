@@ -435,10 +435,11 @@ async def _process_run(
         # * target's three attempts, so a circuit that opens during the claim
         # * await must not leave those slots skipped with no Telegram call.
         admitted = probe_reserved
-        # * A CLOSED admission reserves no probe. Only a worker that acquired
-        # * the single HALF_OPEN probe, or one settling the caller's delegated
-        # * probe, may release it on an early exit.
-        owns_probe = probe_reserved or state is CircuitState.HALF_OPEN
+        # ! CRITICAL: a delegated probe belongs to the caller, which releases
+        # * it in its own finally when no fan-out slot settles it. Only a
+        # * worker that acquired the single HALF_OPEN probe itself may release
+        # * it here; a CLOSED admission reserves no probe at all.
+        owns_probe = not probe_reserved and state is CircuitState.HALF_OPEN
         if not admitted:
             for _ in range(chunk_size):
                 if not _cb.telegram.try_acquire():
