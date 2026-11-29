@@ -440,7 +440,7 @@ async def execute_warn(
                 failed=failed_count,
                 total=total_groups,
                 run_id=ban_run_id,
-                error_details=[str(exc) for _, exc in transient],
+                failed_targets=failed_targets,
             )
         else:
             try:

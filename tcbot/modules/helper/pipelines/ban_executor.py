@@ -521,16 +521,16 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 group.get("chat_id", 0),
                 error,
             )
-        # * Stored target details feed the shared reporter: expected refusals
-        # * are a WARNING, unexpected ones an ERROR. The legacy fan-out below
-        # * reports through summarize_fanout().
+        # * Stored target outcomes feed the shared reporter: permanent
+        # * refusals are a WARNING, unexpected ones an ERROR. The legacy
+        # * fan-out below reports through summarize_fanout().
         moderation_enforcement.report_partial_failure(
             action="Ban",
             target_id=target_id,
             failed=failed,
             total=total,
             run_id=enforcement_run_id,
-            error_details=[str(exc) for _, exc in transient],
+            failed_targets=failed_targets,
         )
     else:
         # * Legacy callers without a queued run keep the direct fan-out, but

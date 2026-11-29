@@ -43,7 +43,7 @@ from tcbot.utils.time_and_date import to_utc
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 log = get_logger(__name__)
 
@@ -262,6 +262,7 @@ async def _process_run(
             error_detail=(
                 "a newer active decision of the same type supersedes this revoke"
             ),
+            expected=True,
         )
         return
     if operation == "reconcile" and bool(action.get("active_ban")):
@@ -270,6 +271,7 @@ async def _process_run(
         await db.enforcement_ledger.cancel_run(
             run_id,
             error_detail="an active federation ban supersedes the kick repair",
+            expected=True,
         )
         return
     expires_at = action.get("expires_at")
@@ -292,6 +294,7 @@ async def _process_run(
             await db.enforcement_ledger.cancel_run(
                 run_id,
                 error_detail="the decision expired before its delivery",
+                expected=True,
             )
             return
         # * Telegram treats a restriction shorter than 30 seconds as forever.
@@ -301,6 +304,7 @@ async def _process_run(
             await db.enforcement_ledger.cancel_run(
                 run_id,
                 error_detail="the mute would reach Telegram with under 30s left",
+                expected=True,
             )
             return
     target_user_id = as_int(action.get("target_user_id"))
@@ -320,7 +324,9 @@ async def _process_run(
         raise
     except UnresolvableTarget as exc:
         log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
-        await db.enforcement_ledger.cancel_run(run_id, error_detail=str(exc))
+        await db.enforcement_ledger.cancel_run(
+            run_id, error_detail=str(exc), expected=True
+        )
         return
     except Exception as exc:
         # * A server peer refusal is permanent too. Without this branch it
@@ -328,7 +334,9 @@ async def _process_run(
         # * the run queued for another attempt every tick with no target.
         if is_permanent_telegram_error(exc):
             log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
-            await db.enforcement_ledger.cancel_run(run_id, error_detail=str(exc))
+            await db.enforcement_ledger.cancel_run(
+                run_id, error_detail=str(exc), expected=True
+            )
             return
         raise
     if operation == "apply":
@@ -360,7 +368,9 @@ async def _process_run(
                 target_user_id,
             )
             await db.enforcement_ledger.cancel_run(
-                run_id, error_detail="the target holds the protected Owner role"
+                run_id,
+                error_detail="the target holds the protected Owner role",
+                expected=True,
             )
             return
         if (
@@ -384,6 +394,7 @@ async def _process_run(
                 await db.enforcement_ledger.cancel_run(
                     run_id,
                     error_detail="the target holds the protected Owner role",
+                    expected=True,
                 )
                 return
     # * A warn-threshold ban is deferred to this worker. The handler cannot
@@ -541,18 +552,36 @@ def report_partial_failure(
     failed: int,
     total: int,
     run_id: int,
-    error_details: Sequence[str],
+    failed_targets: Sequence[Mapping[str, object]],
 ) -> None:
     """Surface an incomplete durable delivery at the right severity.
 
-    Every failed target is inspected: a run is expected only when all of its
-    details name an operational refusal. One unexpected detail must reach the
-    error channel, otherwise a genuine bug beside an ordinary rights loss is
-    silently downgraded. An empty detail list stays reportable.
+    The ledger's stored classification is authoritative: a target the
+    delivery path marked ``permanent`` cannot recover on retry, so it is an
+    expected operational outcome and must not page operators. Details are
+    consulted only for rows without that classification, which keeps a
+    flattened local peer miss from being re-read as a server refusal. One
+    unexpected target still reaches the error channel, so a genuine bug
+    beside an ordinary rights loss is never downgraded.
     """
+
+    def _detail(target: Mapping[str, object]) -> str:
+        return str(target.get("last_error_detail") or "")
+
+    def _expected(target: Mapping[str, object]) -> bool:
+        # * "permanent" comes from a Telegram refusal the delivery path proved
+        # * unrecoverable. "expected_cancel" is a terminal decision outcome.
+        # * A bare "cancelled" is an internal defect and stays reportable.
+        if str(target.get("last_error_kind") or "") in (
+            "permanent",
+            "expected_cancel",
+        ):
+            return True
+        return matches_expected_refusal_token(_detail(target))
+
     if failed <= 0:
         return
-    if error_details and all(matches_expected_refusal_token(d) for d in error_details):
+    if failed_targets and all(_expected(target) for target in failed_targets):
         log.warning(
             "%s enforcement for user=%d left %d/%d group(s) refused (run %s): %s",
             action,
@@ -560,16 +589,11 @@ def report_partial_failure(
             failed,
             total,
             run_id,
-            error_details[0],
+            _detail(failed_targets[0]),
         )
         return
     unexpected = next(
-        (
-            detail
-            for detail in error_details
-            if not matches_expected_refusal_token(detail)
-        ),
-        "",
+        (_detail(target) for target in failed_targets if not _expected(target)), ""
     )
     log.error(
         "%s enforcement for user=%d left %d/%d group(s) failed (run %s)",

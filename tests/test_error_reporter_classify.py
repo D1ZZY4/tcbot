@@ -167,10 +167,19 @@ def test_a_marker_in_unrelated_text_is_not_suppressed(exc: BaseException) -> Non
         "Telegram says: [400 USER_NOT_FOUND] - no such user",
         "Telegram says: [403 CHAT_WRITE_FORBIDDEN] - no rights",
         "USER_NOT_FOUND",
+        # * Exact ledger strings from the reported ban incidents. The cause
+        # * suffix must not hide the anchored token from the severity matcher.
+        "Telegram says: [400 PEER_ID_INVALID] - The peer id being used is "
+        "invalid or not known yet. Make sure you meet the peer before "
+        "interacting with it.",
+        "Telegram says: [403 CHAT_WRITE_FORBIDDEN] - You don't have rights to "
+        'send messages in this chat. (caused by "channels.EditBanned")',
     ],
 )
 def test_an_anchored_rpc_token_is_still_suppressed(text: str) -> None:
     assert exceptions.is_expected_telegram_refusal(RuntimeError(text)) is True
+    assert exceptions.matches_expected_refusal_token(text) is True
+    assert classify._is_benign(RuntimeError(text)) is True
 
 
 def test_pagination_and_local_peer_miss_stay_reportable() -> None:

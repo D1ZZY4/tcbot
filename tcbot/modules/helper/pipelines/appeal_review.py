@@ -370,10 +370,7 @@ class ApproveMixin:
                 failed=failed,
                 total=len(chat_ids),
                 run_id=run_id,
-                error_details=[
-                    str(target.get("last_error_detail") or "")
-                    for target in failed_targets
-                ],
+                failed_targets=failed_targets,
             )
         appeal_link = ban.get("appeal_link") or ""
         appeal_submitted_at = ban.get("appeal_submitted_at")

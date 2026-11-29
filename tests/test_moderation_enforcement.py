@@ -23,6 +23,11 @@ from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils import circuit_breaker as _cb
 
 
+def _failed_target(detail: str, *, kind: str = "") -> dict[str, object]:
+    """Build the ledger row shape the shared reporter classifies."""
+    return {"last_error_detail": detail, "last_error_kind": kind}
+
+
 @pytest.fixture(autouse=True)
 def _target_is_not_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make stored runs in these tests concern ordinary users, not the Owner."""
@@ -196,7 +201,9 @@ def test_an_unresolvable_target_is_cancelled_before_any_group_delivery(
         claimed.append(run_id)
         return [{"id": 3, "chat_id": -100, "attempt_count": 0}]
 
-    async def _cancel(run_id: int, *, error_detail: str = "") -> None:
+    async def _cancel(
+        run_id: int, *, error_detail: str = "", expected: bool = False
+    ) -> None:
         cancelled.append((run_id, error_detail))
 
     monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
@@ -246,7 +253,9 @@ def test_a_server_peer_refusal_at_preflight_cancels_without_retry(
         claimed.append(run_id)
         return []
 
-    async def _cancel(run_id: int, *, error_detail: str = "") -> None:
+    async def _cancel(
+        run_id: int, *, error_detail: str = "", expected: bool = False
+    ) -> None:
         cancelled.append(error_detail)
 
     monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _noop)
@@ -286,7 +295,7 @@ def test_partial_durable_delivery_reaches_the_error_channel(
             failed=2,
             total=5,
             run_id=77,
-            error_details=["CHAT_ADMIN_REQUIRED"],
+            failed_targets=[_failed_target("CHAT_ADMIN_REQUIRED")],
         )
     assert "2/5" in caplog.text
     assert "CHAT_ADMIN_REQUIRED" in caplog.text
@@ -307,7 +316,7 @@ def test_an_unexpected_partial_delivery_reaches_the_error_channel(
             failed=2,
             total=5,
             run_id=77,
-            error_details=["an unexplained storage failure"],
+            failed_targets=[_failed_target("an unexplained storage failure")],
         )
     assert "2/5" in caplog.text
     assert "an unexplained storage failure" in caplog.text
@@ -328,7 +337,10 @@ def test_a_mixed_run_keeps_the_unexpected_failure_reportable(
             failed=2,
             total=18,
             run_id=77,
-            error_details=["CHAT_ADMIN_REQUIRED", "an unexpected storage failure"],
+            failed_targets=[
+                _failed_target("CHAT_ADMIN_REQUIRED"),
+                _failed_target("an unexpected storage failure"),
+            ],
         )
     assert any(record.levelno == logging.ERROR for record in caplog.records)
     assert "an unexpected storage failure" in caplog.text
@@ -347,9 +359,178 @@ def test_all_expected_refusals_stay_a_warning(
             failed=2,
             total=18,
             run_id=77,
-            error_details=["CHAT_ADMIN_REQUIRED", "CHAT_WRITE_FORBIDDEN"],
+            failed_targets=[
+                _failed_target("CHAT_ADMIN_REQUIRED"),
+                _failed_target("CHAT_WRITE_FORBIDDEN"),
+            ],
         )
     assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+# * Bare-token fixtures cannot catch a regression in the anchored RPC matcher.
+# * These are the exact ledger strings behind the two reported ban incidents.
+_PEER_ID_REFUSAL = (
+    "Telegram says: [400 PEER_ID_INVALID] - The peer id being used is invalid "
+    "or not known yet. Make sure you meet the peer before interacting with it."
+)
+_CHAT_WRITE_REFUSAL = (
+    "Telegram says: [403 CHAT_WRITE_FORBIDDEN] - You don't have rights to send "
+    'messages in this chat. (caused by "channels.EditBanned")'
+)
+
+
+def test_a_stored_peer_refusal_stays_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A full [400 PEER_ID_INVALID] ledger detail is an expected refusal."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=18,
+            total=18,
+            run_id=44,
+            failed_targets=[_failed_target(_PEER_ID_REFUSAL)] * 18,
+        )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+    assert "18/18" in caplog.text
+    assert "PEER_ID_INVALID" in caplog.text
+
+
+def test_a_stored_chat_write_refusal_stays_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A 403 refusal with an EditBanned cause must not page operators."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=45,
+            failed_targets=[_failed_target(_CHAT_WRITE_REFUSAL)] * 2,
+        )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+    assert "2/18" in caplog.text
+    assert "CHAT_WRITE_FORBIDDEN" in caplog.text
+
+
+def test_both_stored_refusals_in_one_run_stay_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Mixing two real refusal shapes keeps the whole run non-incident."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=46,
+            failed_targets=[
+                _failed_target(_PEER_ID_REFUSAL),
+                _failed_target(_CHAT_WRITE_REFUSAL),
+            ],
+        )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+def test_a_stored_refusal_beside_a_code_bug_is_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A real failure beside an expected refusal must still ship an ERROR."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=47,
+            failed_targets=[
+                _failed_target(_PEER_ID_REFUSAL),
+                _failed_target("an unexpected storage failure"),
+            ],
+        )
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert "an unexpected storage failure" in caplog.text
+
+
+def test_a_terminal_local_miss_stays_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A stored permanent miss stays quiet even without a three-digit code."""
+    detail = (
+        "Telegram cannot resolve target user 9 to an addressable peer: "
+        "Telegram says: [None PEER_ID_INVALID] - The peer id being used is invalid."
+    )
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=1,
+            total=18,
+            run_id=48,
+            failed_targets=[_failed_target(detail, kind="expected_cancel")],
+        )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)
+
+
+def test_an_internal_cancellation_is_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A defect that cancelled a run must still reach the error channel."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=1,
+            total=18,
+            run_id=50,
+            failed_targets=[
+                _failed_target("the action carries no target", kind="cancelled")
+            ],
+        )
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+def test_a_permanent_failure_cannot_hide_a_code_bug(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The stored kind downgrades a refusal, never an unexplained failure."""
+    with caplog.at_level(
+        logging.WARNING,
+        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+    ):
+        moderation_enforcement.report_partial_failure(
+            action="Ban",
+            target_id=9,
+            failed=2,
+            total=18,
+            run_id=49,
+            failed_targets=[
+                _failed_target("CHAT_WRITE_FORBIDDEN", kind="permanent"),
+                _failed_target("an unexpected storage failure", kind="RuntimeError"),
+            ],
+        )
+    assert any(record.levelno == logging.ERROR for record in caplog.records)
+    assert "an unexpected storage failure" in caplog.text
 
 
 def test_a_fully_delivered_run_is_not_an_error(
@@ -365,7 +546,7 @@ def test_a_fully_delivered_run_is_not_an_error(
             failed=0,
             total=5,
             run_id=77,
-            error_details=[],
+            failed_targets=[],
         )
     assert caplog.text == ""
 
@@ -499,7 +680,9 @@ async def test_a_deferred_apply_cancels_when_the_target_became_owner(
     async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
         raise AssertionError("no enforcement target may be claimed")
 
-    async def _cancel(run_id: int, *, error_detail: str) -> None:
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
         cancelled.append(error_detail)
 
     monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _demote)
@@ -541,7 +724,9 @@ async def test_a_target_promoted_to_owner_is_not_enforced(
     async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
         raise AssertionError("no enforcement target may be claimed")
 
-    async def _cancel(run_id: int, *, error_detail: str) -> None:
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
         cancelled.append((run_id, error_detail))
 
     async def _owner(_user_id: int, *, fresh: bool = False) -> bool:
@@ -586,7 +771,9 @@ async def test_an_unresolved_role_refuses_the_apply_run(
     async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
         raise AssertionError("no enforcement target may be claimed")
 
-    async def _cancel(run_id: int, *, error_detail: str) -> None:
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
         cancelled.append((run_id, error_detail))
 
     async def _broken_role(_user_id: int, *, fresh: bool = False) -> bool:

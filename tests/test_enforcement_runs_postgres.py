@@ -529,7 +529,9 @@ async def test_a_cancelled_run_is_not_re_driven(run_db: str) -> None:
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
     assert await enforcement_ledger.claim_run(run_id) is not None
-    await enforcement_ledger.cancel_run(run_id, error_detail="superseded")
+    await enforcement_ledger.cancel_run(
+        run_id, error_detail="superseded", expected=True
+    )
     metadata = await engine_module.fetch_value(
         select(moderation_enforcement_runs.c.metadata).where(
             moderation_enforcement_runs.c.id == run_id
@@ -559,7 +561,9 @@ async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
     assert isinstance(run_id, int)
     assert await enforcement_ledger.claim_run(run_id) is not None
 
-    await enforcement_ledger.cancel_run(run_id, error_detail="unaddressable target")
+    await enforcement_ledger.cancel_run(
+        run_id, error_detail="unaddressable target", expected=True
+    )
 
     run = await engine_module.fetch_one(
         select(moderation_enforcement_runs.c.status).where(
@@ -577,7 +581,7 @@ async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
     )
     assert target is not None
     assert target["status"] == "failed"
-    assert target["last_error_kind"] == "permanent"
+    assert target["last_error_kind"] == "expected_cancel"
     assert target["last_error_detail"] == "unaddressable target"
     assert target["next_retry_at"] is None
     assert await enforcement_ledger.claim_targets(run_id) == []

@@ -284,7 +284,7 @@ _CANCEL_TARGETS_END = text(
     """
     UPDATE moderation_enforcement_targets
        SET status = 'failed',
-           last_error_kind = 'permanent',
+           last_error_kind = :error_kind,
            last_error_detail = :error_detail,
            next_retry_at = NULL,
            completed_at = now(),
@@ -978,20 +978,20 @@ async def defer_runs(run_ids: Sequence[int]) -> int:
     return await run_transaction(_work)
 
 
-async def cancel_run(run_id: int, *, error_detail: str) -> None:
+async def cancel_run(run_id: int, *, error_detail: str, expected: bool = False) -> None:
     """Cancel a run whose action is no longer expirable.
 
-    The reason is kept on the run, so the ledger says why a delivery was
-    abandoned instead of leaving a terminal row with no explanation.
+    ``expected`` marks a terminal outcome; the default reports an internal failure.
     """
 
     async def _work(sess: AsyncSession) -> None:
         # ! CRITICAL: terminalise targets while the run is active; a cancelled
         # ! run is terminal and the guard rejects any later status change.
         await sess.execute(_CANCEL_TARGETS_START, {"run_id": run_id})
+        kind = "expected_cancel" if expected else "cancelled"
         await sess.execute(
             _CANCEL_TARGETS_END,
-            {"run_id": run_id, "error_detail": error_detail},
+            {"run_id": run_id, "error_detail": error_detail, "error_kind": kind},
         )
         await sess.execute(
             _CANCEL_RUN, {"run_id": run_id, "error_detail": error_detail}

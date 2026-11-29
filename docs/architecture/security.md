@@ -175,11 +175,14 @@ The application's own role and group checks decide whether to call any of them
 at all. `BOT_CHANNELS_NA` and `BOT_GROUPS_BLOCKED` are account-level limits
 documented by Telegram, not something the bot can override. Flood waits, target
 state, and chat membership remain server-side checks. Expected refusals
-(missing rights, an absent participant, a deleted account) are terminal ledger
-outcomes with no automatic retry and no operator error incident. A numeric id
-Telegram cannot address cancels the whole run once before any group is claimed;
-only a server peer refusal becomes a permanent target-level failure. Unexpected
-failures still reach the error channel. Rich message transport is also a single
+(missing rights, an absent participant, a deleted account, or a target Telegram
+cannot address) are terminal ledger outcomes with no automatic retry. The
+shared partial-delivery reporter reads that stored classification: a confirmed
+Telegram refusal or an expected terminal cancellation is logged as a warning,
+while an internal cancellation or a failure with no recognized refusal code
+still reaches the error channel. A numeric id Telegram cannot address
+cancels the whole run once before any group is claimed; only a server peer
+refusal becomes a permanent target-level failure. Rich message transport is also a single
 owner: no feature module calls a raw send, reply, edit, or forward method
 outside `modules/helper/rich/`.
 

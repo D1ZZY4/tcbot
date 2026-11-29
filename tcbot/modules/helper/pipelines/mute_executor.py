@@ -297,9 +297,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             failed=failed,
             total=total,
             run_id=run_id,
-            error_details=[
-                str(target.get("last_error_detail") or "") for target in failed_targets
-            ],
+            failed_targets=failed_targets,
         )
     else:
         try:

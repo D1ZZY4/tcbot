@@ -416,7 +416,9 @@ def test_approve_partial_delivery_reports_the_stored_refusal(
     _run_approve(_FakeQuery("appeal_approve_abc_1"))
 
     assert len(reports) == 1
-    assert reports[0]["error_details"] == [detail]
+    assert reports[0]["failed_targets"] == [
+        {"status": "failed", "last_error_detail": detail}
+    ]
     assert reports[0]["failed"] == 2
 
 
