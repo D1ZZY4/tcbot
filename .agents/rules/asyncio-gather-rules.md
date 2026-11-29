@@ -323,13 +323,14 @@ Do not replace its project-level guarantees with raw `asyncio.gather()`.
 ### 7.1 Standard Usage
 
 ```python
+from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.utils.dispatch import count_transient_errors, fan_out
 
 active_groups = await db.groups_db.active_groups()
 
 results = await fan_out(
     [
-        ctx.bot.ban_chat_member(group["chat_id"], target_id)
+        telegram_actions.ban_member(ctx.bot, group["chat_id"], target_id)
         for group in active_groups
     ]
 )

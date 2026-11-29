@@ -188,7 +188,7 @@ Treat it as large-scale infrastructure: the bot may serve 50+ groups with thousa
 Current stack:
 
 - Python 3.14 project target (`pyproject.toml` requires `>=3.14`)
-- `kurigram[fast]>=2.2.27,<3`, the sole Telegram framework, driven by native long polling
+- `kurigram[fast]>=2.2.28,<3`, the sole Telegram framework, driven by native long polling
 - `apscheduler[sqlalchemy]>=3.11.3,<4` with `AsyncIOScheduler` + `SQLAlchemyJobStore` for persistent scheduled jobs
 - PostgreSQL via SQLAlchemy 2.1 async with Psycopg 3; every call runs through `db_call`
 - Flask keep-alive / health-check server
@@ -238,7 +238,9 @@ Current stack:
 │   │   └── mtproto_store.py  PostgreSQL-backed Kurigram storage
 │   ├── modules/              Telegram command modules and handlers
 │   │   ├── helper/           Shared helper code and conversation flows
-│   │   │   ├── pipelines/    Conversation steps, executors, and the shared moderation_enforcement.py
+│   │   │   ├── pipelines/    Conversation steps, executors, and shared enforcement infrastructure
+│   │   │   │   ├── telegram_actions.py  Sole owner of member-restriction Telegram primitives
+│   │   │   │   ├── moderation_enforcement.py  Durable delivery of queued runs
 │   │   │   │   └── errors/   Error pipeline: classify, exceptions, redaction, report
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
 │   │   │   │   └── nav.py     Previous/next row for paged views

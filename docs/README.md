@@ -41,7 +41,7 @@ state machine, database writes, Telegram delivery, failure paths, and exact name
 | [Cache](flows/cache.md) | L1/L2, single-flight, generation and epoch guards, tombstones, FIFO queue. |
 | [Transport](flows/transport.md) | Rich send, reply, edit and forward, keyboard conversion, callbacks, error reports, links. |
 | [Extraction and user data](flows/extraction-user-data.md) | Target resolution, MTProto fallback, identity classification, mention cache. |
-| [Banning](flows/banning.md) | Federation ban, re-ban confirmation, proof, dual gate, decision write, summary. |
+| [Banning](flows/banning.md) | Federation ban, re-ban confirmation, proof, three enforcement gates, decision write, summary. |
 | [Unbanning](flows/unbanning.md) | Fail-closed demote, atomic revoke, per-group delivery, appeal slot, repair. |
 | [Kicking](flows/kicking.md) | Current-chat ban and rejoin, audit row, reconcile repair. |
 | [Muting](flows/muting.md) | Duration parsing, timed state machine, revoke, join and connect replay. |
@@ -99,8 +99,10 @@ retried by the enforcement worker.
 ## Ownership rules
 
 - Commands and callbacks live in `tcbot/modules/`; shared helpers in `tcbot/modules/helper/`.
-- Conversation factories live in `tcbot/modules/helper/pipelines/` as domain-named
-  `*_executor.py`, `*_conversation.py`, `*_actions.py`, `*_steps.py`, `*_panels.py`, or plain modules.
+- Conversation factories and shared enforcement infrastructure live in
+  `tcbot/modules/helper/pipelines/` as domain-named `*_executor.py`,
+  `*_conversation.py`, `*_actions.py`, `*_steps.py`, `*_panels.py`, plain modules,
+  and the owning `telegram_actions.py` primitive module.
 - Database reads and writes live in `tcbot/database/*_db.py` helpers.
 - Runtime utilities live in `tcbot/utils/`; configuration in `tcbot/__init__.py`.
 - User-facing wording lives in `i18n/<locale>/*.toml`, never hardcoded in Python

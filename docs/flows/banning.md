@@ -126,9 +126,10 @@ cancels those still in their silence window. See [Proof](proof.md).
 
 ## Enforcement gate and decision write
 
-The enforcement path re-checks the executor twice: once before any proof upload
-or record write, and again immediately before the decision is written. A
-refusal edits the prompt and leaves no record, proof, or fan-out behind.
+The enforcement path re-checks the executor three times: before any proof upload
+or record write, again before the decision write, and a third time after the
+demote gate. A refusal edits the prompt and leaves no decision record or
+fan-out behind.
 
 ```mermaid
 flowchart TD
@@ -141,7 +142,10 @@ flowchart TD
     COMPLETE -->|yes| SCOPE[_enforcement_scope with primary and origin groups]
     SCOPE --> G2[enforcement_refusal again after proof]
     G2 -->|refused| EDIT2[edit prompt with refusal]
-    G2 -->|allowed| WRITE[_execute_ban_record]
+    G2 -->|allowed| DEMOTE[demote_before_enforcement]
+    DEMOTE --> G3[enforcement_refusal again after demote]
+    G3 -->|refused| EDIT3[edit prompt with refusal]
+    G3 -->|allowed| WRITE[_execute_ban_record]
 ```
 
 `_enforcement_scope()` merges connected groups, the configured primary group,
@@ -172,7 +176,7 @@ sequenceDiagram
     Flow->>Bot: post federation log with proof and appeal buttons
     Flow->>DB: set_log_message_id
     Flow->>Work: deliver_queued_run for the apply run
-    Work->>Bot: ban_chat_member in each target group
+    Work->>Bot: resolve target once then ban_member in each group
     Work-->>Flow: run report and delivery outcome
     Flow->>Mod: edit prompt with applied summary
     Flow->>Target: DM appeal deep link

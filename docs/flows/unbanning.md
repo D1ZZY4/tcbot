@@ -98,7 +98,7 @@ sequenceDiagram
     DB->>DB: withdraw appeals, drop review keys, revoke ban, queue run
     DB-->>Flow: revoked count and run_id
     Flow->>Work: deliver_queued_run for revoke run
-    Work->>Bot: unban_chat_member in each group
+    Work->>Bot: unban_member in each group
     Work-->>Flow: run report
     Flow->>Bot: post unban audit log and summary reply
 ```
@@ -123,7 +123,7 @@ flowchart TD
     SUPPORTED -->|yes| NEWER{newer_active}
     NEWER -->|yes| CANCEL
     NEWER -->|no| TARGETS[claim_targets bounded by headroom]
-    TARGETS --> FAN[fan_out unban_chat_member per group]
+    TARGETS --> FAN[fan_out unban_member per group]
     FAN --> RECORD[_record_target per group]
     RECORD --> REPORT[run_report and delivery_outcome]
 ```
@@ -157,7 +157,7 @@ accepted appeal never sits on an active ban. See [Appeals](appeals.md).
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Failed: unban_chat_member refused in one group
+    [*] --> Failed: unban_member refused in one group
     Failed --> Retrying: attempts remain and five minute deadline due
     Retrying --> Succeeded: Telegram accepts
     Retrying --> Failed: another transient refusal

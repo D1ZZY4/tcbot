@@ -64,9 +64,10 @@ first await and re-check the tapper's rank.
 ## Apply decision and delivery
 
 `execute_mute()` computes `until = utc_now() + duration` for a timed mute or
-`None` for a permanent mute, builds `ChatPermissions(can_send_messages=False)`,
-and runs the enforcement rank gate twice at `min_role="moderator"`, before and
-after the optional proof upload.
+`None` for a permanent mute, and relies on `telegram_actions` for the mute
+permissions. It runs the enforcement rank gate three times at
+`min_role="moderator"`: before proof, after proof, and after the demote gate but
+before the decision write.
 
 ```mermaid
 sequenceDiagram
@@ -80,10 +81,11 @@ sequenceDiagram
     Flow->>Bot: upload_proof_for_action optional
     Flow->>Guard: enforcement_refusal again after proof
     Flow->>Bot: demote_before_enforcement trigger mute
+    Flow->>Guard: enforcement_refusal again after demote
     Flow->>DB: record_mute with until and enforcement chats
     DB-->>Flow: decision id and apply run id
     Flow->>Work: deliver_queued_run for apply run
-    Work->>Bot: restrict_chat_member in each group
+    Work->>Bot: resolve target once then mute_member in each group
     Work-->>Flow: run report and delivery outcome
     Flow->>Bot: post mute log and edit summary prompt
 ```
@@ -147,7 +149,12 @@ flowchart TD
     RUN --> WORK[worker delivers to the one chat]
 ```
 
-Join handling replays active mutes through `active_mute_docs()`. When a group
+Join handling replays active mutes through `active_mute_docs()`. Both the join
+and replay paths share `telegram_actions.mute_is_enforceable()`: a timed mute
+with under 30 seconds left is left to expire instead of being applied as a
+permanent Telegram restriction.
+
+When a group
 connects, `enforcement_ledger.queue_connect_replay(chat_id, user_ids)` reads every
 active ban or mute for those users and queues one bounded apply run per decision
 with idempotency key

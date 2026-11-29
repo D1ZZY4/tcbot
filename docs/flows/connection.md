@@ -138,7 +138,13 @@ The replay is bounded by a 20 s time budget and a per-list cap of 500 users.
 Telegram admits roughly 20 requests a minute per group, so a long list cannot
 be enforced in one pass. The deadline is checked between rounds of 8; a list
 over the cap is truncated and the remainder is treated as pending. A request
-whose result is not a benign no-op is also pending.
+whose result is not a benign no-op is also pending. Before each target is
+replayed, the shared best-effort demote gate strips an assignable federation
+role, and a target proven to be Owner is skipped. A timed mute with under 30
+seconds left is skipped as well, because Telegram would apply it permanently.
+All replay enforcement goes through `telegram_actions`, which uses Kurigram's
+wrappers after a target peer is resolvable. A numeric id Telegram cannot address
+is one terminal outcome, not one failed request per replayed decision.
 
 Whatever the budget, cap, or a stopped replay leaves unapplied is still an active
 decision, and a failed decision-store read stops the connect before activation.
@@ -176,12 +182,12 @@ flowchart TD
     B -->|yes| D1[demote_before_enforcement trigger ban]
     D1 --> OWN1{Protected Owner}
     OWN1 -->|yes| SKIP1[Skip Telegram ban]
-    OWN1 -->|no| BAN[ban_chat_member and send notices]
+    OWN1 -->|no| BAN[ban_member and send notices]
     B -->|no| M{Active mute}
     M -->|yes| D2[demote_before_enforcement trigger mute]
     D2 --> OWN2{Protected Owner}
     OWN2 -->|yes| SKIP2[Skip mute; keep greeting]
-    OWN2 -->|no| REST[restrict_chat_member until deadline]
+    OWN2 -->|no| REST[mute_member until deadline]
     M -->|no| W[Welcome in primary group]
 ```
 

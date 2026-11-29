@@ -156,7 +156,7 @@ stateDiagram-v2
     in_progress --> skipped : benign refusal, nothing to do
     in_progress --> failed : transient or permanent failure
     failed --> in_progress : retry due and claimed again
-    failed --> failed : redrive sets next_retry_at to now
+    failed --> failed : redrive of retryable failure sets next_retry_at to now
     succeeded --> [*]
     skipped --> [*]
 ```
@@ -184,10 +184,12 @@ cancelled when a newer active decision of the same type is in force, a kick
 
 `redrive_run()` is the operator path back into a failed run. It locks the run,
 refuses one already `queued` or `running`, refuses a `cancelled` run, and moves
-every failed target (or only the requested chat) to a due retry deadline before
-returning the run to `queued`. The original decision and run are kept, so a
-repair never files a second verdict. `/tcrepair` exposes the unsettled runs and
-this retry. See also [Unbanning](unbanning.md).
+retryable failed targets to a due deadline before returning the run to `queued`.
+A target with `error_kind = 'permanent'` stays terminal on bulk re-drive because
+no retry can fix a missing right or an unaddressable target; an explicit single
+chat retry is the override after the operator restores access. The original
+decision and run are kept, so a repair never files a second verdict. `/tcrepair`
+exposes the unsettled runs and this retry. See also [Unbanning](unbanning.md).
 
 ## Notification worker outbox
 

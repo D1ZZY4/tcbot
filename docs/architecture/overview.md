@@ -109,7 +109,7 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `guards.py`, `identity.py`, `targets.py`, `extraction/` | Who may act, on whom, and how a target is resolved. |
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
-| `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, or plain ConversationHandler factories and their steps. |
+| `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, plus shared enforcement infrastructure (`telegram_actions.py`, `moderation_enforcement.py`, `errors/`). |
 | `buttons/` | Every inline keyboard builder. |
 | `messages/` | Safe edits, channel delivery, panels, replies, and audit-log builders; re-exports rich transports for stable dotted paths. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |

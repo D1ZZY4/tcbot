@@ -67,7 +67,7 @@ Good documentation should:
 As of 2026-11-10, TCF Bot uses:
 
 - Python 3.14 project target
-- `kurigram[fast]>=2.2.27,<3`, the sole Telegram framework, including native
+- `kurigram[fast]>=2.2.28,<3`, the sole Telegram framework, including native
   long polling
 - PostgreSQL with SQLAlchemy 2.1 async (every read and write runs through
   `engine.db_call`, which applies the circuit breaker and the call timeout)

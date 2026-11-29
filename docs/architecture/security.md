@@ -108,7 +108,7 @@ documented demote unreachable.
 
 | Gate | Policy | Used by |
 |---|---|---|
-| `demote_before_enforcement` | Best effort. A lookup or demote failure is logged and enforcement still runs. | Ban, kick, mute, join enforcement. |
+| `demote_before_enforcement` | Best effort. A lookup or demote failure is logged and enforcement still runs. | Ban, kick, mute, join enforcement, connect replay. |
 | `demote_before_unban` | Fail closed. A failed or no-op demote while the role still resolves blocks the action. | `/tcunban`, appeal approval. |
 
 The best-effort rule exists because the moderation record already exists when
@@ -151,26 +151,36 @@ an alert while the prompt stays live.
 
 ## Telegram API surface is not an authorization bypass
 
-Kurigram 2.2.27 speaks MTProto and exposes a much wider method surface than the
+Kurigram 2.2.28 speaks MTProto and exposes a much wider method surface than the
 HTTP Bot API. Telegram documents that a session authorized with a bot token is
 still a bot identity, that bots may call most MTProto methods, and that each
 method's own eligibility note decides whether bots may use it. The moderation
-methods this application calls through Kurigram wrappers build requests such as
-`channels.editBanned` and `messages.deleteChatUser`, which Telegram documents as
-callable by users and bots while still listing `CHAT_ADMIN_REQUIRED`,
-`CHAT_WRITE_FORBIDDEN`, and `RIGHT_FORBIDDEN` among their possible errors. A raw
-call therefore cannot supply a right the acting bot was not granted. This bot
-does not call `channels.editAdmin`: federation roles are database roles, not
-Telegram administrator grants.
+methods this application calls build requests such as `channels.editBanned` and
+`messages.deleteChatUser`, which Telegram documents as callable by users and bots
+while still listing `CHAT_ADMIN_REQUIRED`, `CHAT_WRITE_FORBIDDEN`, and
+`RIGHT_FORBIDDEN` among their possible errors. A raw call therefore cannot supply
+a right the acting bot was not granted. This bot does not call
+`channels.editAdmin`: federation roles are database roles, not Telegram
+administrator grants.
 
-The layers stay separate in code: `Client` wrappers (`ban_chat_member`,
-`unban_chat_member`, `restrict_chat_member`, `promote_chat_member`) go through
-generated raw TL functions and the session's RPC error conversion; the
-application's own role and group checks decide whether to call them at all.
-`BOT_CHANNELS_NA` and `BOT_GROUPS_BLOCKED` are account-level limits documented by
-Telegram, not something the bot can override. Flood waits, target state, and
-chat membership remain server-side checks. Rich message transport is also a
-single owner: no feature module calls a raw send, reply, edit, or forward method
+The layers stay separate in code: `modules/helper/pipelines/telegram_actions.py`
+is the single owner of member-restriction primitives. It calls the `Client`
+wrappers (`ban_chat_member`, `unban_chat_member`, `restrict_chat_member`) and
+resolves a numeric target once before federation fan-out. A local peer miss
+means no group can receive the action, so the run is cancelled as one terminal
+outcome instead of failing in every group; a server-side refusal is propagated
+unchanged. A zero access hash is only a lookup hint for bots, not a usable final
+peer for `channels.editBanned`, so no raw shortcut bypasses Telegram's checks.
+The application's own role and group checks decide whether to call any of them
+at all. `BOT_CHANNELS_NA` and `BOT_GROUPS_BLOCKED` are account-level limits
+documented by Telegram, not something the bot can override. Flood waits, target
+state, and chat membership remain server-side checks. Expected refusals
+(missing rights, an absent participant, a deleted account) are terminal ledger
+outcomes with no automatic retry and no operator error incident. A numeric id
+Telegram cannot address cancels the whole run once before any group is claimed;
+only a server peer refusal becomes a permanent target-level failure. Unexpected
+failures still reach the error channel. Rich message transport is also a single
+owner: no feature module calls a raw send, reply, edit, or forward method
 outside `modules/helper/rich/`.
 
 Official references: Telegram's [Working with bots using MTProto](https://core.telegram.org/api/bots),

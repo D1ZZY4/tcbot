@@ -6,14 +6,15 @@ material, not a claim that MTProto grants privileges.
 
 ## Installed distribution
 
-- Declared dependency: `kurigram[fast]>=2.2.27,<3` in `pyproject.toml`.
-- Locked and installed version: Kurigram **2.2.27** (wheel
-  `kurigram-2.2.27-py3-none-any.whl` in `uv.lock`).
+- Declared dependency: `kurigram[fast]>=2.2.28,<3` in `pyproject.toml`.
+- Locked and installed version: Kurigram **2.2.28** (wheel
+  `kurigram-2.2.28-py3-none-any.whl` in `uv.lock`).
 - Runtime import: `pyrogram`, resolved from the project's UV-managed
   `.venv/lib/python3.14/site-packages/pyrogram/`. There is no importable
   `kurigram` module and no separate `pyrogram` distribution.
-- Generated TL layer: **233**. Requests are wrapped in
-  `InvokeWithLayer(layer=233)` by the session.
+- Generated TL layer: **234**. The session announces it once at connection setup
+  by wrapping the initial `InitConnection` in `InvokeWithLayer(layer=234)`;
+  ordinary requests are sent directly by `Session.invoke()`.
 - The only client is built in `tcbot/database/mtproto.py` with `bot_token`,
   `api_id`, `api_hash` and a PostgreSQL-backed storage engine. There is no
   user-account login and no HTTP Bot API client in the application.
@@ -24,7 +25,9 @@ material, not a claim that MTProto grants privileges.
    rights that Telegram withholds from the authenticated identity.
 2. **API surface.** Kurigram exposes generated raw TL functions beyond the
    documented HTTP Bot API subset. The bot uses one raw call directly:
-   `contacts.ResolveUsername` through `Client.invoke`.
+   `contacts.ResolveUsername` in `tcbot/database/mtproto.py` through
+   `Client.invoke`. Member restrictions use Kurigram's high-level wrappers
+   after one peer preflight; there is no raw `channels.editBanned` shortcut.
 3. **Identity.** A bot-token session remains a bot. `auth.importBotAuthorization`
    does not turn it into a user account.
 4. **Chat authorization.** Telegram still checks membership, the exact
@@ -36,10 +39,10 @@ material, not a claim that MTProto grants privileges.
 
 | Operation | Wrapper used here | Raw TL method | Identity | Telegram-side checks |
 |---|---|---|---|---|
-| Ban in supergroup/channel | `Client.ban_chat_member` | `channels.editBanned` | users and bots | `CHAT_ADMIN_REQUIRED`, `RIGHT_FORBIDDEN`, `USER_NOT_PARTICIPANT`, `USER_ADMIN_INVALID`, `FLOOD_WAIT` |
-| Ban in basic group | `Client.ban_chat_member` | `messages.deleteChatUser` | users and bots | `CHAT_ADMIN_REQUIRED`, `CHAT_ID_INVALID` |
-| Unban / kick rejoin | `Client.unban_chat_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; no `only_if_banned` option in this version |
-| Mute / unmute | `Client.restrict_chat_member` | `channels.editBanned` with `ChatBannedRights` | users and bots | same `editBanned` family; finite durations must be at least 30 seconds |
+| Ban in supergroup/channel | `telegram_actions.ban_member` | `channels.editBanned` with a fully resolved target peer | users and bots | `CHAT_ADMIN_REQUIRED`, `PEER_ID_INVALID`, `USER_ADMIN_INVALID`, `INPUT_USER_DEACTIVATED`, `BANNED_RIGHTS_INVALID`, plus universal `FLOOD_WAIT_X` |
+| Ban in basic group | `telegram_actions.ban_member` | `messages.deleteChatUser` | users and bots | `CHAT_ADMIN_REQUIRED`, `CHAT_ID_INVALID` |
+| Unban / kick rejoin | `telegram_actions.unban_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; no `only_if_banned` option in this version |
+| Mute / unmute | `telegram_actions.mute_member` / `unmute_member` | `channels.editBanned` with `ChatBannedRights` | users and bots | same `editBanned` family; finite durations must be at least 30 seconds |
 | Promote Telegram admin | `Client.promote_chat_member` exists but is **not called** | `channels.editAdmin` | users and bots | `BOT_CHANNELS_NA`, `BOT_GROUPS_BLOCKED`, `ADMIN_RANK_INVALID`, rights errors |
 | Read one member | `Client.get_chat_member` | `channels.getParticipant` / `messages.getFullChat` | users and bots | `USER_NOT_PARTICIPANT`, `CHAT_ADMIN_REQUIRED` |
 | Resolve username | `Client.invoke` | `contacts.ResolveUsername` | users and bots | read-only lookup; no chat admin right involved |
@@ -47,13 +50,18 @@ material, not a claim that MTProto grants privileges.
 | Callback toast | `CallbackQuery.answer` | Bot API callback answer | bots | no rich payload exists for toasts |
 | Keyboard clear | `edit_message_reply_markup` with empty markup | `ReplyInlineMarkup(rows=[])` | bots | the only native primitive used; carries no message content |
 
+The error column records the errors documented for each method plus the
+universal flood wait; general Kurigram errors such as `RIGHT_FORBIDDEN` and
+`USER_NOT_PARTICIPANT` are not specific to `channels.editBanned`.
+
 Federation roles in `users_roles` are database roles. Demotion before
 enforcement removes a federation role; it does not call `channels.editAdmin` and
 does not change Telegram administrator rights.
 
 ## Documentation record
 
-Retrieved on 2026-11-28 for the installed version:
+Retrieved on 2026-11-28 when the installed floor was 2.2.27; re-checked on
+2026-11-29 at 2.2.28 below:
 
 - Official Telegram Bot API and rich-message pages on `core.telegram.org`,
   including `channels.editBanned`, `channels.editAdmin`,
@@ -68,6 +76,23 @@ Retrieved on 2026-11-28 for the installed version:
   was read for `send_rich_message`, `InputRichMessage`,
   `InputRichBlockButtons`, `RichMessageButton`, session error conversion, and
   `edit_message_reply_markup`.
+
+Re-checked on 2026-11-29 after the dependency refresh: the generated raw
+layer is 234; `resolve_peer()` raises a local `PeerIdInvalid` for a numeric
+user id it cannot resolve, and `RPCError.__init__` builds local and server
+messages from the same template (wire errors add a `caused by` suffix), so
+`exc.raw` is the robust discriminator. Context7 has
+no indexed 2.2.28 documentation and served the current branch instead; those
+answers were cross-checked against the installed 2.2.28 source and the
+official `channels.editBanned` and peer-database pages. Telegram documents a
+zero access hash for bots as a lookup hint when only a min or no hash is
+cached, but production showed that using it as the final peer in
+`channels.editBanned` is refused with `PEER_ID_INVALID` in every group. The
+raw route was removed. The worker now resolves the target once before fan-out
+and cancels the run when it is unaddressable; Telegram's administrator,
+target-state and flood enforcement still applies to every wrapper call. No live
+RPC was sent while producing this record; the server behavior is taken from
+the reported production outcomes.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed

@@ -52,11 +52,12 @@ execution. See [Proof](proof.md) for the shared collection model.
 
 ## Kick executor
 
-`execute_kick()` in `kick_executor.py` runs the same two-position enforcement gate as
-ban and mute, but at the moderator tier. The gate runs once before proof upload
-and audit, and again immediately before the audit record, so a target promoted
-across the proof window cannot be kicked by a moderator who no longer outranks
-them.
+`execute_kick()` in `kick_executor.py` runs the same three-position enforcement
+gate as ban and mute, but at the moderator tier. It runs before proof upload,
+again before the audit record, and a third time after the demote gate and before
+the ban, so a moderator demoted during the demote gate's role write or message
+sends cannot still kick the target. A refusal at the last gate marks the audit
+row failed and leaves no Telegram restriction behind.
 
 ```mermaid
 sequenceDiagram
@@ -71,9 +72,10 @@ sequenceDiagram
     Flow->>Guard: enforcement_refusal again after proof
     Flow->>DB: log_kick audit row status completed
     Flow->>Bot: demote_before_enforcement trigger kick
-    Flow->>Bot: ban_chat_member in the current chat
+    Flow->>Guard: enforcement_refusal again after demote
+    Flow->>Bot: ban_member in the current chat
     par rejoin and audit
-        Flow->>Bot: unban_chat_member for the kicked user
+        Flow->>Bot: unban_member for the kicked user
     and
         Flow->>Bot: send kick log with proof button
     end
@@ -96,7 +98,7 @@ The unban and the federation log send run in parallel with
 
 ```mermaid
 flowchart TD
-    U[unban_chat_member result] --> OK{accepted}
+    U[unban_member result] --> OK{accepted}
     OK -->|yes| DONE[mark kick delivered and post summary]
     OK -->|no| RETRY[one bounded retry]
     RETRY --> OK2{accepted}
