@@ -52,7 +52,7 @@ flowchart TD
     R -->|not in grant table| NO
     QUEUE --> CARD[Owner approval card]
     CARD --> DEC{promo_decision callback}
-    DEC -->|promo_approve| DIRECT2[resolve approved then add_admin]
+    DEC -->|promo_approve| DIRECT2[resolve_and_grant_admin: claim and grant atomically]
     DEC -->|promo_reject| REJ[resolve rejected, edit card]
 ```
 
@@ -126,12 +126,11 @@ queue.
 | Status check | A request whose status is not `pending` is refused early to avoid a second success message |
 | Owner target | Refused on approve: rewriting an Owner assignment as Admin would leave the federation ownerless |
 | Ban guard | `banned_target_refusal()` on approve; a request filed before a ban must not grant rank |
-| Claim order | `queues_db.resolve()` runs before `add_admin()` on approve and before editing the card on reject, so the atomic claim decides a concurrent tap race |
+| Claim and grant | `queues_db.resolve_and_grant_admin()` claims the request and grants Admin in one transaction, so a concurrent tap cannot win a claim without the role. Reject uses `queues_db.resolve()` to claim before editing the card. |
 | Acknowledge | `answer_ack()` after the decision is reached but before the notification fan-out, so the spinner stops exactly once |
 
-If `add_admin()` fails after a won claim, the request stays approved and an
-operator grants the role manually. That availability gap is preferred to
-granting rank against a losing reject.
+A failed grant rolls the claim back, leaving the request pending for another
+decision. No operator repair step is needed for that path.
 
 ## Demotion and its triggers
 

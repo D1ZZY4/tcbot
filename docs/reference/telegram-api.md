@@ -46,9 +46,13 @@ material, not a claim that MTProto grants privileges.
 | Promote Telegram admin | `Client.promote_chat_member` exists but is **not called** | `channels.editAdmin` | users and bots | `BOT_CHANNELS_NA`, `BOT_GROUPS_BLOCKED`, `ADMIN_RANK_INVALID`, rights errors |
 | Read one member | `Client.get_chat_member` | `channels.getParticipant` / `messages.getFullChat` | users and bots | `USER_NOT_PARTICIPANT`, `CHAT_ADMIN_REQUIRED` |
 | Resolve username | `Client.invoke` | `contacts.ResolveUsername` | users and bots | read-only lookup; no chat admin right involved |
-| Rich send / edit | `Client.send_rich_message`, `edit_message_text` | rich-message TL types | users and bots | chat write rights and rich-markup validity |
-| Callback toast | `CallbackQuery.answer` | Bot API callback answer | bots | no rich payload exists for toasts |
-| Keyboard clear | `edit_message_reply_markup` with empty markup | `ReplyInlineMarkup(rows=[])` | bots | the only native primitive used; carries no message content |
+| Rich send / edit | `Client.send_rich_message`, `edit_message_text`, and the bound `Message.edit_text` / `CallbackQuery.edit_message_text` | `messages.SendMessage` / `messages.EditMessage` with rich-message types | users and bots | chat write rights and rich-markup validity |
+| Callback toast | `CallbackQuery.answer` | `messages.SetBotCallbackAnswer` through `Client.answer_callback_query` | bots | only a live callback may be answered; the TL type carries a string, not a rich payload |
+| Keyboard clear | `edit_message_reply_markup` with empty markup | `messages.EditMessage` with `ReplyInlineMarkup(rows=[])` | bots | the only native primitive used; carries no message content |
+| Delete messages | `Client.delete_messages` | `messages.DeleteMessages` | users and bots | own messages always; another member's message needs the delete right |
+| Forward a panel | `Message.forward` | `messages.ForwardMessages` | users and bots | protected-content and privacy rules still apply |
+| Resolve chat or user | `Client.get_chat`, `Client.get_users` | `messages.GetChats`, `channels.GetChannels`, `users.GetUsers` | users and bots | read-only lookups bounded by the transport timeout |
+| Enumerate members | `Client.get_chat_members` | `channels.GetParticipants` / `messages.GetFullChat` | users and bots | `CHAT_ADMIN_REQUIRED` for `channels.GetParticipants` in a supergroup or channel |
 
 The error column records the errors documented for each method plus the
 universal flood wait; general Kurigram errors such as `RIGHT_FORBIDDEN` and
@@ -93,6 +97,12 @@ and cancels the run when it is unaddressable; Telegram's administrator,
 target-state and flood enforcement still applies to every wrapper call. No live
 RPC was sent while producing this record; the server behavior is taken from
 the reported production outcomes.
+
+Re-checked on 2026-11-30: `CallbackQuery.answer` resolves to
+`Client.answer_callback_query`, which builds `messages.SetBotCallbackAnswer`
+over MTProto; it is not an HTTP Bot API call. The same check confirmed the
+installed 2.2.28 source for the added member-enumeration, delete, forward,
+and lookup rows above.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed

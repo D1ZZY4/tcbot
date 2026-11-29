@@ -157,8 +157,10 @@ still a bot identity, that bots may call most MTProto methods, and that each
 method's own eligibility note decides whether bots may use it. The moderation
 methods this application calls build requests such as `channels.editBanned` and
 `messages.deleteChatUser`, which Telegram documents as callable by users and bots
-while still listing `CHAT_ADMIN_REQUIRED`, `CHAT_WRITE_FORBIDDEN`, and
-`RIGHT_FORBIDDEN` among their possible errors. A raw call therefore cannot supply
+while still listing `CHAT_ADMIN_REQUIRED`, `PEER_ID_INVALID`, and target-state
+errors. `CHAT_WRITE_FORBIDDEN` is documented for `channels.editBanned` but not
+for `messages.deleteChatUser`, and `RIGHT_FORBIDDEN` is a Kurigram error rather
+than a documented error of either method. A raw call therefore cannot supply
 a right the acting bot was not granted. This bot does not call
 `channels.editAdmin`: federation roles are database roles, not Telegram
 administrator grants.
