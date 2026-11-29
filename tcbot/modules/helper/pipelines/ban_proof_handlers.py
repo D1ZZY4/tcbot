@@ -49,7 +49,10 @@ async def on_proof_received(ctx: Ctx) -> int:
         return ConversationHandler.END
     scope = flow_scope(ctx)
     if not scope.get("ban_target_id"):
-        return ConversationHandler.END
+        # * Flattened into the shared group-0 list. A photo sent for a kick,
+        # * mute, or warn proof step has no ban target here; ending would
+        # * consume it before the owning flow sees it.
+        raise ContinuePropagation()
     key = (chat_id_of(chat), user.id)
     session = proof_sessions.get(key)
     if session is not None and session.flushing:

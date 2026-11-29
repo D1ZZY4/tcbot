@@ -319,16 +319,17 @@ def test_zombie_text_passes_to_other_flows() -> None:
     assert msg.replies == []
 
 
-def test_zombie_media_creates_no_session(
+def test_zombie_media_passes_to_the_owning_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Idle ban media must reach a kick, mute, or warn proof step."""
     registry = ProofSessionRegistry()
     monkeypatch.setattr(ban_session, "proof_sessions", registry)
     update = _ZombieUpdate(message=object())
-    outcome = asyncio.run(
-        ban_proof_handlers.on_proof_received(update, _ZombieCtx({}))  # type: ignore[arg-type]
-    )
-    assert outcome == ConversationHandler.END
+    with pytest.raises(ContinuePropagation):
+        asyncio.run(
+            ban_proof_handlers.on_proof_received(update, _ZombieCtx({}))  # type: ignore[arg-type]
+        )
     assert len(registry) == 0
 
 
