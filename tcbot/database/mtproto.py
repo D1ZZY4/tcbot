@@ -126,9 +126,10 @@ def client() -> Client:
 async def start() -> bool:
     """Claim the single-owner lease, then connect the shared client.
 
-    Returns True when the client connected, and False only when another
-    live instance holds the lease. Kurigram is the sole transport, so a
-    missing session is fatal rather than a silent degrade.
+    Returns True when the client connected, and False when the lease cannot
+    be claimed, whether because another live instance holds it or the claim
+    itself failed. Kurigram is the sole transport, so startup treats False
+    as fatal rather than silently degrading.
 
     A revoked session or a missing auth key is recoverable from the bot
     token: the stale session rows are cleared under the lease and one fresh
@@ -158,15 +159,13 @@ async def start() -> bool:
     except asyncio.CancelledError:
         raise
     except Exception:
-        log.exception(
-            "MTProto owner-lease claim failed; starting degraded without MTProto"
-        )
+        log.exception("MTProto owner-lease claim failed; startup will abort")
         return False
     if not claimed:
         log.warning(
-            "MTProto owner lease held by another live instance; running "
-            "Bot-API-only. Stop the duplicate instance if this one should "
-            "own the session."
+            "MTProto owner lease held by another live instance; startup will "
+            "abort. Stop the duplicate instance if this one should own the "
+            "session."
         )
         return False
     _lease_owner = owner
@@ -298,7 +297,8 @@ async def _heartbeat_lease(c: Client, store: PostgresStorage, owner: str) -> Non
             if held is False:
                 log.error(
                     "MTProto owner lease lost; stopping the client to avoid "
-                    "duplicate session use. Identity lookups degrade to Bot-API-only."
+                    "duplicate session use. Identity lookups fall back to cached "
+                    "profiles where the resolution path allows it."
                 )
                 await _fence_leased_client(c)
                 return
@@ -459,8 +459,9 @@ async def handle_auth_failure() -> None:
     log.error(
         "MTProto session invalidated by Telegram (406 AUTH_KEY_DUPLICATED, "
         "transport 404 AUTH_KEY_NOT_FOUND, or 401 SESSION_REVOKED): the "
-        "stored session is dead. Parked MTProto; identity lookups degrade to "
-        "Bot-API-only. Operator action: stop every bot instance, delete the "
+        "stored session is dead. Parked MTProto; identity lookups fall back to "
+        "cached profiles where the resolution path allows it. Operator action: "
+        "stop every bot instance, delete the "
         "'%s:*' docs from mtproto_state, then boot one.",
         cfg.mtproto_session,
     )
