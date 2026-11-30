@@ -51,6 +51,7 @@ from tcbot.modules.helper.pipelines.moderation_enforcement import (
 from tcbot.modules.helper.pipelines.moderation_enforcement import (
     run as run_moderation_enforcement,
 )
+from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.notification_worker import configure as configure_notification_worker
 from tcbot.notification_worker import run as run_notification_worker
 from tcbot.utils.circuit_breaker import CircuitOpenError
@@ -151,10 +152,7 @@ async def _on_any_update(client: Client, update: object) -> None:
 
 async def _answer_unowned_callback(_client: Client, query: CallbackQuery) -> None:
     """Acknowledge a callback that no flow claimed, without touching state."""
-    try:
-        await query.answer()
-    except Exception as exc:
-        log.debug("Unowned callback answer failed: %s", exc)
+    await answer_ack(query)
 
 
 # ─────────────────────────────── Error layers ───────────────────────────── #
