@@ -449,10 +449,7 @@ _SEED_TABLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "retention_policies",
         "INSERT INTO %SCHEMA%.retention_policies "
         "(target_table, data_class, retention_days, time_column, is_enabled, rationale) "
-        "VALUES {values} ON CONFLICT (target_table) DO UPDATE SET "
-        "data_class = EXCLUDED.data_class, retention_days = EXCLUDED.retention_days, "
-        "time_column = EXCLUDED.time_column, is_enabled = EXCLUDED.is_enabled, "
-        "rationale = EXCLUDED.rationale",
+        "VALUES {values} ON CONFLICT (target_table) DO NOTHING",
         (
             "target_table",
             "data_class",
@@ -465,24 +462,18 @@ _SEED_TABLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "scheduled_jobs",
         "INSERT INTO %SCHEMA%.scheduled_jobs "
-        "(job_key, job_kind, description, schedule_spec, timeout_seconds, "
-        "is_enabled, idempotency_scope, job_owner) "
-        "VALUES {values} ON CONFLICT (job_key) DO UPDATE SET "
-        "job_kind = EXCLUDED.job_kind, description = EXCLUDED.description, "
-        "schedule_spec = EXCLUDED.schedule_spec, "
-        "timeout_seconds = EXCLUDED.timeout_seconds, "
-        "is_enabled = EXCLUDED.is_enabled, "
-        "idempotency_scope = EXCLUDED.idempotency_scope, "
-        "job_owner = EXCLUDED.job_owner",
+        "(job_key, job_kind, job_owner, description, schedule_spec, "
+        "timeout_seconds, is_enabled, idempotency_scope) "
+        "VALUES {values} ON CONFLICT (job_key) DO NOTHING",
         (
             "job_key",
             "job_kind",
+            "job_owner",
             "description",
             "schedule_spec",
             "timeout_seconds",
             "is_enabled",
             "idempotency_scope",
-            "job_owner",
         ),
     ),
 )

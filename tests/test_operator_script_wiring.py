@@ -17,6 +17,7 @@ from scripts.check_schema import CHECK_SCHEMA as INVARIANT_SCHEMA
 from scripts.check_schema import _is_guard_error
 from scripts.dump_schema import (
     _FUNCTION_NAME,
+    _SEED_TABLES,
     _function_domain,
     _function_groups,
     _loaded_function_domains,
@@ -138,6 +139,15 @@ def test_dump_schema_refuses_an_unloaded_function_domain() -> None:
     """An unknown domain aborts before any schema file is rewritten."""
     with pytest.raises(SystemExit, match="no file in the schema loader"):
         _validate_function_domains({"core": ["CREATE FUNCTION f() RETURNS void"]})
+
+
+def test_operator_tunable_seed_rows_are_never_overwritten() -> None:
+    """Regeneration must not reset disabled sweeps or tuned retention windows."""
+    templates = {name: statement for name, statement, _ in _SEED_TABLES}
+    for table in ("retention_policies", "scheduled_jobs"):
+        assert "ON CONFLICT" in templates[table]
+        assert "DO NOTHING" in templates[table]
+        assert "DO UPDATE" not in templates[table]
 
 
 def test_dump_schema_refuses_a_partial_but_nonempty_export() -> None:
