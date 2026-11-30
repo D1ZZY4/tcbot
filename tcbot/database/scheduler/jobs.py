@@ -10,7 +10,7 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from tcbot import cfg
 from tcbot.database.base import chat_members
@@ -190,14 +190,13 @@ async def expire_stale_records() -> None:
 
     Called daily by APScheduler.
     """
-    profile_cutoff = utc_now() - timedelta(days=_MEMBER_CACHE_EXPIRE_DAYS)
     try:
         async with asyncio.timeout(_DAILY_CLEANUP_TIMEOUT_S):
             # * The two sweeps touch different tables, so they run
             # * concurrently and the run waits for both.
             members_res, erasures_res = await asyncio.gather(
                 run_transaction(
-                    lambda sess: _cleanup_members(sess, profile_cutoff),
+                    _cleanup_members,
                     timeout=None,
                 ),
                 # * The transaction carries its own timeout, so it has to
@@ -284,8 +283,13 @@ def _invalidate_erased(user_ids: list[int]) -> None:
         user_locale_cache.invalidate(user_id)
 
 
-async def _cleanup_members(sess: AsyncSession, cutoff: Any) -> int:
-    """Delete stale membership rows under a cross-instance lock."""
+async def _cleanup_members(sess: AsyncSession) -> int:
+    """Delete stale membership rows under a cross-instance lock.
+
+    The cutoff comes from PostgreSQL ``now()`` because every stored sighting
+    is written by the database clock. A host-clock cutoff could delete a
+    membership early or keep a stale one for an extra retention window.
+    """
     locked = await sess.scalar(
         text("SELECT pg_try_advisory_xact_lock(hashtextextended(:scope, 0))"),
         {"scope": advisory_scope(cfg.db_schema, "tcbot:cleanup:members")},
@@ -295,7 +299,8 @@ async def _cleanup_members(sess: AsyncSession, cutoff: Any) -> int:
     result = await sess.execute(
         chat_members.delete().where(
             chat_members.c.last_seen_at.isnot(None),
-            chat_members.c.last_seen_at < cutoff,
+            chat_members.c.last_seen_at
+            < func.now() - timedelta(days=_MEMBER_CACHE_EXPIRE_DAYS),
         )
     )
     return int(getattr(result, "rowcount", 0) or 0)
