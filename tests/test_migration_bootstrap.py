@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from alembic.config import Config
@@ -27,6 +27,9 @@ from alembic.script import ScriptDirectory
 
 from tcbot.database import migrations
 from tcbot.database.base import metadata
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class _FakeMigrationContext:
@@ -69,16 +72,28 @@ def _declared() -> set[str]:
     return set(metadata.tables)
 
 
+@pytest.fixture(autouse=True)
+def _schema_applied(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[object]]:
+    """Record schema-object installation without touching a database."""
+    applied: list[object] = []
+    monkeypatch.setattr(
+        migrations, "apply_schema", lambda connection: applied.append(connection)
+    )
+    yield applied
+
+
 def test_a_bootstrapped_schema_is_stamped_at_the_head_revision(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, _schema_applied: list[object]
 ) -> None:
     """Every declared table present and no version row: stamp the head."""
     _patch_inspector(monkeypatch, _declared())
     context = _FakeMigrationContext(heads=())
+    connection = object()
 
-    migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
+    migrations.stamp_bootstrap_schema(context, connection, _FakeScripts())  # type: ignore[arg-type]
 
     assert context.stamped == _FakeScripts().get_heads()
+    assert _schema_applied == [connection]
 
 
 def test_the_legacy_index_migration_skips_a_bootstrapped_schema(
@@ -115,7 +130,9 @@ def test_the_legacy_index_migration_skips_a_bootstrapped_schema(
     assert created == []
 
 
-def test_a_stamped_database_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_stamped_database_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, _schema_applied: list[object]
+) -> None:
     """A version row means the migration owns the schema."""
     _patch_inspector(monkeypatch, _declared())
     context = _FakeMigrationContext(heads=("0002",))
@@ -123,9 +140,12 @@ def test_a_stamped_database_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> No
     migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
 
     assert context.stamped == []
+    assert _schema_applied == []
 
 
-def test_a_partial_schema_is_not_stamped(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_partial_schema_is_not_stamped(
+    monkeypatch: pytest.MonkeyPatch, _schema_applied: list[object]
+) -> None:
     """A half-built schema must fail in the migration, not be stamped."""
     declared = _declared()
     _patch_inspector(monkeypatch, declared - {"moderation_actions"})
@@ -134,9 +154,12 @@ def test_a_partial_schema_is_not_stamped(monkeypatch: pytest.MonkeyPatch) -> Non
     migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
 
     assert context.stamped == []
+    assert _schema_applied == []
 
 
-def test_an_empty_database_is_not_stamped(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_empty_database_is_not_stamped(
+    monkeypatch: pytest.MonkeyPatch, _schema_applied: list[object]
+) -> None:
     """An empty database is the normal fresh-deployment case."""
     _patch_inspector(monkeypatch, set())
     context = _FakeMigrationContext(heads=())
@@ -144,3 +167,4 @@ def test_an_empty_database_is_not_stamped(monkeypatch: pytest.MonkeyPatch) -> No
     migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
 
     assert context.stamped == []
+    assert _schema_applied == []

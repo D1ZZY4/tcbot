@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from alembic import command
 from tcbot.database.base import metadata
 from tcbot.database.connection_options import advisory_scope
+from tcbot.database.schema import apply_schema
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -81,13 +82,14 @@ def stamp_bootstrap_schema(
     first migration would try to create the tables again and the bot would
     crash-loop on boot with a duplicate-table error.
 
-    Such a schema was built from the current metadata, so it already has
-    the head shape. Stamping the base would replay the legacy-data import
-    and fail against tables the current schema no longer has, so the head
-    is stamped instead. A database with a version row, and a database that
-    is empty or only partially built, are left to the ordinary upgrade
-    path: a partial schema must fail loudly in the migration instead of
-    being stamped.
+    Such a schema was built from the current metadata, so its tables have
+    the head shape, but the SQL schema objects still have to be installed.
+    Stamping the base would replay the legacy-data import and fail against
+    tables the current schema no longer has, so the head is stamped after
+    applying the schema objects. A database with a version row, and a
+    database that is empty or only partially built, are left to the
+    ordinary upgrade path: a partial schema must fail loudly in the
+    migration instead of being stamped.
     """
     if migration_context.get_current_heads():
         return
@@ -100,6 +102,10 @@ def stamp_bootstrap_schema(
     heads = scripts.get_heads()
     if len(heads) != 1:
         return
+    # * create_all() only builds tables. Without this the stamped schema has
+    # * no views, functions, triggers, policies, or reference data: the bot
+    # * boots with a "current" revision and every permission read fails.
+    apply_schema(connection)
     migration_context.stamp(scripts, heads[0])
 
 
