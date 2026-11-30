@@ -155,6 +155,23 @@ def test_owner_bypasses_the_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert asyncio.run(ratelimit._is_exempt(2)) is False
 
 
+def test_owner_exemption_reads_the_owner_fresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transfer in another process must not leave a stale throttle bypass."""
+    seen: list[dict[str, Any]] = []
+
+    async def _owner(*args: Any, **kwargs: Any) -> int:
+        _ = args
+        seen.append(kwargs)
+        return 1
+
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner)
+
+    assert asyncio.run(ratelimit._is_exempt(1)) is True
+    assert seen == [{"fresh": True}]
+
+
 def test_rate_limit_exemption_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     """A lookup outage must not exempt anyone."""
 
