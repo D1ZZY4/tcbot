@@ -525,3 +525,22 @@ def test_a_dropped_keyboard_is_reported_at_error_level(
     assert "Rich keyboard conversion failed" in caplog.text
     assert "reply_markup" not in bot.calls[0][1]
     assert "<tg-button-row>" not in bot.calls[0][1]["rich_message"].html
+
+
+def test_a_dropped_blocks_keyboard_is_also_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A blocks payload cannot embed buttons, but the drop must stay loud."""
+    caplog.set_level("ERROR")
+    markup = InlineKeyboardMarkup([[InlineKeyboardButton("Go", callback_data="go")]])
+    bot = _FakeBot()
+    asyncio.run(
+        rc.send_rich(
+            cast("Any", bot),
+            -100,
+            rich_block.blocks_message([{"type": "x"}]),
+            reply_markup=markup,
+        )
+    )
+    assert "blocks payload" in caplog.text
+    assert "reply_markup" not in bot.calls[0][1]

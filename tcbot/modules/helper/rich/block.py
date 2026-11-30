@@ -108,6 +108,11 @@ def _message_with_buttons(
     if not rows or not isinstance(html_value, str):
         if rows is None and _markup_has_buttons(reply_markup):
             log.error("Rich keyboard conversion failed; sending without buttons")
+        elif rows is not None:
+            # * A blocks payload has no html string to append rows to. Dropping
+            # * converted buttons silently hides a broken caller, so keep the
+            # * same loud contract as a failed conversion.
+            log.error("Rich keyboard cannot be attached to a blocks payload")
         return message
     payload = dict(message)
     separator = [] if html_value.rstrip().endswith("<hr/>") else [divider()]
