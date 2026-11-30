@@ -17,6 +17,7 @@ from tcbot import (
     DB_SCHEMAS,
     Configs,
     _db_schema_from_env,
+    _parse_decimal,
     cfg,
     parse_chat_id,
     parse_list,
@@ -191,6 +192,21 @@ def test_python_only_numeric_spellings_are_rejected(
     assert _load(monkeypatch, KURIGRAM_WORKERS="1_6").kurigram_workers == 0
     with pytest.raises(RuntimeError, match="OWNER_ID is required"):
         _load(monkeypatch, OWNER_ID="1_000")
+
+
+def test_overlong_decimal_falls_back_instead_of_crashing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A value past Python's integer digit limit is invalid, not fatal."""
+    assert _parse_decimal("9" * 5000) is None
+    with pytest.raises(RuntimeError, match="OWNER_ID is required"):
+        _load(monkeypatch, OWNER_ID="9" * 5000)
+
+
+def test_a_malformed_bracket_entry_is_not_silently_trimmed() -> None:
+    """Only matching outer delimiters may be removed from a CSV fallback."""
+    assert parse_list("a]") == ["a]"]
+    assert parse_list("[a") == ["[a"]
 
 
 def test_prefixes_are_immutable_and_defaulted(monkeypatch: pytest.MonkeyPatch) -> None:

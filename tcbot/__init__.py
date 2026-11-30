@@ -65,7 +65,12 @@ def _parse_decimal(raw: str) -> int | None:
     text = raw.strip()
     if not _DECIMAL_RE.fullmatch(text):
         return None
-    return int(text)
+    try:
+        return int(text)
+    except ValueError:
+        # * Python limits integer conversion to a few thousand digits. An
+        # * overlong operator value is invalid, not a startup crash.
+        return None
 
 
 # * Numeric levels for ``cfg.log_level`` (stdlib-compatible ints consumed by
@@ -101,14 +106,18 @@ def parse_list(raw: str) -> list[str]:
             "parse_list expected a list literal, got %s; falling back to CSV.",
             type(parsed).__name__,
         )
-    except (ValueError, SyntaxError) as exc:
+    except (ValueError, SyntaxError, TypeError, RecursionError) as exc:
         # * This fallback can change command prefixes, registered modules, and
         # * the infrastructure-chat guard, so it must be visible at INFO level.
         log.warning("parse_list falling back to CSV parsing: %s", exc)
     # * A single parenthesized scalar (for example "('-100123')") evaluates to
-    # * a string, so the fallback must strip the outer parentheses too or the
-    # * deployment guard would discard the only entry.
-    items = raw.strip().strip("()[]").split(",")
+    # * a string, so the fallback strips matching outer delimiters. Stripping
+    # * them unconditionally would turn a malformed entry such as "a]" into
+    # * the valid prefix "a".
+    text = raw.strip()
+    if len(text) >= 2 and text[0] in "([{" and text[-1] in ")]}":
+        text = text[1:-1]
+    items = text.split(",")
     # * Strip quotes before the truthiness check: an empty quoted entry would
     # * otherwise survive as "" and become an empty prefix or module name.
     return [value for item in items if (value := item.strip().strip("'\""))]
