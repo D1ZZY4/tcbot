@@ -14,7 +14,7 @@ import pytest
 from pyrogram import ContinuePropagation
 
 from tcbot import __main__ as main_mod
-from tcbot.modules.helper.pipelines import ban_proof_handlers
+from tcbot.modules.helper.pipelines import appeal_submit, ban_proof_handlers
 from tcbot.modules.helper.pipelines.mod_action_steps import (
     BuildReason,
     _ModActionFlow,
@@ -155,6 +155,81 @@ def test_stale_ban_cancel_keeps_the_live_session(
 async def _noop_locale(_update: Any) -> str:
     """Return a fixed locale for the handler under test."""
     return "en-US"
+
+
+def _appeal_cancel_ctx(
+    live_mid: int | None, tap_mid: int
+) -> tuple[Any, dict[str, Any], list[bool]]:
+    """Build a cancel tap against a live appeal scope."""
+    answered: list[bool] = []
+
+    async def _answer() -> None:
+        answered.append(True)
+
+    query = SimpleNamespace(message=SimpleNamespace(id=tap_mid), answer=_answer)
+    ctx = SimpleNamespace(user_data={}, callback_query=query)
+    scope = flow_scope(cast("Any", ctx))
+    scope.update({"appeal_ban_id": "abc", "appeal_log_msg_id": 1})
+    if live_mid is not None:
+        scope["appeal_instruction_msg_id"] = live_mid
+    return cast("Any", ctx), scope, answered
+
+
+def _wire_appeal_cancel(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Record the cancel edit instead of sending it to Telegram."""
+    edits: list[dict[str, Any]] = []
+
+    async def _edit(_query: Any, _text: str, **kwargs: Any) -> None:
+        edits.append(kwargs)
+
+    monkeypatch.setattr(appeal_submit, "locale_for_update", _noop_locale)
+    monkeypatch.setattr(appeal_submit, "safe_edit_cb", _edit)
+    return edits
+
+
+def test_stale_appeal_cancel_cannot_end_a_live_appeal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A button on an older instruction card cannot cancel a newer appeal."""
+    edits = _wire_appeal_cancel(monkeypatch)
+    ctx, scope, answered = _appeal_cancel_ctx(live_mid=55, tap_mid=999)
+
+    result = asyncio.run(appeal_submit.AppealSubmitMixin()._on_cancel(ctx))
+
+    assert result is None
+    assert scope["appeal_ban_id"] == "abc"
+    assert answered == [True]
+    assert edits == []
+
+
+def test_appeal_cancel_without_a_recorded_prompt_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A group appeal has no instruction card, so no cancel tap is current."""
+    edits = _wire_appeal_cancel(monkeypatch)
+    ctx, scope, answered = _appeal_cancel_ctx(live_mid=None, tap_mid=999)
+
+    result = asyncio.run(appeal_submit.AppealSubmitMixin()._on_cancel(ctx))
+
+    assert result is None
+    assert scope["appeal_ban_id"] == "abc"
+    assert answered == [True]
+    assert edits == []
+
+
+def test_fresh_appeal_cancel_clears_state_and_removes_its_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tap on the live card still cancels and strips its keyboard."""
+    edits = _wire_appeal_cancel(monkeypatch)
+    ctx, scope, _answered = _appeal_cancel_ctx(live_mid=55, tap_mid=55)
+
+    result = asyncio.run(appeal_submit.AppealSubmitMixin()._on_cancel(ctx))
+
+    assert result == -1
+    assert "appeal_ban_id" not in scope
+    assert len(edits) == 1
+    assert edits[0]["clear_markup"] is True
 
 
 @pytest.mark.asyncio

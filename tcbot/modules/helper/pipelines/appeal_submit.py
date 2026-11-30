@@ -202,6 +202,11 @@ async def handle_group_appeal(
     if ctx.user_data is None:
         return
     scope = flow_scope(ctx)
+    if scope.get("appeal_ban_id"):
+        # ! CRITICAL: one owner per conversation. A group entry must retire the
+        # * previous appeal before replacing its decision id, otherwise the
+        # * old instruction card can cancel the new appeal.
+        clear_appeal_state(scope)
     scope["appeal_ban_id"] = bid
     scope["appeal_log_msg_id"] = ban.get("log_message_id", 0)
     result = await on_message(ctx)
@@ -564,25 +569,29 @@ class AppealSubmitMixin(SubmitMessageMixin):
         scope = flow_scope(ctx)
         live_mid = scope.get("appeal_instruction_msg_id")
         tap_mid = q.message.id if q.message is not None else None
-        if live_mid is not None and tap_mid is not None and tap_mid != live_mid:
-            try:
-                await q.answer()
-            except Exception as exc:
-                log.debug("appeal stale-cancel answer failed: %s", exc)
-            # * A stale card must not end the live appeal opened by a newer
-            # * deep link; leave its conversation and scope untouched.
-            return None
-        clear_appeal_state(scope)
+        # ! CRITICAL: fail closed when the live prompt is unknown. A group
+        # * appeal has no instruction card, and a stale button survives a
+        # * cancelled DM appeal; neither may end a live appeal.
+        current = (
+            bool(scope.get("appeal_ban_id"))
+            and isinstance(live_mid, int)
+            and isinstance(tap_mid, int)
+            and tap_mid == live_mid
+        )
         try:
             await q.answer()
         except Exception as exc:
             log.debug("appeal cancel answer failed: %s", exc)
+        if not current:
+            return None
+        clear_appeal_state(scope)
         try:
             locale = await locale_for_update(ctx)
             await safe_edit_cb(
                 q,
                 t("appeals.submit.cancelled", locale, plain=True),
                 parse_mode=None,
+                clear_markup=True,
             )
         except Exception:
             log.debug("appeal cancel edit failed (message may already be gone)")
