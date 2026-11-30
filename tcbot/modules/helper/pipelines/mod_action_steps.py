@@ -25,6 +25,7 @@ from tcbot.modules.helper.handlers import (
 )
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import (
+    clear_markup_cb,
     replies,
     reply_rich,
     reply_rich_result,
@@ -385,6 +386,11 @@ class _ProofStepMixin(_FlowBase):
         except BaseException:
             self._clear_scope(ctx)
             raise
+        if self.action == "warn":
+            # * The warn executor posts its outcome as a separate reply, so
+            # * the prompt card would otherwise keep live Done/Skip buttons.
+            # * A keyboard-only clear does not overwrite the new result card.
+            await clear_markup_cb(q)
         self._clear_scope(ctx)
         return ConversationHandler.END
 
@@ -420,6 +426,10 @@ class _ProofStepMixin(_FlowBase):
         if isinstance(exec_result, BaseException):
             self._clear_scope(ctx)
             raise exec_result
+        if self.action == "warn":
+            # * The warn executor answers with a separate reply; clear the
+            # * prompt card so its Done/Skip buttons are not left live.
+            await clear_markup_cb(q)
         self._clear_scope(ctx)
         return ConversationHandler.END
 
