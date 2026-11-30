@@ -65,9 +65,16 @@ def test_a_mid_tick_circuit_open_returns_claimed_runs_to_the_queue(
         deferred.append(list(run_ids))
         return len(run_ids)
 
+    released: list[list[int]] = []
+
+    async def _release(run_ids: Any) -> int:
+        released.append(list(run_ids))
+        return len(run_ids)
+
     monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
     monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
     monkeypatch.setattr(enforcement_ledger, "defer_runs", _defer)
+    monkeypatch.setattr(moderation_enforcement, "release_claimed_targets", _release)
     monkeypatch.setattr(moderation_enforcement, "_process_run", _process)
 
     _cb.telegram.reset()
@@ -79,6 +86,7 @@ def test_a_mid_tick_circuit_open_returns_claimed_runs_to_the_queue(
         _cb.telegram.reset()
 
     assert processed == [1, 2]
+    assert released == [[1, 2]]
     assert deferred == [[1, 2]]
 
 

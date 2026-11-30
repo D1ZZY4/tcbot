@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from pyrogram import Client
 
 from tcbot import database as db
+from tcbot.database.enforcement_recovery import release_claimed_targets
 from tcbot.database.types import as_int
 from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
@@ -54,6 +55,30 @@ _MAX_TARGETS_PER_RUN: int = 100
 _DELIVERY_CHUNK: int = 10
 _MAX_ATTEMPTS: int = db.enforcement_ledger.MAX_ATTEMPTS
 _RETRY_DELAY = timedelta(minutes=5)
+
+
+def _observe_release(task: asyncio.Task[None]) -> None:
+    """Observe a compensating release that outlives a cancelled caller."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("Enforcement claim release failed: %s", exc, exc_info=exc)
+
+
+async def _release_and_defer(run_ids: list[int]) -> None:
+    """Return claimed targets and their runs to the queue after a stop."""
+    # * The ledger will not defer a run that still owns an in_progress target,
+    # * so the targets must be terminalised first.
+    await release_claimed_targets(run_ids)
+    await db.enforcement_ledger.defer_runs(run_ids)
+
+
+def _start_claim_release(run_ids: list[int]) -> asyncio.Task[None]:
+    """Own a shielded release so a second cancellation cannot strand it."""
+    task = asyncio.create_task(_release_and_defer(run_ids))
+    task.add_done_callback(_observe_release)
+    return task
 
 
 def configure(bot: Client) -> None:
@@ -136,13 +161,13 @@ async def run_once(bot: Client) -> None:
             # * it when the run was cancelled or never reached Telegram.
             _cb.telegram.release_probe()
         if claimed_ids:
-            # * A run the circuit stopped before its first target, and a run
-            # * left claimed by a cancellation between runs, must be back in
-            # * the queue for the next tick instead of waiting 30 minutes for
-            # * the stale-run sweep. Runs with an in-flight target are skipped
-            # * by the ledger because another owner is still delivering them.
+            # * Cancellation after a target claim used to leave it in_progress
+            # * until the stale sweep, delaying a federation ban by 15 to 35
+            # * minutes. Release the targets before deferring the runs, and
+            # * keep the compensating write owned so a second cancellation
+            # * cannot abort it mid-await.
             try:
-                await db.enforcement_ledger.defer_runs(claimed_ids)
+                await asyncio.shield(_start_claim_release(claimed_ids))
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -196,11 +221,10 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
         if probe_reserved:
             _cb.telegram.release_probe()
         if claimed_id is not None:
-            # * The delivery loop can stop on an OPEN circuit without claiming
-            # * a target. Without this, the run stays `running` and waits for
-            # * the 30-minute stale sweep instead of the next tick.
+            # * The same release covers an OPEN-circuit stop before the first
+            # * claim and a cancellation after targets were claimed.
             try:
-                await db.enforcement_ledger.defer_runs([claimed_id])
+                await asyncio.shield(_start_claim_release([claimed_id]))
             except asyncio.CancelledError:
                 raise
             except Exception:

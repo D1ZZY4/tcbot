@@ -11,6 +11,10 @@ edit cannot silently drop locking, idempotency, or scoped targeting.
 
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+
 from tcbot.database import enforcement_ledger as ledger
 from tests.postgres_support import compile_sql
 
@@ -57,3 +61,15 @@ def test_bulk_redrive_skips_permanent_failures() -> None:
 def test_retry_deadline_uses_the_database_clock() -> None:
     sql = compile_sql(ledger._TARGET_UPDATE)
     assert "now() + make_interval" in sql
+
+
+def test_complete_target_rejects_a_non_terminal_status() -> None:
+    """Completion only accepts outcomes the target state machine permits."""
+    with pytest.raises(ValueError, match="unknown enforcement target status"):
+        asyncio.run(ledger.complete_target(1, status="pending", outcome="succeeded"))
+
+
+def test_complete_target_rejects_a_non_terminal_outcome() -> None:
+    """An attempt outcome must be terminal even when the target status is valid."""
+    with pytest.raises(ValueError, match="unknown enforcement outcome"):
+        asyncio.run(ledger.complete_target(1, status="succeeded", outcome="pending"))

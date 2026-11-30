@@ -122,7 +122,10 @@ sized by the breaker's `admission_headroom`, so a circuit that opens mid-batch
 cannot leave later claimed targets skipped without a call. A claimed run that
 ends up with no in-flight target is returned to `queued` at the end of the tick,
 so the next five-minute tick can deliver it instead of waiting for the 30-minute
-stale sweeper.
+stale sweeper. If the worker is cancelled after targets were claimed, their
+in-progress rows are terminalised as failed attempts with a due retry and the
+runs are deferred immediately; the compensating write owns its own task so a
+second cancellation cannot interrupt it.
 
 ```mermaid
 stateDiagram-v2
@@ -164,7 +167,7 @@ stateDiagram-v2
 | Target status | Meaning |
 |---|---|
 | `pending` | Not yet claimed. |
-| `in_progress` | Delivery in flight; a stale one is released after 30 minutes. |
+| `in_progress` | Delivery in flight; a cancelled worker releases it at once, a stale one after 30 minutes. |
 | `succeeded` | Telegram accepted the ban, restriction, or unban. |
 | `skipped` | Benign refusal, such as a user who is not in the group. |
 | `failed` | Delivery refused; carries `error_kind`, `last_error_detail`, and an optional `next_retry_at`. |

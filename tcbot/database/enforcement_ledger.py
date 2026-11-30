@@ -910,7 +910,7 @@ async def complete_target(
     retry_after: timedelta | None = None,
 ) -> None:
     """Record one target outcome, its attempt row, and any retry deadline."""
-    if status not in ("pending", "succeeded", "skipped", "failed"):
+    if status not in ("succeeded", "skipped", "failed"):
         raise ValueError(f"Refusing unknown enforcement target status {status!r}")
     if outcome not in ("succeeded", "skipped", "failed"):
         raise ValueError(f"Refusing unknown enforcement outcome {outcome!r}")
