@@ -109,24 +109,22 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             exc_info=req_result,
         )
         await answer_ack(q)
-        await safe_edit_cb(
+        await cb_error_edit(
             q,
             t("admins.error.request_not_found", locale, plain=True),
             parse_mode=None,
             log_level="debug",
             log_label="promote_decision db-error",
-            catch_all=True,
         )
         return
     if not req_result:
         await answer_ack(q)
-        await safe_edit_cb(
+        await cb_error_edit(
             q,
             t("admins.error.request_not_found", locale, plain=True),
             parse_mode=None,
             log_level="debug",
             log_label="promote_decision not-found",
-            catch_all=True,
         )
         return
     req = req_result
