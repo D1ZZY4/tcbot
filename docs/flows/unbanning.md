@@ -28,11 +28,11 @@ flowchart TD
     RANK --> REJECT{rank or lookup failed}
     REFUSE -->|hard refusal non staff| STOP[Reply and stop]
     REJECT -->|failed| STOP
-    REFUSE -->|staff target or allowed| STAFF{is staff target}
-    STAFF -->|yes| GATE[fail-closed demote_before_unban]
-    GATE -->|blocked| ABORT[demote.abort reply]
-    STAFF -->|no| EXEC[execute_unban with pre_ban]
-    GATE -->|proceed| EXEC
+    REFUSE -->|staff target or allowed| STAFF{active ban for a staff target}
+    STAFF -->|yes and ban found| EXEC[execute_unban with pre_ban]
+    STAFF -->|no ban| NOTE[Refusal or no-record notice]
+    STAFF -->|not staff| EXEC
+    EXEC --> GATE[fail-closed demote in execute_unban]
 ```
 
 ## Fail-closed demote gate
@@ -40,9 +40,10 @@ flowchart TD
 A staff target is never federation-bannable, so "nothing to undo" is normally
 the right reply. The exception is a target re-promoted while banned: the active
 ban prevents the join-time enforcement in `greeting.py` from ever running, so
-the rank would survive the unban. `_cleanup_role()` in `unban.py` reconciles the
-two independent fresh reads, because the identity classification and the rank
-check can disagree when a promotion lands between them.
+the rank would survive the unban. `cmd_unban` reconciles the two independent
+fresh reads inline: a staff role seen by either the classification or the rank
+check marks the target as staff, and the refusal is reconstructed when only one
+read saw it. It does not demote; the gate below owns that write.
 
 `demote_before_unban()` in `demote_actions.py` is the single owner of this gate. It
 calls `Demote.execute(trigger="unban")` and returns a `UnbanGate`:
@@ -186,7 +187,7 @@ unban being lost. See [Connection](connection.md).
 | Name | Owner | Role |
 |---|---|---|
 | `cmd_unban` | `unban.py` | Command entry point. |
-| `_cleanup_role` | `unban.py` | Reconcile two fresh role reads. |
+| `retire_moderation_flows` | `scope.py` | Retire a pending moderation flow before this command. |
 | `demote_before_unban` | `demote_actions.py` | Fail-closed role cleanup gate. |
 | `UnbanGate` | `demote_actions.py` | `PROCEED`, `DEMOTE_FAILED`, `ROLE_SURVIVED`. |
 | `execute_unban` | `unban_executor.py` | Durable unban executor. |

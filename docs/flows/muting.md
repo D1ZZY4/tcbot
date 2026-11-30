@@ -34,7 +34,9 @@ flowchart TD
 `targets.run_staff_action(action="unmute", min_role="moderator", execute=execute_unmute)`.
 The mute conversation is built by `mute_conversation()` with
 `BuildReason("mute", skip_allowed=False)`, `BuildProof("mute")`, and an escape
-filter so `/tcunmute` is not swallowed as a reason.
+filter so `/tcunmute` is not swallowed as a reason. Before writing its keys,
+`cmd_mute` calls `scope.retire_moderation_flows()` so a previous moderation
+flow in the same conversation is ended; stray media is not buffered as proof.
 
 Accepted duration suffixes are `s`, `m`, `h`, `d`, `w`, `mo`, and `ye`. Telegram
 treats a restriction longer than 366 days as indefinite, so the parser rejects

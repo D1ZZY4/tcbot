@@ -70,7 +70,9 @@ stateDiagram-v2
 The re-ban confirmation shows existing and new reasons plus `View Log` and
 `View Proof` links. Prompt freshness is checked with `scope.callback_is_current()`
 using `ban_prompt_chat_id` and `ban_prompt_msg_id`, so a tap from an older
-prompt is discarded.
+prompt is discarded. The scope carries `ban_awaiting_confirm` while this card
+is open; the flat proof-media handler releases those updates until Continue is
+tapped, so an existing ban is never updated without explicit confirmation.
 
 ## Entry to proof collection
 
@@ -80,7 +82,7 @@ flowchart TD
     G -->|denied| REFUSE[Refusal reply]
     G -->|ok| RESOLVE[resolve_mod_target min_role developer allow_private true]
     RESOLVE --> REASON[parse_inline_reason and reason length cap]
-    REASON --> SAVE[write BAN_USER_DATA_KEYS to flow scope]
+    REASON --> SAVE[retire previous moderation flow and write BAN_USER_DATA_KEYS]
     SAVE --> OLD{get_active_ban}
     OLD -->|found| CONF[WAITING_UPDATE_CONFIRM with ban_continue and ban_cancel]
     CONF -->|ban_continue| PROOF[WAITING_PROOF]
@@ -93,8 +95,10 @@ wastes a proof round.
 
 `ban_confirmation.py` owns `stale_ban_callback()`. `on_ban_update_continue()`
 answers the query, re-checks the tapper with
-`recheck_executor_rank(min_role="developer")`, and continues to proof
-collection.
+`recheck_executor_rank(min_role="developer")`, clears `ban_awaiting_confirm`,
+and continues to proof collection. Every moderation command entry calls
+`scope.retire_moderation_flows()` first, so starting a different action ends
+the previous one instead of letting two flows share one conversation scope.
 
 ## Proof flush
 

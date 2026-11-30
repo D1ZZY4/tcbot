@@ -30,7 +30,10 @@ The conversation is built by `kick_conversation()` through
 `mod_action_steps.build_modaction_conv()` with `BuildReason("kick",
 skip_allowed=False)`, `BuildProof("kick")`, and `min_role="moderator"`. The executor adapter
 `_exec_kick()` pops the kick keys
-from the flow scope and calls `execute_kick()`.
+from the flow scope and calls `execute_kick()`. Before writing its keys,
+`cmd_kick` calls `scope.retire_moderation_flows()` so a previous ban or warn
+flow in the same conversation cannot also execute; media with no active kick
+target is released to other handlers instead of being buffered as proof.
 
 ## Conversation states and callbacks
 

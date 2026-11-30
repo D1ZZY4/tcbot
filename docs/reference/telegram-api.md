@@ -49,13 +49,19 @@ material, not a claim that MTProto grants privileges.
 | Rich send / edit | `Client.send_rich_message`, `edit_message_text`, and the bound `Message.edit_text` / `CallbackQuery.edit_message_text` | `messages.SendMessage` / `messages.EditMessage` with rich-message types | users and bots | chat write rights and rich-markup validity |
 | Callback toast | `CallbackQuery.answer` | `messages.SetBotCallbackAnswer` through `Client.answer_callback_query` | bots | only a live callback may be answered; the TL type carries a string, not a rich payload |
 | Keyboard clear | `edit_message_reply_markup` with empty markup | `messages.EditMessage` with `ReplyInlineMarkup(rows=[])` | bots | the only native primitive used; carries no message content |
-| Delete messages | `Client.delete_messages` | `messages.DeleteMessages` | users and bots | own messages always; another member's message needs the delete right |
+| Delete messages | `Client.delete_messages` | `channels.DeleteMessages` for a supergroup or channel peer, `messages.DeleteMessages` otherwise | users and bots | own messages always; another member's message needs the delete right; bots may delete only messages under 48 hours old |
 | Forward a panel | `Message.forward` | `messages.ForwardMessages` | users and bots | protected-content and privacy rules still apply |
-| Resolve chat or user | `Client.get_chat`, `Client.get_users` | `messages.GetChats`, `channels.GetChannels`, `users.GetUsers` | users and bots | read-only lookups bounded by the transport timeout |
+| Resolve chat or user | `Client.get_chat` (default `force_full=True`), `Client.get_users` | `channels.GetFullChannel` / `users.GetFullUser` / `messages.GetFullChat`, and `users.GetUsers` | users and bots | read-only lookups bounded by the transport timeout |
 | Enumerate members | `Client.get_chat_members` | `channels.GetParticipants` / `messages.GetFullChat` | users and bots | `CHAT_ADMIN_REQUIRED` for `channels.GetParticipants` in a supergroup or channel |
+| Leave a group | `Client.leave_chat` | `channels.LeaveChannel` / `messages.DeleteChatUser(InputUserSelf)` | users and bots | membership rules still apply |
+| Decline a join request | `Client.decline_chat_join_request` | `messages.HideChatJoinRequest(approved=False)` | users and bots | requires the `can_invite_users` administrator right |
+| Export an invite link | `Client.export_chat_invite_link` | `messages.ExportChatInvite` | users and bots | requires administrator rights; exporting the primary link revokes the previous one |
+| Bound rich reply | `Message.reply_rich` | `messages.SendMessage` with a rich message | users and bots | same chat-write checks as a rich send |
 
-The error column records the errors documented for each method plus the
-universal flood wait; general Kurigram errors such as `RIGHT_FORBIDDEN` and
+The error column names the errors Telegram documents for each raw method. The
+installed generated TL functions carry no per-method error lists, so the names
+are cross-checked against the official method pages and mapped by Kurigram's
+global `RPCError` table. General Kurigram errors such as `RIGHT_FORBIDDEN` and
 `USER_NOT_PARTICIPANT` are not specific to `channels.editBanned`.
 
 Federation roles in `users_roles` are database roles. Demotion before
@@ -103,6 +109,17 @@ Re-checked on 2026-11-30: `CallbackQuery.answer` resolves to
 over MTProto; it is not an HTTP Bot API call. The same check confirmed the
 installed 2.2.28 source for the added member-enumeration, delete, forward,
 and lookup rows above.
+
+Re-checked on 2026-11-30 against the installed 2.2.28 source: the delete row
+names both raw methods because `Client.delete_messages` selects
+`channels.DeleteMessages` for a channel peer; the lookup row reflects the
+default `force_full=True` used by every call site; the leave, join-request,
+invite-link and bound-reply rows were added; and the error column is explicitly
+sourced from Telegram's method documentation rather than from generated TL
+docstrings. The installed wrapper for `edit_message_reply_markup` and
+`answer_callback_query` is bot-only, matching the matrix. No method eligibility
+in this table implies that Telegram grants a chat right the acting bot was not
+given.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed

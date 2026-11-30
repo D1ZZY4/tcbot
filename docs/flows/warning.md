@@ -17,7 +17,10 @@ The conversation is built by `warn_conversation()` with
 `BuildReason("warn", skip_allowed=False)`, `BuildProof("warn")`,
 and `min_role="moderator"`. An escape filter keeps
 `/tcunwarn`, `/warns`, and `/resetwarns` out of the reason fallback. The executor
-adapter `_exec_warn()` pops the warn keys and calls `execute_warn()`.
+adapter `_exec_warn()` pops the warn keys and calls `execute_warn()`. Before
+writing those keys, `cmd_warn` calls `scope.retire_moderation_flows()`, which
+ends a live ban proof session and clears every moderation key in this
+conversation; a photo with no active target is released to other handlers.
 
 | Callback data | Meaning |
 |---|---|
@@ -27,8 +30,10 @@ adapter `_exec_warn()` pops the warn keys and calls `execute_warn()`.
 
 ## Filing a warning
 
-`execute_warn()` runs the enforcement rank gate twice at `min_role="moderator"`
-and uploads optional proof before filing. `warns_db.add_warn()` takes a
+`execute_warn()` runs the enforcement rank gate five times at
+`min_role="moderator"`: at entry, after proof, before the staff-exemption
+demote, immediately before the threshold demote, and immediately before the
+automatic ban record. It uploads optional proof before filing. `warns_db.add_warn()` takes a
 user-wide advisory lock and then a per-chat lock, opens a case, archives optional
 proof, inserts a completed `warn` decision with an expiry derived from
 `cfg.warn_expiry_days`, closes the case, and reads the count from the
@@ -70,11 +75,17 @@ flowchart TD
     ROLE --> FAIL{lookup failed}
     FAIL -->|yes| RETRY[database retry reply]
     FAIL -->|no| STAFF{role is staff}
-    STAFF -->|yes| DEM[Demote.execute trigger warn then exempt reply]
-    STAFF -->|no| ENF[demote_before_enforcement trigger ban]
+    STAFF -->|yes| S_GUARD[enforcement_refusal Warn staff exemption]
+    S_GUARD -->|refused| RETRY
+    S_GUARD -->|allowed| DEM[Demote.execute trigger warn then exempt reply]
+    STAFF -->|no| GUARD[enforcement_refusal Warn threshold demote]
+    GUARD -->|refused| RETRY
+    GUARD -->|allowed| ENF[demote_before_enforcement trigger ban]
     ENF --> OWNER{returned owner}
     OWNER -->|yes| PROTECTED[exempt failed reply no ban]
-    OWNER -->|no| BAN[automatic federation ban]
+    OWNER -->|no| B_GUARD[enforcement_refusal Warn threshold ban]
+    B_GUARD -->|refused| RETRY
+    B_GUARD -->|allowed| BAN[automatic federation ban]
 ```
 
 | Threshold | Condition | Notice key |
@@ -91,8 +102,10 @@ Staff members are exempt from the threshold ban. `Demote.execute(trigger="warn")
 removes the role instead, and the reply distinguishes a real demotion from a
 failed one based on the return value. `demote_before_enforcement(trigger="ban")`
 then runs again immediately before the ban so a promotion between the exemption
-read and the ban cannot leave rank after the ban lands. If that gate reports
-`owner`, the protected role stops the automatic ban. See
+read and the ban cannot leave rank after the ban lands. A fresh executor gate
+runs directly before that demote, so a moderator demoted during the warning
+reads cannot remove a role under cover of a ban that will then be refused. If
+the demote gate reports `owner`, the protected role stops the automatic ban. See
 [Permissions](permissions.md#demote-gates-best-effort-versus-fail-closed).
 
 ## Automatic ban and clearing rules
@@ -116,8 +129,9 @@ flowchart TD
     PART --> KEEP[failed groups keep warnings for a later threshold]
 ```
 
-`any_ban_ok` is true when a ban row exists, at least one group accepted the ban,
-or a delivery is still pending. A pending delivery is not a creation failure.
+`any_ban_ok` is true when an active ban already existed before this warning, at
+least one group accepted the new ban, or a delivery is still pending. A newly
+created decision row alone is not success; a pending delivery is not a failure.
 Clearing is deliberately conservative:
 
 - A complete enforcement clears every group so a later unban cannot re-ban on
