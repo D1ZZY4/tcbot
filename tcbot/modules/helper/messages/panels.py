@@ -108,7 +108,7 @@ def render_groups(
             break
         rows = candidate
     body = table(headers, rows, raw_cells=True, compact=True)
-    text = f"{header}\n{rule}\n{body}"
+    text = f"{paragraph(header)}\n{rule}\n{body}"
     if more:
-        text += f"\n{more}"
+        text += f"\n{paragraph(more)}"
     return text

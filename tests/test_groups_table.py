@@ -23,6 +23,7 @@ def _groups(count: int = 2) -> list[GroupDoc]:
 
 def test_simple_view_is_a_one_column_table() -> None:
     text = render_groups(_groups(), detailed=False, locale="en-US")
+    assert text.startswith("<p>")
     assert "<table" in text
     assert "<ul>" not in text
     assert text.count("<th>") == 1

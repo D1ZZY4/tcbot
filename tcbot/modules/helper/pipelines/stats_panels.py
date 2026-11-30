@@ -25,7 +25,7 @@ from tcbot.modules.helper.buttons import (
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.button import is_mentionable_user_id
-from tcbot.modules.helper.rich.formats import footer
+from tcbot.modules.helper.rich.formats import footer, paragraph
 from tcbot.modules.helper.rich.list import bullet_list
 from tcbot.modules.helper.rich.table import table, table_cell
 from tcbot.utils.dispatch import throw_if_cancelled
@@ -441,7 +441,7 @@ class PeopleViews:
                 ]
             )
         text = (
-            f"{header}\n"
+            f"{paragraph(header)}\n"
             f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.username', locale, plain=True), t('stats.table.first_seen', locale, plain=True), t('stats.table.time', locale, plain=True), t('stats.table.last_seen', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
@@ -498,7 +498,7 @@ class ChatViews:
                 ]
             )
         text = (
-            f"{header}\n"
+            f"{paragraph(header)}\n"
             f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
@@ -552,7 +552,7 @@ class BanViews:
                 ]
             )
         text = (
-            f"{header}\n"
+            f"{paragraph(header)}\n"
             f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True), t('stats.table.date', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
@@ -648,7 +648,7 @@ class SearchViews:
                 ]
             )
         text = (
-            f"{header}\n"
+            f"{paragraph(header)}\n"
             f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_search_results_nav_btn(locale)
