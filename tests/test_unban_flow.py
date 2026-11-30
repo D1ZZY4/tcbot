@@ -453,6 +453,42 @@ def test_a_late_demotion_refuses_before_any_role_removal(
     assert msg.replies == ["rank lost"]
 
 
+def test_a_demotion_during_the_demote_gate_refuses_the_unban_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rank gate must also run after the demote gate's writes and sends."""
+    calls = _install(monkeypatch)
+
+    async def _staff_role(_user_id: int, *, fresh: bool = False) -> str:
+        _ = fresh
+        return "moderator"
+
+    checks: list[int] = []
+
+    async def _rank_gate(*args: Any, **kwargs: Any) -> str | None:
+        _ = (args, kwargs)
+        checks.append(1)
+        return None if len(checks) == 1 else "rank lost"
+
+    async def _gate(*args: Any, **kwargs: Any) -> Any:
+        _ = (args, kwargs)
+        return SimpleNamespace(may_proceed=True, value="proceed")
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _staff_role)
+    monkeypatch.setattr(unban_executor.guards, "enforcement_refusal", _rank_gate)
+    monkeypatch.setattr(unban_executor, "demote_before_unban", _gate)
+    msg, bot = _FakeMsg(), _FakeBot()
+
+    asyncio.run(
+        unban_executor.execute_unban(_update(msg, _admin()), _ctx(bot), 42, "T")
+    )
+
+    assert calls["deactivate"] == []
+    assert bot.unbanned == []
+    assert len(checks) == 2
+    assert msg.replies[-1] == "rank lost"
+
+
 def test_a_promotion_during_the_group_load_forces_the_demote_gate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

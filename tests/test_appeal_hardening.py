@@ -264,6 +264,39 @@ def test_approve_blocks_when_the_demote_raises(
     )
 
 
+def test_approve_rechecks_the_reviewer_after_the_demote_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The demote gate's role write and sends are a demotion window."""
+    record = _wire_approve(monkeypatch)
+    demoted: list[int] = []
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        _ = fresh
+        if user_id == 1 and demoted:
+            return "moderator"
+        return "admin" if user_id == 9 else "owner"
+
+    async def _fake_demote(*a: Any, **k: Any) -> bool:
+        _ = (a, k)
+        demoted.append(1)
+        record["demoted"].append((9, "admin"))
+        return True
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(demote.Demote, "execute", staticmethod(_fake_demote))
+
+    query = _FakeQuery("appeal_approve_abc_1")
+    _run_approve(query)
+
+    assert record["demoted"] == [(9, "admin")]
+    assert record["deactivated"] == []
+    assert query.answers[-1] == (
+        t("appeals.review.not_authorized", "en-US", plain=True),
+        True,
+    )
+
+
 def test_approve_blocks_when_the_approver_does_not_outrank_the_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -570,3 +603,17 @@ def test_reject_refuses_a_target_the_reviewer_does_not_outrank(
         t("common.refuse.outranked", "en-US", role="Admin", plain=True),
         True,
     )
+
+
+def test_review_alerts_escape_a_role_label() -> None:
+    """A legacy stored role must not inject markup into a plain alert."""
+    query = _FakeQuery("appeal_approve_abc_1")
+    asyncio.run(
+        appeal_review._answer_review(
+            query, "en-US", "common.refuse.outranked", role="<b>admin</b>"
+        )
+    )
+    text, alert = query.answers[-1]
+    assert alert is True
+    assert "&lt;b&gt;admin&lt;/b&gt;" in text
+    assert "<b>admin</b>" not in text

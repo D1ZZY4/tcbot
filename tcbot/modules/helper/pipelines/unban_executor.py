@@ -210,6 +210,25 @@ async def execute_unban(
                     log_label=f"Unban demote-{gate.value}",
                 )
             return
+    # * The demote gate writes a role, sends a federation log and DMs the
+    # * target. The executor can be demoted across those awaits, so the rank
+    # * check above is stale by the time the ban is revoked everywhere.
+    refusal = await guards.enforcement_refusal(
+        admin.id,
+        target_id,
+        min_role="developer",
+        action="Unban",
+        locale=locale,
+    )
+    if refusal is not None:
+        if msg is not None:
+            await reply_rich(
+                msg,
+                refusal,
+                log_label="Unban post-demote rank-refusal",
+                parse_mode=None,
+            )
+        return
     try:
         revoked, run_id = await db.bans_db.revoke_ban_and_queue_unban(
             target_id,

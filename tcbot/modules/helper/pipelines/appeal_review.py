@@ -31,7 +31,7 @@ from tcbot.modules.helper.pipelines import moderation_enforcement
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.rich.edit_msg import callback_text_of
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, t, user_ref
+from tcbot.utils.i18n import Safe, code, esc, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
 
@@ -98,7 +98,7 @@ async def _answer_review(
     """
     try:
         await q.answer(
-            t(key, locale, role=role or "", plain=True),
+            t(key, locale, role=esc(role) if role else "", plain=True),
             show_alert=True,
         )
     except Exception as exc:
@@ -316,6 +316,13 @@ class ApproveMixin:
             if not gate.may_proceed:
                 await _answer_review(q, locale, "appeals.review.demote_blocked")
                 return False
+        # * The demote gate writes a role, posts a log and DMs the target. A
+        # * reviewer demoted across those awaits must not approve with the
+        # * rank that was valid before them.
+        if not await _decision_role_still_valid(
+            q, locale, admin.id, target_role, action="approve"
+        ):
+            return False
         # * Decision and delivery intent land together: the appeal is
         # * accepted, the ban is revoked, the review slot is released, and
         # * the unban run owns every group. A split here used to leave an
