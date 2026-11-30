@@ -142,6 +142,26 @@ def test_preflight_rejects_a_from_message_min_peer() -> None:
     assert bot.queries == []
 
 
+def test_unmute_restores_tag_editing_in_the_installed_layer() -> None:
+    """Every right restored by the helper must clear the matching ban flag.
+
+    Kurigram 2.2.28 turns an omitted ``can_edit_tag`` into
+    ``ChatBannedRights(edit_rank=True)``, so a restored member would still be
+    unable to edit their own tag even though the helper promises all rights.
+    """
+
+    class _Recorder(_FakeBot):
+        pass
+
+    bot = _Recorder(None, miss=False)
+    asyncio.run(telegram_actions.unmute_member(bot, -100, 9))  # type: ignore[arg-type]
+    rights = bot.restricted[0][2].write()
+
+    assert rights.edit_rank is False
+    assert rights.send_messages is False
+    assert rights.invite_users is False
+
+
 def test_a_nearly_expired_mute_is_not_enforceable() -> None:
     """Telegram reads a sub-30-second restriction as permanent."""
     now = datetime.now(UTC)
