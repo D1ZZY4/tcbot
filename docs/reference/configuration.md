@@ -68,9 +68,9 @@ remain.
 |---|---|---|
 | `ALBUM_DEBOUNCE_SECONDS` | `4` | Proof silence window, minimum 1. Proof collection is independently capped at 60 seconds, so a larger value still flushes within that window. |
 | `WARN_LIMIT` | `3` | Per-group warn threshold, minimum 1. |
-| `WARN_EXPIRY_DAYS` | `0` | Days after which a warning stops counting toward the threshold; 0 disables expiry. Warning history is kept and never deleted. |
+| `WARN_EXPIRY_DAYS` | `0` | Days after which a warning stops counting toward the threshold; 0 disables expiry. Maximum 365000; a larger value falls back to 0 because the deadline cannot be represented. Warning history is kept and never deleted. |
 | `FED_WARN_LIMIT` | `0` | Federation-wide threshold; 0 disables it. |
-| `PROMOTION_REQUEST_TTL_DAYS` | `7` | Pending request lifetime; 0 disables expiry. |
+| `PROMOTION_REQUEST_TTL_DAYS` | `7` | Pending request lifetime; 0 disables expiry. Maximum 365000; a larger value falls back to 7. |
 
 ## Testing
 

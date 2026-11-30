@@ -54,6 +54,9 @@ DB_SCHEMAS: frozenset[str] = frozenset({"public", "test", "development"})
 # * marked expired, so an old card cannot block a fresh request forever.
 # * Zero disables the expiry and keeps requests pending indefinitely.
 _DEFAULT_PROMOTION_REQUEST_TTL_DAYS: int = 7
+# * A longer lifetime cannot be added to the current date without overflowing
+# * Python's datetime range, and no deployment needs a thousand-year window.
+_MAX_EXPIRY_DAYS: int = 365_000
 # * Configuration values are operator text, not Python literals. int() also
 # * accepts underscores and a leading plus, so a typo like 5_000 would pass
 # * validation here while Compose maps that raw string into the port table.
@@ -112,10 +115,11 @@ def parse_list(raw: str) -> list[str]:
         log.warning("parse_list falling back to CSV parsing: %s", exc)
     # * A single parenthesized scalar (for example "('-100123')") evaluates to
     # * a string, so the fallback strips matching outer delimiters. Stripping
-    # * them unconditionally would turn a malformed entry such as "a]" into
-    # * the valid prefix "a".
+    # * any opening/closing pair would turn a typo such as "[-1001)" into a
+    # * valid infrastructure chat id, weakening a security guard.
     text = raw.strip()
-    if len(text) >= 2 and text[0] in "([{" and text[-1] in ")]}":
+    delimiters = {"(": ")", "[": "]", "{": "}"}
+    if len(text) >= 2 and delimiters.get(text[0]) == text[-1]:
         text = text[1:-1]
     items = text.split(",")
     # * Strip quotes before the truthiness check: an empty quoted entry would
@@ -238,8 +242,14 @@ def _warn_database_url_fmt(url: str) -> None:
         )
 
 
-def _int_from_env(key: str, default: int, *, minimum: int | None = None) -> int:
-    """Read an integer env var, returning default on bad or low values."""
+def _int_from_env(
+    key: str,
+    default: int,
+    *,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> int:
+    """Read an integer env var, returning default on bad or out-of-range values."""
     raw = os.getenv(key, str(default))
     value = _parse_decimal(raw)
     if value is None:
@@ -247,6 +257,9 @@ def _int_from_env(key: str, default: int, *, minimum: int | None = None) -> int:
         return default
     if minimum is not None and value < minimum:
         log.warning("%s must be >= %d, using %d.", key, minimum, default)
+        return default
+    if maximum is not None and value > maximum:
+        log.warning("%s must be <= %d, using %d.", key, maximum, default)
         return default
     return value
 
@@ -518,8 +531,11 @@ class Configs:
                 "PROMOTION_REQUEST_TTL_DAYS",
                 _DEFAULT_PROMOTION_REQUEST_TTL_DAYS,
                 minimum=0,
+                maximum=_MAX_EXPIRY_DAYS,
             ),
-            warn_expiry_days=_int_from_env("WARN_EXPIRY_DAYS", 0, minimum=0),
+            warn_expiry_days=_int_from_env(
+                "WARN_EXPIRY_DAYS", 0, minimum=0, maximum=_MAX_EXPIRY_DAYS
+            ),
             fed_warn_limit=_int_from_env("FED_WARN_LIMIT", 0, minimum=0),
             warn_limit=_int_from_env("WARN_LIMIT", 3, minimum=1),
             api_id=_int_from_env("API_ID", 0, minimum=0),

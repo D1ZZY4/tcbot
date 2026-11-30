@@ -194,6 +194,20 @@ def test_python_only_numeric_spellings_are_rejected(
         _load(monkeypatch, OWNER_ID="1_000")
 
 
+def test_expiry_day_values_are_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unrepresentable deadline must fall back instead of breaking a warn."""
+    assert _load(monkeypatch, WARN_EXPIRY_DAYS="3000000").warn_expiry_days == 0
+    assert (
+        _load(
+            monkeypatch, PROMOTION_REQUEST_TTL_DAYS="3000000"
+        ).promotion_request_ttl_days
+        == 7
+    )
+    assert _load(monkeypatch, WARN_EXPIRY_DAYS="365000").warn_expiry_days == 365000
+
+
 def test_overlong_decimal_falls_back_instead_of_crashing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -207,6 +221,11 @@ def test_a_malformed_bracket_entry_is_not_silently_trimmed() -> None:
     """Only matching outer delimiters may be removed from a CSV fallback."""
     assert parse_list("a]") == ["a]"]
     assert parse_list("[a") == ["[a"]
+    # * A mismatched pair must not be normalised into a usable entry: an
+    # * INFRA_CHAT_IDS typo must never silently become a negative chat id.
+    assert parse_list("[-1001)") == ["[-1001)"]
+    assert parse_list("(-1001]") == ["(-1001]"]
+    assert parse_list("{-1001)") == ["{-1001)"]
 
 
 def test_prefixes_are_immutable_and_defaulted(monkeypatch: pytest.MonkeyPatch) -> None:

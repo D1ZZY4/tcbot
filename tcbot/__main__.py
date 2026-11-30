@@ -500,9 +500,13 @@ def _print_fatal(stage: str, exc: BaseException) -> None:
 
 def main() -> None:
     """Configure and run the Kurigram polling application."""
-    stage = "logging setup"
+    # * Reading the configuration can itself fail on a required setting, so it
+    # * needs its own stage before logging setup owns the label.
+    stage = "configuration"
     try:
-        setup_logging(level=cfg.log_level)
+        level = cfg.log_level
+        stage = "logging setup"
+        setup_logging(level=level)
         # * Shape redaction has been active since logger import; register the
         # * exact configured values now. attach() only ships records to Telegram.
         set_text_scrubber(report.scrub_text)
