@@ -38,6 +38,7 @@ jobs:
       - name: Update dependencies
         id: update
         run: |
+          set -e
           set -o pipefail
           echo "Updating dependencies..."
           uv lock --upgrade 2>&1 | tee update.log
@@ -95,7 +96,7 @@ jobs:
           BODY_JSON="$(echo "$RESPONSE" | sed '$d')"
 
           if [ "$HTTP_CODE" = "200" ] && echo "$BODY_JSON" | grep -q '"choices"'; then
-            AI_TEXT="$(echo "$BODY_JSON" | python3 -c "import sys,json;print(json.load(sys.stdin)['choices'][0]['message']['content'])" 2>/dev/null | head -c 3000)"
+            AI_TEXT="$(echo "$BODY_JSON" | uv run python -c "import sys,json;print(json.load(sys.stdin)['choices'][0]['message']['content'])" 2>/dev/null | head -c 3000)"
             # * Split first line as title, rest as body
             AI_TITLE="$(echo "$AI_TEXT" | head -n1 | sed 's/^#* *//' | cut -c1-72)"
             AI_BODY="$(echo "$AI_TEXT" | tail -n +2)"
