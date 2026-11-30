@@ -274,6 +274,24 @@ async def execute_warn(
         # * after the ban landed. Re-check and demote at enforcement time,
         # * exactly like the ban, kick, mute, and join paths, so a staff
         # * holder never keeps rank after the federation ban.
+        # ! CRITICAL: the rank gate sits immediately before the role removal.
+        # ! The check after the proof window preceded the warning write and
+        # ! the role read; it cannot authorize a demote that lands after them.
+        refusal = await guards.enforcement_refusal(
+            admin_id,
+            target_id,
+            min_role="moderator",
+            action="Warn threshold demote",
+            locale=locale,
+        )
+        if refusal is not None:
+            await reply_rich(
+                msg,
+                refusal,
+                log_label="Warn threshold demote rank-refusal",
+                parse_mode=None,
+            )
+            return
         enforced_role = await demote_before_enforcement(
             ctx.bot,
             target_id,

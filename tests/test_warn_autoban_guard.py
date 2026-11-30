@@ -194,12 +194,18 @@ def test_threshold_ban_stores_warn_proof_on_ban_record(
     assert len(msg.replies) == 1
 
 
-def test_threshold_ban_rechecks_the_executor_after_the_warning(
+def test_threshold_ban_rechecks_the_executor_before_the_demote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A moderator demoted while the threshold was checked cannot file a ban."""
+    """A moderator demoted during the threshold reads cannot strip a role.
+
+    The rank gate must sit immediately before the enforcement-time demote.
+    An earlier check preceded the warning write and cannot authorize a role
+    removal that happens after those awaits.
+    """
     created: list[int] = []
     checked: list[str] = []
+    demoted: list[int] = []
 
     async def _locale(_update: Any) -> str:
         return "en-US"
@@ -221,6 +227,19 @@ def test_threshold_ban_rechecks_the_executor_after_the_warning(
     async def _role(user_id: int, *, fresh: bool = False) -> str | None:
         return "moderator" if user_id == 1 else None
 
+    async def _demote(
+        bot: Any,
+        target_id: int,
+        target_fname: str,
+        *,
+        trigger: str,
+        executor_id: int = 0,
+        executor_fname: str = "",
+    ) -> str | None:
+        _ = (bot, target_fname, trigger, executor_id, executor_fname)
+        demoted.append(target_id)
+        return "moderator"
+
     async def _create_ban(*args: Any, **kwargs: Any) -> dict[str, Any]:
         created.append(1)
         return {"ban_id": "b1"}
@@ -229,6 +248,7 @@ def test_threshold_ban_rechecks_the_executor_after_the_warning(
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _refusal)
+    monkeypatch.setattr(warn_executor, "demote_before_enforcement", _demote)
     monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
 
     msg = _FakeMsg()
@@ -248,7 +268,8 @@ def test_threshold_ban_rechecks_the_executor_after_the_warning(
         )
     )
 
-    assert checked[-1] == "Warn threshold ban"
+    assert checked[-1] == "Warn threshold demote"
+    assert demoted == []
     assert created == []
     assert len(msg.replies) == 1
 
