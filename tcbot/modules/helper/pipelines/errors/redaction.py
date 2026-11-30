@@ -44,8 +44,13 @@ def _scrub_event_value(value: object) -> object:
     """Recursively redact string leaves in a Sentry event payload."""
     if isinstance(value, str):
         return _scrub_secrets(value)
+    if isinstance(value, bytes):
+        return _scrub_secrets(value.decode("utf-8", "replace")).encode("utf-8")
     if isinstance(value, dict):
-        return {str(key): _scrub_event_value(item) for key, item in value.items()}
+        return {
+            _scrub_secrets(str(key)): _scrub_event_value(item)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [_scrub_event_value(item) for item in value]
     if isinstance(value, tuple):

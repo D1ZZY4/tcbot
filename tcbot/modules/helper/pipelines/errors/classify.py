@@ -51,6 +51,7 @@ _BENIGN_PATTERNS: tuple[str, ...] = (
 # * re-raise. Match its whole shape so an unrelated error that merely mentions
 # * elapsed time is still reported.
 _LOG_NOISE_RE = re.compile(r"\[[^]]+\] uid=\S+ raised after [\d.]+ms")
+_TRACER_LOGGER = "tcbot.modules.helper.decorators.tracing"
 # * Durable delivery records store the Telegram refusal as text and rebuild an
 # * exception for the operator report. Without this match, every missing-right
 # * refusal is labelled a code bug and tells the operator to read the source.
@@ -96,8 +97,14 @@ def _is_benign(exc: BaseException | None) -> bool:
 
 
 def _log_noise(record: logging.LogRecord | None) -> bool:
-    """Check whether this is the tracer's duplicate of an already-reported error."""
-    return bool(record) and bool(_LOG_NOISE_RE.search(record.getMessage()))
+    """Check whether this is the tracer's duplicate of an already-reported error.
+
+    The logger identity is part of the contract: a genuine report whose text
+    merely matches the tracer's shape must not be silenced.
+    """
+    if not record or getattr(record, "name", "") != _TRACER_LOGGER:
+        return False
+    return bool(_LOG_NOISE_RE.search(record.getMessage()))
 
 
 def _owner_only(exc: BaseException | None) -> bool:

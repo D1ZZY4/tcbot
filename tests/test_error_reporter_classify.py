@@ -228,13 +228,20 @@ def test_invalid_catalog_is_reported_not_suppressed_as_an_outage() -> None:
     assert classify._classify(exc) == "[DB] Database Error"
 
 
-def _record(message: str) -> logging.LogRecord:
-    return logging.LogRecord(
-        "tcbot.test", logging.ERROR, "test.py", 1, message, (), None
-    )
+def _record(
+    message: str, name: str = "tcbot.modules.helper.decorators.tracing"
+) -> logging.LogRecord:
+    return logging.LogRecord(name, logging.ERROR, "test.py", 1, message, (), None)
 
 
 def test_log_noise_only_matches_the_execution_tracer() -> None:
     assert classify._log_noise(_record("[cmd_x] uid=1 raised after 12.3ms")) is True
     assert classify._log_noise(_record("Worker raised after 12.3ms")) is False
     assert classify._log_noise(_record("[cmd_x] uid=1 ok (12.3ms)")) is False
+    # * A genuine report whose text merely looks like a tracer line still ships.
+    assert (
+        classify._log_noise(
+            _record("[cmd_x] uid=1 raised after 12.3ms", name="tcbot.test")
+        )
+        is False
+    )

@@ -426,6 +426,7 @@ def build_error_report_payload(
     live in an expandable block. Every dynamic value is redacted before it
     is placed in the rich HTML payload.
     """
+    from tcbot.modules.helper.rich.block import html_message  # noqa: PLC0415
     from tcbot.modules.helper.rich.formats import code, heading, pre  # noqa: PLC0415
     from tcbot.modules.helper.rich.list import bullet_list, details  # noqa: PLC0415
     from tcbot.modules.helper.rich.style import bold  # noqa: PLC0415
@@ -453,9 +454,7 @@ def build_error_report_payload(
         body += (
             "\n" + html_esc("Context:") + code(_scrub_secrets(str(context))[:_MAX_CTX])
         )
-    return {
-        "html": "\n".join((heading("Error Report", 2), details(bold("Details"), body)))
-    }
+    return html_message(heading("Error Report", 2), details(bold("Details"), body))
 
 
 # * At most _SEND_BUDGET per window; overflow counts into one summary.

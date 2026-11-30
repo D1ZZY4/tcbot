@@ -98,6 +98,17 @@ _DELIVERY_METHODS = frozenset(
         "send_poll",
         "send_location",
         "send_media_group",
+        "reply_photo",
+        "reply_video",
+        "reply_document",
+        "reply_animation",
+        "reply_media_group",
+        "send_dice",
+        "send_contact",
+        "send_venue",
+        "send_game",
+        "send_invoice",
+        "copy_message",
         "forward",
     }
 )
@@ -133,3 +144,48 @@ def test_only_rich_owner_modules_call_delivery_methods() -> None:
             if method in _DELIVERY_METHODS:
                 offenders.append(f"{path}:{node.lineno}: {method}")
     assert not offenders, "delivery calls outside rich owners: " + ", ".join(offenders)
+
+
+def test_every_parse_mode_keyword_is_literal_none() -> None:
+    """A variable or database-sourced parse mode must not slip past the text rule."""
+    offenders: list[str] = []
+    for path in sorted(_python_files()):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            for keyword in node.keywords:
+                if keyword.arg != "parse_mode":
+                    continue
+                value = keyword.value
+                if not (isinstance(value, ast.Constant) and value.value is None):
+                    offenders.append(f"{path}:{node.lineno}: non-None parse_mode")
+    assert not offenders, "parse_mode must be literal None: " + ", ".join(offenders)
+
+
+def test_no_local_rich_payload_assembly_outside_block_owner() -> None:
+    """Only rich/block.py may assemble a payload or build InputRichMessage."""
+    offenders: list[str] = []
+    for path in sorted(_python_files()):
+        if path.parent.name == "rich" and path.name == "block.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Dict):
+                offenders.extend(
+                    f"{path}:{node.lineno}: payload dict"
+                    for key in node.keys
+                    if isinstance(key, ast.Constant)
+                    and key.value in ("html", "markdown", "blocks")
+                )
+            if isinstance(node, ast.Call):
+                name = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    else node.func.attr
+                    if isinstance(node.func, ast.Attribute)
+                    else ""
+                )
+                if name == "InputRichMessage":
+                    offenders.append(f"{path}:{node.lineno}: InputRichMessage")
+    assert not offenders, "payload assembly outside block.py: " + ", ".join(offenders)
