@@ -123,12 +123,13 @@ flowchart TD
     PROTECTED -->|no| ACTION[Continue to flow]
 ```
 
-There are two rank gates on a ban. The entry gate is `resolve_and_check()` with
-`min_role="developer"` plus the `mod_only` decorator. The enforcement gate is
-`guards.enforcement_refusal()` with the same tier, re-read fresh after the proof
-window. A target promoted mid-window cannot be actioned by a moderator who no
-longer outranks them. The full authorization contract is in
-[Security](../architecture/security.md).
+A ban has three rank gates. The entry gate is `resolve_and_check()` with
+`min_role="developer"` plus the `mod_only` decorator. `execute_ban()` then calls
+`guards.enforcement_refusal()` twice more: once before proof upload and the
+decision write, and once after the demote gate immediately before the decision
+is filed. Both re-read the executor's rank, so a moderator demoted or a target
+promoted during the proof and demote windows cannot complete the ban. The full
+authorization contract is in [Security](../architecture/security.md).
 
 ## Persistence and transport boundary
 

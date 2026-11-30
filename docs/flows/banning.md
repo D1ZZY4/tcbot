@@ -193,10 +193,11 @@ permits one active ban per user; the loser of an insert race reuses or supersede
 the canonical record, so the log, appeal link, and target button all name the
 surviving record.
 
-Proof is mandatory for a new ban. A partial gallery, measured by
-`expected_item_count` against landed items, aborts the ban. A re-ban may carry
-the previous proof batch forward, and `update_ban()` reads the entire prior
-evidence batch rather than just its first message.
+Proof is mandatory for every filed ban. A partial gallery, measured by
+`expected_item_count` against landed items, or a total upload failure aborts
+the ban. A re-ban must supply a fresh complete batch: it is a new decision with
+a new reason, so the previous evidence is never reused. The prior proof link is
+shown in the re-ban caption only as a reference.
 
 ## Enforcement worker retry lifecycle
 
@@ -239,8 +240,9 @@ new ban and `proof_caption_update` for a re-ban.
 
 - An active-ban lookup failure fails closed with the database retry notice and
   clears the flow scope instead of starting a proof round that would abort.
-- A new ban with partial or missing proof is refused before any record is
-  written. A re-ban may carry the full previous evidence batch forward.
+- Any ban with partial or missing proof is refused before any record is
+  written, including a re-ban; the previous proof link is a caption reference
+  only, never the new decision's evidence.
 - A failed group ban is recorded per target and retried; it does not roll back
   the decision. A group that refused because the bot lost rights is a permanent
   failure and stays visible for operator repair.

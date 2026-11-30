@@ -132,19 +132,17 @@ flowchart TD
     UP[ProofUpload] --> PARTIAL{"len items < expected_item_count"}
     PARTIAL -->|yes| INCOMPLETE[partial batch recorded honestly]
     PARTIAL -->|no| FULL[complete batch]
-    INCOMPLETE --> MODE{new ban or re-ban}
-    FULL --> MODE
-    MODE -->|new ban| ABORT[abort ban and edit prompt with proof failure]
-    MODE -->|re-ban| CARRY[read previous evidence batch and carry it forward]
+    INCOMPLETE --> ABORT[abort the ban and edit prompt with proof failure]
+    FULL --> WRITE[attach the freshly uploaded batch to the decision]
 ```
 
-The ban executor aborts a new ban when the gallery is partial or nothing landed,
-so `/check` and the audit log never reference evidence that never arrived. A
-re-ban may keep the previous proof; `update_ban()` then reads the entire prior
-evidence batch, not just its first message, so media types and item counts stay
-accurate. A re-ban cannot attach an incomplete inherited proof, so the moderator
-supplies a complete one. Kick, mute, and warn treat proof as optional and simply
-attach whatever landed.
+Every filed ban, including a re-ban, needs a fresh and complete upload. A
+re-ban is a new decision with a new reason, so carrying the previous evidence
+forward would link an old incident to the new ban. A partial gallery or a total
+upload failure aborts the ban, so `/check` and the audit log never reference
+evidence that never arrived. The previous proof link still appears in the
+re-ban caption as a reference, but it is not reused as the new evidence. Kick,
+mute, and warn treat proof as optional and simply attach whatever landed.
 
 ## Archive and landed items
 
@@ -179,10 +177,10 @@ for the rich send path.
 - A proof upload that outlives a demotion or target promotion is followed by a
   fresh enforcement gate immediately before the decision write.
 - A slideshow chunk that failed is a partial batch, not a complete proof, and a
-  new ban is refused from it.
-- An animation is embedded as a document-backed rich attachment while its
-  `ProofItem` keeps the animation media type, so the archive still reports the
-  original evidence kind.
+  filed ban, including a re-ban, is refused from it.
+- An animation is embedded with the `<video src="tg://video?id=...">` tag, as
+  the Bot API has no `tg://animation` link; its `ProofItem` keeps the animation
+  media type, so the archive still reports the original evidence kind.
 - A late `Done` tap while a flush is already running is ignored; the first claim
   wins.
 - A cancelled proof flush releases only its own session, leaving a newer
