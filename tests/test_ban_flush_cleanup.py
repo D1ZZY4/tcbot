@@ -348,6 +348,46 @@ def test_zombie_done_tap_releases_other_flows(
     assert query.answers == []
 
 
+def test_done_proof_answers_once_when_rank_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused recheck must not try to answer the callback a second time."""
+
+    class _CountingQuery(_FakeCallbackQuery):
+        def __init__(self) -> None:
+            super().__init__()
+            self.answer_count = 0
+
+        async def answer(self, *args: Any, **kwargs: Any) -> None:
+            self.answer_count += 1
+
+    key = (_FakeChat.id, _FakeUser.id)
+    registry = ProofSessionRegistry()
+    registry[key] = ProofSession(
+        msgs=[object()],  # type: ignore[list-item]
+        meta={"ban_target_id": 33, "ban_admin_id": 44},
+        scope=_prefilled_scope(),
+    )
+    monkeypatch.setattr(ban_session, "proof_sessions", registry)
+    monkeypatch.setattr(ban_proof_handlers, "proof_sessions", registry)
+
+    async def _refuse(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(ban_proof_handlers, "recheck_executor_rank", _refuse)
+    update = _FakeUpdate()
+    query = _CountingQuery()
+    update.callback_query = query  # type: ignore[assignment]
+    ctx = _ctx_for(update, _prefilled_scope())
+
+    outcome = asyncio.run(
+        ban_proof_handlers.on_done_proof(update, ctx)  # type: ignore[arg-type]
+    )
+    assert outcome == ConversationHandler.END
+    assert query.answer_count == 1
+    assert key not in registry
+
+
 def test_zombie_timeout_silent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
