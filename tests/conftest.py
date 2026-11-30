@@ -37,6 +37,7 @@ import tcbot.modules as modules
 from tcbot import cfg
 from tcbot.database import redis_client as redis_client_mod
 from tcbot.database.cache import singletons, twolevel
+from tcbot.modules.helper.context import Ctx
 from tcbot.utils.logger import setup as setup_logging
 from tests.postgres_support import (
     build_test_schema,
@@ -180,6 +181,11 @@ def _adapt_legacy(func: Any, ctx_index: int, owner: type | None = None) -> Any:
             return args
         first, second = args[ctx_index], args[ctx_index + 1]
         if isinstance(first, _LegacyCtx) or isinstance(second, _LegacyCtx):
+            return args
+        # ! CRITICAL: a real Ctx also has effective_* attributes, so without
+        # * this guard a helper called as (ctx, domain_object) would lose its
+        # * second argument whenever that object is a namespace or mock.
+        if isinstance(first, Ctx):
             return args
         # * Migrated helpers take (ctx, args, bot); a list or scalar second
         # * argument is real data, never a legacy context double.
