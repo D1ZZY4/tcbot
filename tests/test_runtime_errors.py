@@ -241,6 +241,50 @@ def test_asyncio_handler_auth_key_not_found_parks_once(monkeypatch: Any) -> None
     assert tracker.tasks_created == 0
 
 
+def test_error_handler_reports_local_filesystem_failures(
+    monkeypatch: Any, caplog: Any
+) -> None:
+    """A PermissionError is a local defect, not a transient network error."""
+    reported: list[Any] = []
+
+    async def _fake_report(exc: BaseException, context: Any = None) -> None:
+        reported.append(exc)
+
+    monkeypatch.setattr(error_reporter, "report_exc", _fake_report)
+    exc = PermissionError("proof directory is read-only")
+    with caplog.at_level(logging.DEBUG, logger="tcbot.__main__"):
+        asyncio.run(
+            runtime_errors._error_handler(  # type: ignore[arg-type]
+                object(), exc, object(), object(), {}, {}
+            )
+        )
+    assert reported == [exc]
+    assert "Unhandled exception for update" in caplog.text
+
+
+def test_asyncio_handler_reports_local_filesystem_failures(monkeypatch: Any) -> None:
+    """A local OSError must still reach the operator report path."""
+    tracker = _FakeTracker()
+    monkeypatch.setattr(runtime_errors, "_asyncio_report_tasks", tracker)
+    handler = runtime_errors._make_asyncio_exc_handler()
+    reported: list[Any] = []
+
+    async def _fake_report(exc: BaseException, context: Any = None) -> None:
+        reported.append(exc)
+
+    monkeypatch.setattr(error_reporter, "report_exc", _fake_report)
+    monkeypatch.setattr(
+        "tcbot.__main__.mtproto_mod.is_auth_key_duplicated",
+        lambda exc: False,
+    )
+    handler(
+        None,  # type: ignore[arg-type]
+        {"exception": FileNotFoundError("catalog missing"), "message": "boom"},
+    )
+    tracker.run_spawned()
+    assert len(reported) == 1 and isinstance(reported[0], FileNotFoundError)
+
+
 def test_chat_write_forbidden_gets_its_own_hint() -> None:
     """A 403 write refusal is not a missing admin right."""
     exc = RuntimeError(

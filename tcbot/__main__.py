@@ -175,7 +175,7 @@ async def _error_handler(
     if db_engine.is_pool_timeout(exc):
         log.warning("Database pool saturated (not reported): %s", exc)
         return
-    if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+    if isinstance(exc, (TimeoutError, ConnectionError)):
         log.warning("Transient network error (not reported): %s", exc)
         return
     if isinstance(exc, PollingConflictError):
@@ -254,7 +254,7 @@ def _make_asyncio_exc_handler() -> Callable[[asyncio.AbstractEventLoop, dict], N
             if exc is not None and future is not None
             else (f"{msg} | Task: {future!r}" if future else msg)
         )
-        if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+        if isinstance(exc, (TimeoutError, ConnectionError)):
             log.debug("[asyncio] transient (not reported): %s", exc)
             return
         if exc is not None and (
