@@ -24,10 +24,6 @@ def _python_files():
 # * A parse mode other than None reintroduces a transport the project removed.
 _PARSE_MODE = re.compile(r"""parse_mode\s*=\s*["'](?:HTML|Markdown|MarkdownV2)["']""")
 
-# * Rich helpers build their own payload, so production code has no reason
-# * to call the verbatim passthrough.
-_STYLE_CALL = re.compile(r"\bstyle\s*\(")
-
 
 def test_no_parse_mode_outside_none() -> None:
     offenders: list[str] = []
@@ -36,18 +32,6 @@ def test_no_parse_mode_outside_none() -> None:
             if _PARSE_MODE.search(line):
                 offenders.append(f"{path.name}:{lineno}: {line.strip()}")
     assert not offenders, "forbidden parse_mode values: " + ", ".join(offenders)
-
-
-def test_no_style_passthrough_calls_in_production() -> None:
-    offenders: list[str] = []
-    for path in sorted(_python_files()):
-        text = path.read_text(encoding="utf-8")
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if path.name == "text.py" and "def style(" in line:
-                continue
-            if _STYLE_CALL.search(line):
-                offenders.append(f"{path.name}:{lineno}: {line.strip()}")
-    assert not offenders, "style() passthrough calls: " + ", ".join(offenders)
 
 
 # * Every message a user sees must travel through rich/send_msg.py,

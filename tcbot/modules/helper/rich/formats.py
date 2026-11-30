@@ -67,12 +67,6 @@ def highlight(text: object, *, author: object | None = None) -> str:
     return f"<mark>{content}</mark>{credit}"
 
 
-def code_block(text: object, *, language: str | None = None) -> str:
-    """Render a preformatted code block with an optional language class."""
-    lang = f' class="language-{esc(language)}"' if language else ""
-    return f"<pre><code{lang}>{esc(text)}</code></pre>"
-
-
 def footnote(name: str, text: object) -> str:
     """Define a reference that :func:`footnote_ref` can link to."""
     return f'<tg-reference name="{esc(name)}">{esc(text)}</tg-reference>'
@@ -130,7 +124,6 @@ def emoji(emoji_id: int, alt: str) -> str:
 __all__ = [
     "anchor",
     "code",
-    "code_block",
     "divider",
     "emoji",
     "footer",

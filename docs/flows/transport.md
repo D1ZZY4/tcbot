@@ -258,7 +258,7 @@ at the panel boundary, and a divider separates content from any keyboard.
 Rich HTML escaping for button labels and attributes is `esc()` in
 `rich/style.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`
 (`heading`, `paragraph`, `quote` with an optional author, `pull_quote`,
-`highlight` with an optional author, `code`, `pre`, `code_block`, `footnote`,
+`highlight` with an optional author, `code`, `pre`, `footnote`,
 `footnote_ref`, `divider`, `footer`, `anchor`, `math`, `math_block`,
 `time_tag`, `emoji`), `rich/style.py` (`bold`, `italic`, `underline`, `strike`,
 `spoiler`, `subscript`, `superscript`), `rich/link.py` (`link`), `rich/list.py`
@@ -266,9 +266,8 @@ Rich HTML escaping for button labels and attributes is `esc()` in
 per-item `ordered_item` labels, `checklist`, `details`), `rich/table.py`
 (`table`), and `rich/media.py` (`photo`, `video`, `document`, `slideshow`,
 `collage`).
-`rich/text.py` exposes `style(text)`, a verbatim passthrough. `rich/block.py`
-owns `html_message`, `blocks_message` and `blocks()`, which converts a rendered
-multiline fragment into rich block markup. Rich
+`rich/block.py` owns `html_message`, `blocks_message` and `blocks()`, which
+converts a rendered multiline fragment into rich block markup. Rich
 messages carry their own markup, so sends and edits must use the rich helpers;
 a direct Kurigram send leaves the HTML tags visible to users.
 

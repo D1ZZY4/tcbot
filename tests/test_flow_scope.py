@@ -21,7 +21,8 @@ import pytest
 from tcbot.modules.helper.context import build_ctx, clear_state
 from tcbot.modules.helper.pipelines import ban_proof_handlers, ban_session
 from tcbot.modules.helper.pipelines.proof_session import ProofSessionRegistry
-from tcbot.modules.helper.scope import clear_flow_scope, conversation_key, flow_scope
+from tcbot.modules.helper.scope import clear_flow_scope, flow_scope
+from tcbot.utils.update_processor import conversation_key
 
 
 def _ctx(chat_id: int, user_id: int, *, message: Any = None) -> Any:

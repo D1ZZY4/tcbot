@@ -14,6 +14,8 @@ _USAGE_KEYS = (
     "banning.error.reason_required",
     "disconnecting.state.usage",
     "maintenance.repair.usage",
+    "maintenance.repair.footer",
+    "maintenance.repair.permanent",
     "maintenance.forget.usage",
 )
 
@@ -22,7 +24,7 @@ _USAGE_KEYS = (
 @pytest.mark.parametrize("locale", ["en-US", "id-ID"])
 def test_usage_templates_escape_angle_brackets(key: str, locale: str) -> None:
     """A raw <token> would be parsed as a tag by the rich HTML renderer."""
-    rendered = t(key, locale)
+    rendered = t(key, locale, run="abc")
     assert "&lt;" in rendered
     assert "&gt;" in rendered
     assert "<target>" not in rendered

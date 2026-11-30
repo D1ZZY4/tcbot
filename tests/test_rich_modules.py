@@ -36,9 +36,6 @@ def test_format_module_owns_blocks() -> None:
     assert rich_format.heading("T", 9) == "<h6>T</h6>"
     assert rich_format.footnote_ref("n", "see") == '<a href="#n">see</a>'
     assert rich_format.highlight("x") == "<mark>x</mark>"
-    assert rich_format.code_block("x", language="py") == (
-        '<pre><code class="language-py">x</code></pre>'
-    )
     assert rich_format.footnote("a", "A") == ('<tg-reference name="a">A</tg-reference>')
     assert rich_format.divider() == "<hr/>"
     assert rich_format.quote("q", expandable=True) == (

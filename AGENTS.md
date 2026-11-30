@@ -89,8 +89,8 @@ quotes, highlights, code, footnotes, dividers), `style.py` (HTML escaping and
 bold, italic, underline, strike, spoiler), `list.py` (lists and details),
 `table.py`, `button.py` (every rich button feature and inline-markup
 conversion), `link.py` (links, ID-based mentions, and Telegram URL builders),
-`media.py` (photo, video, slideshow, collage), and `text.py` (verbatim
-passthrough). `block.py` owns payload assembly and converts a rendered multiline
+`media.py` (photo, video, slideshow, collage). `block.py` owns payload
+assembly and converts a rendered multiline
 fragment into rich block markup. `send_msg.py`, `reply_msg.py`, `edit_msg.py`
 and `forward_msg.py` own the send, reply, edit and forward transports. They
 build Kurigram `InputRichMessage`

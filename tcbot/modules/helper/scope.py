@@ -14,8 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from tcbot.utils.update_processor import conversation_key  # noqa: F401 (public re-export)
-
 if TYPE_CHECKING:
     from collections.abc import Collection
 
