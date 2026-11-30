@@ -61,7 +61,7 @@ from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from pyrogram import Client
 
@@ -396,42 +396,54 @@ def register_handlers(client: Client) -> None:
     client.add_handler(ErrorHandler(_error_handler))
 
 
+async def _shutdown_step(
+    label: str, step: Callable[[], Awaitable[None]]
+) -> asyncio.CancelledError | None:
+    """Run one teardown step, returning cancellation instead of ending teardown."""
+    try:
+        await step()
+    except asyncio.CancelledError as exc:
+        log.debug("Shutdown step %s cancelled; continuing teardown.", label)
+        return exc
+    except Exception as exc:
+        log.warning("Shutdown step %s failed (non-fatal): %s", label, exc)
+    return None
+
+
 async def _shutdown_subsystems() -> None:
     """Stop background work and close every external client."""
-    try:
-        # ! CRITICAL: release the shared MTProto lease before the long drains.
-        # * The runner's graceful-stop window can expire during a proof flush;
-        # * a lease released afterwards strands the session for its full TTL
-        # * and makes the successor wait before it can poll. Client disposal
-        # * still happens on every exit path via the final block below.
-        try:
-            await mtproto_mod.stop()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.warning("MTProto shutdown failed (non-fatal): %s", exc)
-        await shutdown_dispatcher()
-        await sched_mod.stop()
-        await _asyncio_report_tasks.drain()
-        await identity_refresh.identity_refresh_tasks.drain()
-        await connect_common.harvest_tasks.drain()
-        await drain_proof_sessions()
-        await report.drain_pending()
-        await _member_cache_tasks.drain()
-        await _startup_tasks.drain()
-        await drain_redis_mutations()
-    finally:
-        # ! CRITICAL: A second cancellation during an early drain used to
-        # ! skip client disposal entirely. Run teardown on every exit path,
-        # ! and close the database last even when disposal itself is cancelled.
-        try:
-            await redis_client.close()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.warning("Redis shutdown failed (non-fatal): %s", exc)
-        finally:
-            await close_database()
+    # ! CRITICAL: a second cancellation during an early drain used to jump
+    # ! straight to client disposal, abandoning the remaining drains. Every
+    # ! step now runs; the first cancellation is re-raised only at the end.
+    # * Release the shared MTProto lease before the long drains: the runner's
+    # * graceful-stop window can expire during a proof flush, and a lease
+    # * released afterwards strands the session until its TTL expires.
+    cancelled: asyncio.CancelledError | None = None
+    steps: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
+        ("MTProto lease", mtproto_mod.stop),
+        ("dispatcher", shutdown_dispatcher),
+        ("scheduler", sched_mod.stop),
+        ("error reports", _asyncio_report_tasks.drain),
+        ("identity refresh", identity_refresh.identity_refresh_tasks.drain),
+        ("member harvest", connect_common.harvest_tasks.drain),
+        ("proof sessions", drain_proof_sessions),
+        ("pending reports", report.drain_pending),
+        ("member cache", _member_cache_tasks.drain),
+        ("startup warm-up", _startup_tasks.drain),
+        ("Redis mutations", drain_redis_mutations),
+    )
+    for label, step in steps:
+        outcome = await _shutdown_step(label, step)
+        if outcome is not None and cancelled is None:
+            cancelled = outcome
+    # ! CRITICAL: close the database last, even when an earlier step or the
+    # ! Redis disposal was cancelled, so no pool is left open on exit.
+    for label, step in (("Redis", redis_client.close), ("database", close_database)):
+        outcome = await _shutdown_step(label, step)
+        if outcome is not None and cancelled is None:
+            cancelled = outcome
+    if cancelled is not None:
+        raise cancelled
 
 
 async def _run_polling() -> None:

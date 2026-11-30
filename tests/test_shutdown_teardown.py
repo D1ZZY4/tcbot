@@ -126,3 +126,52 @@ def test_database_closes_when_disposal_task_is_cancelled(
     asyncio.run(_run())
 
     assert closed == [True]
+
+
+def test_remaining_drains_run_after_an_early_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancellation must not abandon the rest of the teardown sequence."""
+    _stub_shutdown_steps(monkeypatch)
+    reached: list[str] = []
+
+    async def _track(name: str) -> None:
+        reached.append(name)
+
+    async def _stop() -> None:
+        await _track("mtproto")
+
+    async def _cancelled_dispatcher() -> None:
+        await _track("dispatcher")
+        raise asyncio.CancelledError()
+
+    async def _proof() -> None:
+        await _track("proof")
+
+    async def _reports() -> None:
+        await _track("reports")
+
+    async def _close_redis() -> None:
+        await _track("redis")
+
+    async def _close_database() -> None:
+        await _track("database")
+
+    monkeypatch.setattr(mtproto_mod, "stop", _stop)
+    monkeypatch.setattr(main_mod, "shutdown_dispatcher", _cancelled_dispatcher)
+    monkeypatch.setattr(main_mod, "drain_proof_sessions", _proof)
+    monkeypatch.setattr(error_reporter, "drain_pending", _reports)
+    monkeypatch.setattr(redis_client, "close", _close_redis)
+    monkeypatch.setattr(main_mod, "close_database", _close_database)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(main_mod._shutdown_subsystems())
+
+    assert reached == [
+        "mtproto",
+        "dispatcher",
+        "proof",
+        "reports",
+        "redis",
+        "database",
+    ]

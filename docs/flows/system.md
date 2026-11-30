@@ -57,9 +57,11 @@ sequenceDiagram
 
 Module discovery and the `MODULES_LOAD` and `MODULES_NO_LOAD` filters are
 centralized in `tcbot/modules/__init__.py`. All deployments use the same
-Kurigram long-polling transport. Shutdown runs `_shutdown_subsystems()` to stop
-the scheduler, drain proof uploads, identity refreshes and error reports, then
-close the client and every external connection.
+Kurigram long-polling transport. Shutdown runs `_shutdown_subsystems()`, which
+releases the MTProto lease and disconnects that client first, then stops the
+scheduler and drains error reports, identity refreshes, proof uploads and caches.
+Every step runs even if an earlier one is cancelled; Redis and PostgreSQL close
+last.
 
 ## Update dispatch layers
 

@@ -112,8 +112,10 @@ clients polling the same identity conflict. The Flask keep-alive server only
 serves `/`, `/health` and `/metrics`, and can be bound to `127.0.0.1` behind a
 local reverse proxy when those endpoints are scraped privately.
 
-On shutdown the process drains scheduled work, proof uploads, error reports,
-and background tasks before closing the Kurigram session and the database pool.
+On shutdown the process releases the shared MTProto lease and disconnects that
+client first, then stops the dispatcher and scheduler and drains error reports,
+identity refreshes, proof uploads, caches and queued Redis mutations. Every step
+runs even if an earlier one is cancelled; Redis and PostgreSQL close last.
 
 ## Validate
 
