@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING, cast
 
 from tcbot import database as db
 from tcbot.modules.helper import decorators, extraction, guards, identity
-from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
+from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.guards import resolve_and_check
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.pipelines.unban_executor import execute_unban
+from tcbot.modules.helper.scope import retire_moderation_flows
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t, user_ref
 from tcbot.utils.logger import get_logger
@@ -50,23 +50,6 @@ def get_help(locale: str | None = None) -> replies.HelpEntry:
 
 __help__: replies.HelpEntry = get_help()
 
-# ────────────────────── Staff cleanup resolution ───────────────────── #
-
-
-def _cleanup_role(target_role: str | None, ident: identity.Identity) -> str | None:
-    """Return the staff role the unban must demote, whichever read saw it.
-
-    The classification and the rank check are separate fresh reads, so a
-    promotion between them makes one of them staff and the other role-less.
-    Either match proves a staff holder, and the fail-closed demote must run
-    for that role instead of being skipped because the rank check won.
-    """
-    if target_role in db.users_roles.STAFF_ROLES:
-        return target_role
-    if ident.kind in db.users_roles.STAFF_ROLES:
-        return ident.kind
-    return None
-
 
 # ──────────────────── Command Unban </tcunban> ──────────────────── #
 
@@ -85,6 +68,14 @@ async def cmd_unban(ctx: Ctx) -> None:
     msg = ctx.effective_message
     admin = ctx.effective_user
     if msg is None or admin is None or msg.chat is None:
+        return
+    if not await retire_moderation_flows(ctx):
+        await reply_rich(
+            msg,
+            t("banning.state.reentry", locale, plain=True),
+            log_label="cmd_unban re-entry",
+            parse_mode=None,
+        )
         return
     if not await guards.require_federation_origin(
         msg,
@@ -180,10 +171,11 @@ async def cmd_unban(ctx: Ctx) -> None:
         # * is normally the right reply. Exception: the target was re-promoted
         # * while banned (race or manual grant); then the active ban blocks
         # * cleanup and greeting-time demote never runs (a banned-everywhere
-        # * user cannot rejoin to trigger it). Demote first, then fall through
-        # * to execute_unban. The speculative pre-fetch above may have failed,
-        # * so re-read; a failed re-read keeps the refusal rather than
-        # * demoting a staff member with no proven ban.
+        # * user cannot rejoin to trigger it). Fall through to execute_unban,
+        # * which reads the live role at the mutation point and demotes only
+        # * after the executor-versus-target rank gate. The speculative
+        # * pre-fetch above may have failed, so re-read; a failed re-read
+        # * keeps the refusal rather than continuing with no proven ban.
         # * Reconstruct a refusal when classify degraded (refusal is None) so
         # * the "nothing to undo" reply below stays a real message. The
         # * classification and the role read are two separate fresh reads,
@@ -216,38 +208,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             )
             await reply_rich(msg, notice, log_label="unban refusal")
             return
-        # * The classification and the role read are two separate fresh
-        # * reads. When they disagree on a promotion, either one proves a
-        # * staff holder, so the fail-closed demote must not be skipped just
-        # * because the rank check saw the target as role-less.
-        effective_staff_role = _cleanup_role(target_role, ident)
-        if effective_staff_role is not None:
-            # * Fail closed: the shared gate blocks the unban when the demote
-            # * raised, or when it cleared no row while the role still
-            # * resolves (a split-brain). A staff holder must never keep
-            # * rank after the ban lifts.
-            gate = await demote_before_unban(
-                ctx.bot,
-                target_id,
-                target_fname or str(target_id),
-                effective_staff_role,
-                admin.id,
-                display_name(admin),
-            )
-            if not gate.may_proceed:
-                await reply_rich(
-                    msg,
-                    t(
-                        "demote.abort.body",
-                        locale,
-                        user=Safe(user_ref(target_id, target_fname or str(target_id))),
-                        target_role=effective_staff_role,
-                        action="unban",
-                    ),
-                    log_label=f"unban demote-{gate.value}",
-                )
-                return
-
     try:
         await execute_unban(
             ctx,

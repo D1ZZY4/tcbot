@@ -406,18 +406,51 @@ def test_the_anonymous_admin_placeholder_cannot_reach_the_unban_write(
     assert msg.replies and "personal account" in msg.replies[-1]
 
 
-def test_staff_cleanup_uses_whichever_read_saw_the_role() -> None:
-    """A promotion between the two fresh reads still forces the demote.
+def test_a_late_demotion_refuses_before_any_role_removal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The executor gate must run before the fail-closed unban demote.
 
-    The classification and the rank check each read the role. When one
-    sees staff and the other does not, the unban must clean up the rank
-    rather than skip the gate because the rank check won the race.
+    The command entry used to strip the target's role before the executor
+    was re-checked, so a demoted moderator could land an irreversible role
+    removal while the unban itself was correctly refused.
     """
-    assert unban._cleanup_role(None, Identity("admin", 42, "Target")) == "admin"
-    assert (
-        unban._cleanup_role("moderator", Identity("user", 42, "Target")) == "moderator"
+    _install(monkeypatch)
+    demotes: list[tuple[int, str]] = []
+
+    async def _staff_role(_user_id: int, *, fresh: bool = False) -> str:
+        _ = fresh
+        return "moderator"
+
+    async def _deny(*args: Any, **kwargs: Any) -> str:
+        _ = (args, kwargs)
+        return "rank lost"
+
+    async def _record_demote(
+        bot: Any,
+        target_id: int,
+        target_fname: str,
+        target_role: str,
+        executor_id: int,
+        executor_fname: str,
+        *,
+        trigger: str = "unban",
+    ) -> Any:
+        _ = (bot, target_fname, executor_id, executor_fname, trigger)
+        demotes.append((target_id, target_role))
+        return SimpleNamespace(may_proceed=True, value="proceed")
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _staff_role)
+    monkeypatch.setattr(unban_executor.guards, "enforcement_refusal", _deny)
+    monkeypatch.setattr(unban_executor, "demote_before_unban", _record_demote)
+    msg, bot = _FakeMsg(), _FakeBot()
+
+    asyncio.run(
+        unban_executor.execute_unban(_update(msg, _admin()), _ctx(bot), 42, "T")
     )
-    assert unban._cleanup_role(None, Identity("user", 42, "Target")) is None
+
+    assert demotes == []
+    assert msg.replies == ["rank lost"]
 
 
 def test_a_promotion_during_the_group_load_forces_the_demote_gate(
