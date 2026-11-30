@@ -60,14 +60,14 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
         _cb.telegram.reset()
 
 
-def test_a_probe_acquired_mid_run_is_settled_by_the_delivery(
+def test_a_mid_run_recovery_probe_is_left_for_the_next_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A worker that acquires the recovery probe mid-run must settle it.
+    """A run that starts CLOSED never acquires a probe it cannot settle.
 
-    The worker acquires the single HALF_OPEN probe on a later chunk after the
-    recovery window elapses. Ownership has to reach the fan-out slot; without
-    it the probe is never released and the Telegram breaker stays HALF_OPEN.
+    Recovery can arrive between two chunks. The run stops at that boundary
+    and the next tick owns the probe and its release, so a cancellation in
+    this run cannot leave the breaker wedged in HALF_OPEN.
     """
 
     async def _action(run_id: int) -> dict[str, Any]:
@@ -89,8 +89,6 @@ def test_a_probe_acquired_mid_run_is_settled_by_the_delivery(
             return [
                 {"id": i, "chat_id": 5 + i, "attempt_count": 0} for i in range(limit)
             ]
-        if len(claims) == 2:
-            return [{"id": 99, "chat_id": 9, "attempt_count": 0}]
         return []
 
     async def _not_owner(user_id: int, *, fresh: bool) -> bool:
@@ -116,9 +114,9 @@ def test_a_probe_acquired_mid_run_is_settled_by_the_delivery(
     _cb.telegram.reset()
     try:
         asyncio.run(enforcement._process_run(None, {"id": 7}))
-        assert claims[:2] == [5, 1]
+        assert len(claims) == 1
         assert _cb.telegram._half_open_probe_in_flight is False
-        assert _cb.telegram.state is _cb.CircuitState.CLOSED
+        assert _cb.telegram.peek_state() is _cb.CircuitState.HALF_OPEN
     finally:
         _cb.telegram.reset()
 

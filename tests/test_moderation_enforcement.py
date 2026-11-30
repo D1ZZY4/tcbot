@@ -1535,6 +1535,78 @@ def test_a_half_open_circuit_claims_only_its_single_probe(
     assert claimed_targets == [1]
 
 
+def test_a_mid_run_recovery_probe_is_left_to_the_next_tick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run that starts CLOSED must not acquire a probe it cannot settle.
+
+    Recovery can arrive between two chunks. Delegating that newly acquired
+    probe to a fan-out slot lets a cancellation strand it, because the tick
+    that started the run never reserved a probe and cannot release it. The
+    run stops at the recovery boundary and the next tick owns the probe.
+    """
+
+    async def _requeue(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _claim_runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "revoke"}]
+
+    async def _load(run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "expired",
+            "operation": "revoke",
+        }
+
+    claimed: list[int] = []
+
+    async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        claimed.append(limit)
+        return [
+            {"id": 10 + index, "chat_id": -100 - index, "attempt_count": 0}
+            for index in range(limit)
+        ]
+
+    async def _complete(target_id: int, **kwargs: Any) -> None:
+        return None
+
+    async def _defer(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _resolve(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _fan_out(
+        coros: Any, *, probe_reserved: bool = False, **_kwargs: Any
+    ) -> list[object]:
+        assert probe_reserved is False
+        for coro in coros:
+            coro.close()
+        _cb.telegram._state = _cb.CircuitState.HALF_OPEN
+        return [None] * len(coros)
+
+    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
+    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
+    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
+    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
+    monkeypatch.setattr(enforcement_ledger, "defer_runs", _defer)
+    monkeypatch.setattr(
+        moderation_enforcement.telegram_actions, "resolve_target", _resolve
+    )
+    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+
+    _cb.telegram.reset()
+    try:
+        asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+        assert len(claimed) == 1
+        assert _cb.telegram._half_open_probe_in_flight is False
+    finally:
+        _cb.telegram.reset()
+
+
 def test_an_immediate_delivery_leaves_the_run_queued_on_an_open_circuit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -422,6 +422,13 @@ async def _process_run(
         if state is CircuitState.OPEN:
             break
         if state is CircuitState.HALF_OPEN:
+            # * A probe acquired here would be delegated to a fan-out slot that
+            # * cancellation can settle before recording an outcome. The caller
+            # * that reserved a probe owns its release; without one, leave the
+            # * recovery probe to the next tick so cancellation cannot wedge the
+            # * circuit with an in-flight probe nobody owns.
+            if not probe_reserved:
+                break
             chunk_size = 1
         else:
             chunk_size = min(
@@ -435,11 +442,8 @@ async def _process_run(
         # * target's three attempts, so a circuit that opens during the claim
         # * await must not leave those slots skipped with no Telegram call.
         admitted = probe_reserved
-        # ! CRITICAL: a delegated probe belongs to the caller, which releases
-        # * it in its own finally when no fan-out slot settles it. Only a
-        # * worker that acquired the single HALF_OPEN probe itself may release
-        # * it here; a CLOSED admission reserves no probe at all.
-        owns_probe = not probe_reserved and state is CircuitState.HALF_OPEN
+        # ! CRITICAL: this loop only admits CLOSED calls. A HALF_OPEN probe is
+        # * reserved and released by the caller, never by the delivery loop.
         if not admitted:
             for _ in range(chunk_size):
                 if not _cb.telegram.try_acquire():
@@ -448,18 +452,10 @@ async def _process_run(
                 admitted = True
         if not admitted:
             break
-        # * A reservation with no claimed target never reaches a fan-out slot,
-        # * so this worker must settle it. A probe reserved by the caller
-        # * belongs to that caller and is released in its own finally block.
-        try:
-            targets = await db.enforcement_ledger.claim_targets(run_id, chunk_size)
-        except BaseException:
-            if owns_probe:
-                _cb.telegram.release_probe()
-            raise
+        # * An empty claim settles the reservation through the caller's
+        # * defer path; it never reaches a fan-out slot that could settle it.
+        targets = await db.enforcement_ledger.claim_targets(run_id, chunk_size)
         if not targets:
-            if owns_probe:
-                _cb.telegram.release_probe()
             if not results:
                 # * A repair with no claimable target is not a successful
                 # * unban: the chat may be disconnected, so the record stays
@@ -478,13 +474,12 @@ async def _process_run(
             for target in targets
         ]
         # * Admission was reserved before the claim, so no slot may reject
-        # * itself after its attempt was already charged. A probe this worker
-        # * acquired mid-run must be passed through too: only the fan-out slot
-        # * settles the outcome, and without ownership it never releases the
-        # * half-open probe, wedging the breaker until a manual reset.
+        # * itself after its attempt was already charged. A recovery probe is
+        # * delegated by its caller, which alone releases it when no slot
+        # * settles the outcome.
         chunk_results = await fan_out(
             coros,
-            probe_reserved=probe_reserved or owns_probe,
+            probe_reserved=probe_reserved,
             admission_reserved=admitted,
         )
         throw_if_cancelled(chunk_results)
