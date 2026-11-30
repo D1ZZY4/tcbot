@@ -26,7 +26,7 @@ from tcbot.modules.helper.pipelines.mute_conversation import (
     reason,
 )
 from tcbot.modules.helper.pipelines.mute_executor import execute_unmute
-from tcbot.modules.helper.scope import flow_scope
+from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import code, esc, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
@@ -169,6 +169,14 @@ async def cmd_mute(ctx: Ctx) -> int:
     dur_str = esc(fmt_duration(duration, locale))
     extra_info = f"{code(str(target_id))}: {dur_str}"
 
+    if not await retire_moderation_flows(ctx):
+        await reply_rich(
+            msg,
+            t("banning.state.reentry", locale, plain=True),
+            log_label="cmd_mute re-entry",
+            parse_mode=None,
+        )
+        return ConversationHandler.END
     scope = flow_scope(ctx)
     scope.update(
         {

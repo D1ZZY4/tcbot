@@ -22,7 +22,7 @@ from tcbot.modules.helper.pipelines.mod_action_steps import (
     parse_inline_reason,
     reason_too_long_text,
 )
-from tcbot.modules.helper.scope import flow_scope
+from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
@@ -119,6 +119,14 @@ async def cmd_kick(ctx: Ctx) -> int:
     # * flow strips a federation role and tells the target they were
     # * kicked without anything ever happening to them.
 
+    if not await retire_moderation_flows(ctx):
+        await reply_rich(
+            msg,
+            t("banning.state.reentry", locale, plain=True),
+            log_label="cmd_kick re-entry",
+            parse_mode=None,
+        )
+        return ConversationHandler.END
     scope = flow_scope(ctx)
     scope.update(
         {

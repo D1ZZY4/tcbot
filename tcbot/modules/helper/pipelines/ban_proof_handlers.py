@@ -53,6 +53,10 @@ async def on_proof_received(ctx: Ctx) -> int:
         # * mute, or warn proof step has no ban target here; ending would
         # * consume it before the owning flow sees it.
         raise ContinuePropagation()
+    if scope.get("ban_awaiting_confirm"):
+        # * A re-ban is still waiting for Continue. Proof media must not open
+        # * an unconfirmed update session just because the target is stored.
+        raise ContinuePropagation()
     key = (chat_id_of(chat), user.id)
     session = proof_sessions.get(key)
     if session is not None and session.flushing:
@@ -162,10 +166,12 @@ async def on_done_proof(ctx: Ctx) -> int | None:
 
 async def on_proof_unexpected(ctx: Ctx) -> int:
     """Reject unexpected message types during proof collection."""
-    if ctx.user_data is not None and not flow_scope(ctx).get("ban_target_id"):
-        # * This handler is flattened into the shared group-0 list. Without an
-        # * active ban it must not consume a message another module's flow owns.
-        raise ContinuePropagation()
+    if ctx.user_data is not None:
+        scope = flow_scope(ctx)
+        if not scope.get("ban_target_id") or scope.get("ban_awaiting_confirm"):
+            # * Flattened into the shared group-0 list. Without an active proof
+            # * step it must not consume a message another flow owns.
+            raise ContinuePropagation()
     if ctx.effective_message:
         await reply_rich(
             ctx.effective_message,

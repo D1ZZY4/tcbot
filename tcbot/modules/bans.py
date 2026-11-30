@@ -29,14 +29,13 @@ from tcbot.modules.helper.pipelines.ban_proof_prompt import show_ban_proof
 from tcbot.modules.helper.pipelines.ban_session import (
     BAN_USER_DATA_KEYS,
     WAITING_UPDATE_CONFIRM,
-    replace_live_proof_session,
 )
 from tcbot.modules.helper.pipelines.mod_action_steps import (
     is_reason_too_long,
     parse_inline_reason,
     reason_too_long_text,
 )
-from tcbot.modules.helper.scope import flow_scope
+from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
@@ -139,7 +138,7 @@ async def cmd_ban_start(ctx: Ctx) -> int:
     # * session first. Otherwise the second command only overwrites the
     # * scope while the old snapshot still names the first target, and the
     # * new moderator's evidence is archived against the wrong ban.
-    if not await replace_live_proof_session(scope, chat_id_of(msg.chat), admin.id):
+    if not await retire_moderation_flows(ctx):
         await reply_rich(
             msg,
             t("banning.state.reentry", locale),
@@ -237,6 +236,9 @@ async def _ask_update_confirm(
         prompt = await reply_rich_result(msg, text, reply_markup=kb)
         scope["ban_prompt_msg_id"] = prompt.id
         scope["ban_prompt_chat_id"] = chat_id_of(msg.chat)
+        # * Media sent while this card is open must not start proof collection:
+        # * the handler list is flat, so only this flag marks the step.
+        scope["ban_awaiting_confirm"] = True
     except Exception as exc:
         log.debug("cmd_ban_start confirm-prompt reply failed: %s", exc)
         for key in BAN_USER_DATA_KEYS:

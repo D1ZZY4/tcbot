@@ -65,6 +65,8 @@ async def on_ban_update_continue(ctx: Ctx) -> int | None:
     reason = str(scope.get("ban_reason") or "")
     if not target_id or not reason:
         return ConversationHandler.END
+    # * The confirmation is over: proof media may be accepted from now on.
+    scope.pop("ban_awaiting_confirm", None)
     # * The demote runs at enforcement time while the proof step stays cancelable.
     from tcbot.modules.helper.pipelines.ban_proof_prompt import show_ban_proof  # noqa: PLC0415
 

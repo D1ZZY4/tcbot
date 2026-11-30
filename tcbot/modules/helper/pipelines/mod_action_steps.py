@@ -324,6 +324,11 @@ class _ProofStepMixin(_FlowBase):
         if msg is None or ctx.user_data is None:
             return WAITING_PROOF
         scope = flow_scope(ctx)
+        if not scope.get(f"{self.action}_target_id"):
+            # * Flat registration makes this handler see media sent while no
+            # * moderation flow is active. Let the owning handler see it
+            # * instead of buffering it as proof for a future action.
+            raise ContinuePropagation()
         if scope.get(self._exec_key):
             return ConversationHandler.END
         if msg.photo or msg.video or msg.animation or msg.document:

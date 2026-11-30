@@ -19,6 +19,7 @@ from tcbot.modules.helper import extraction, guards, identity
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.scope import retire_moderation_flows
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -360,6 +361,17 @@ async def run_staff_action(
     """
     msg = ctx.effective_message
     if msg is None:
+        return
+    # * Single-action commands must retire a pending multi-step action.
+    # * Otherwise its Done/Skip/Cancel buttons stay live and can execute an
+    # * abandoned decision after the moderator switched tasks.
+    if not await retire_moderation_flows(ctx):
+        await reply_rich(
+            msg,
+            t("banning.state.reentry", await locale_for_update(ctx), plain=True),
+            log_label=f"{log_prefix} re-entry",
+            parse_mode=None,
+        )
         return
     resolved = await resolve_staff_target(
         ctx,

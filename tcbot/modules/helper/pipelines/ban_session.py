@@ -35,6 +35,7 @@ BAN_USER_DATA_KEYS = (
     "ban_admin_fname",
     "ban_prompt_msg_id",
     "ban_prompt_chat_id",
+    "ban_awaiting_confirm",
     "ban_locale",
 )
 WAITING_PROOF = 0
