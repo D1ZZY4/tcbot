@@ -478,10 +478,14 @@ async def _process_run(
             for target in targets
         ]
         # * Admission was reserved before the claim, so no slot may reject
-        # * itself after its attempt was already charged. The probe owner is
-        # * passed through for the same reason.
+        # * itself after its attempt was already charged. A probe this worker
+        # * acquired mid-run must be passed through too: only the fan-out slot
+        # * settles the outcome, and without ownership it never releases the
+        # * half-open probe, wedging the breaker until a manual reset.
         chunk_results = await fan_out(
-            coros, probe_reserved=probe_reserved, admission_reserved=admitted
+            coros,
+            probe_reserved=probe_reserved or owns_probe,
+            admission_reserved=admitted,
         )
         throw_if_cancelled(chunk_results)
         updates = [

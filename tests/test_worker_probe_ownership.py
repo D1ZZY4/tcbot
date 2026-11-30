@@ -60,6 +60,69 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
         _cb.telegram.reset()
 
 
+def test_a_probe_acquired_mid_run_is_settled_by_the_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker that acquires the recovery probe mid-run must settle it.
+
+    The worker acquires the single HALF_OPEN probe on a later chunk after the
+    recovery window elapses. Ownership has to reach the fan-out slot; without
+    it the probe is never released and the Telegram breaker stays HALF_OPEN.
+    """
+
+    async def _action(run_id: int) -> dict[str, Any]:
+        return {
+            "operation": "apply",
+            "action_status": "active",
+            "action_type": "ban",
+            "target_user_id": 42,
+            "has_claimable_target": False,
+        }
+
+    claims: list[int] = []
+
+    async def _claim(run_id: int, limit: int) -> list[dict[str, Any]]:
+        claims.append(limit)
+        if len(claims) == 1:
+            # * The recovery window elapses while the first chunk is running.
+            _cb.telegram._state = _cb.CircuitState.HALF_OPEN
+            return [
+                {"id": i, "chat_id": 5 + i, "attempt_count": 0} for i in range(limit)
+            ]
+        if len(claims) == 2:
+            return [{"id": 99, "chat_id": 9, "attempt_count": 0}]
+        return []
+
+    async def _not_owner(user_id: int, *, fresh: bool) -> bool:
+        return False
+
+    async def _resolved(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _ban(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _complete(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    ledger = enforcement.db.enforcement_ledger
+    monkeypatch.setattr(ledger, "load_run_action", _action)
+    monkeypatch.setattr(ledger, "claim_targets", _claim)
+    monkeypatch.setattr(ledger, "complete_target", _complete)
+    monkeypatch.setattr(enforcement.db.users_roles, "is_owner", _not_owner)
+    monkeypatch.setattr(enforcement.telegram_actions, "resolve_target", _resolved)
+    monkeypatch.setattr(enforcement.telegram_actions, "ban_member", _ban)
+
+    _cb.telegram.reset()
+    try:
+        asyncio.run(enforcement._process_run(None, {"id": 7}))
+        assert claims[:2] == [5, 1]
+        assert _cb.telegram._half_open_probe_in_flight is False
+        assert _cb.telegram.state is _cb.CircuitState.CLOSED
+    finally:
+        _cb.telegram.reset()
+
+
 def test_a_cancelled_card_edit_keeps_another_callers_probe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
