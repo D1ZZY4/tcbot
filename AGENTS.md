@@ -54,8 +54,8 @@ for the complete read/update rules. Skipping either step is a serious defect.
 - Group independent edits into one batch of parallel tool calls when many files
   change, so related changes land together. Verify the files after the batch.
 - A shared builder stays shared but does not hardcode a destination. Let the
-  caller pass the target (start menu, rules, or another surface); call sites
-  choose what fits their context.
+  caller pass the target (start menu or another surface); call sites choose
+  what fits their context.
 
 ## Rule Reading Policy
 

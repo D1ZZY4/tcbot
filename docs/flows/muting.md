@@ -139,7 +139,8 @@ and calls `mutes_db.revoke_mute_and_queue_unmute()` to move the decision to
 `moderation:{action_id}:revoke:manual:v1`. The worker restores full permissions
 with an explicit all-allowed `ChatPermissions(...)` object, because the client
 has no all-permissions shorthand and an omitted right would be written as a
-restriction by `ChatPermissions.write()`. `revoked == 0` is an idempotent "no
+restriction by `ChatPermissions.write()`, including tag editing on Kurigram
+2.2.28. `revoked == 0` is an idempotent "no
 active mute" reply. The record clear runs before the success announcement, so a
 failed clear cannot announce a successful unmute.
 

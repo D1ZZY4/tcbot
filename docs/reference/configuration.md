@@ -12,7 +12,7 @@ fail at load time with an actionable message. The template is
 | Variable | Default | Notes |
 |---|---|---|
 | `BOT_TOKEN` | none | Telegram bot token. A malformed shape logs a warning but is not rejected here. |
-| `DATABASE_URL` | none | PostgreSQL connection string. `postgres://`, `postgresql://`, and `postgresql+psycopg://` are accepted. |
+| `DATABASE_URL` | none | PostgreSQL connection string. Recognized prefixes are `postgres://`, `postgresql://`, and `postgresql+psycopg://`; other values pass through and fail at connect time. |
 | `OWNER_ID` | none | Positive integer Telegram user id of the initial Owner. |
 | `PROOFS` | none | Negative group or channel id; `chat_id/thread_id` is accepted. Boot refuses a missing or positive value. |
 | `API_ID` | `0` | Telegram API id. Boot refuses a missing or zero value in `__main__.py`. |

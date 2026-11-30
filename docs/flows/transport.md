@@ -39,7 +39,7 @@ transport or a plain-text fallback.
 | `is_rtl` | `html_message(rtl=True)` | Right-to-left layout hint. |
 | `skip_entity_detection` | `html_message(skip_entity_detection=True)` | Disable automatic entity detection. |
 | `media` | `html_message(..., media=[...])` | Embedded media referenced by `tg://photo|video|document|audio?id=` links. |
-| `blocks` | `blocks_message(blocks)` | Explicit block payload; buttons are not embedded into it. |
+| `blocks` | `blocks_message(blocks)` | Explicit block payload; buttons are not embedded into it and a supplied keyboard is dropped with an ERROR. |
 | `rich_message` | `send_rich`, `edit_rich` | API key carrying the payload above. |
 
 ## Send and reply

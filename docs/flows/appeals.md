@@ -78,7 +78,7 @@ sequenceDiagram
     Group-->>Flow: review_msg_id
     Flow->>Appeals: send_text(card, reply_markup=appeal_review_btn)
     Flow->>Logs: send_log(appeal_submitted_log)
-    Flow->>Group: edit_message_reply_markup(appeal_review_btn)
+    Flow->>Group: safe_edit_message(card, reply_markup=appeal_review_btn)
     Flow->>DB: submit_appeal(ban_id, uid, text, review_msg_id)
     DB-->>Flow: claim won or lost
     Flow->>DB: set_appeal_log_msg(ban_id, log_msg_id, appeal_link)

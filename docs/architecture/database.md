@@ -80,8 +80,9 @@ The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 `0024_reapply_schema`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
-missing `alembic_version` is stamped at the head revision before the normal
-upgrade. See [Backup and restore](../operations/backup-and-restore.md).
+missing `alembic_version` gets the SQL objects applied and is then stamped at
+the head revision before the normal upgrade, so permission reads find the views
+and functions they need. See [Backup and restore](../operations/backup-and-restore.md).
 
 ## Domain helpers
 
