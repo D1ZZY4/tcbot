@@ -580,14 +580,22 @@ class TwoLevelCache[T]:
                                     # * the Redis read was in flight must fall
                                     # * through to the source; returning the old
                                     # * value would authorize with a revoked
-                                    # * role. A pending write is different: its
-                                    # * caller may still peek at the old L2 value,
-                                    # * it just must not be promoted into L1.
+                                    # * role. A queued local write also proves L2
+                                    # * is older than the value already published
+                                    # * to L1. For revocation and locale prefixes
+                                    # * it must reach the source instead of
+                                    # * serving that stale payload after L1
+                                    # * eviction; display-only hints keep the
+                                    # * cheap stale peek and are not promoted.
                                     revoked = (
                                         state.generation != generation
                                         or self._epoch != epoch
                                         or self._sweep_depth > 0
                                         or key in self._pending_invalidations
+                                        or (
+                                            self._critical_delete
+                                            and key in self._pending_writes
+                                        )
                                     )
                                     log.debug(
                                         "Discarding stale Redis hit for "

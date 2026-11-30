@@ -240,6 +240,64 @@ def test_an_invalidation_landing_during_an_l2_read_forces_the_source() -> None:
         asyncio.run(_run())
 
 
+@pytest.mark.parametrize(
+    ("prefix", "expected", "fetch_calls"),
+    [("role", "fresh", 1), ("ulocale", "fresh", 1), ("umention", "revoked", 0)],
+)
+def test_a_pending_local_write_hides_stale_l2_for_critical_prefixes(
+    prefix: str, expected: str, fetch_calls: int
+) -> None:
+    """A queued write proves L2 still holds the pre-write payload.
+
+    A role, owner, connection, group-list or locale write publishes its new
+    value to L1 immediately and queues the Redis write. If L1 evicts before
+    that write lands, a reader must not serve the older L2 value: that would
+    restore a revoked privilege or a superseded language. Display-only hints
+    keep the cheap stale peek and are still not promoted into L1.
+    """
+
+    class _StaleRedis:
+        async def exists(self, key: str) -> int:
+            _ = key
+            return 0
+
+        async def get(self, key: str) -> str:
+            _ = key
+            return '"revoked"'
+
+    async def _no_client() -> None:
+        return None
+
+    def _never_run(prefix: str, factory: Any, *, droppable: bool = True) -> None:
+        _ = (prefix, factory, droppable)
+        return
+
+    async def _run() -> None:
+        cache = TwoLevelCache(memory_ttl=60, redis_ttl=90, redis_prefix=prefix)
+        calls = 0
+
+        async def _fetch() -> str:
+            nonlocal calls
+            calls += 1
+            return "fresh"
+
+        cache.put("k", "fresh")
+        # * Drop L1 without invalidating the key: the local write is queued in
+        # * Redis, so the only value left to read is the stale L2 payload.
+        cache._mem.clear()
+        assert await cache.get_or_fetch("k", _fetch) == expected
+        assert calls == fetch_calls
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            twolevel, "cfg", dataclasses.replace(cfg, redis_url="redis://test")
+        )
+        patch.setattr(redis_io, "usable_redis_client", lambda: _StaleRedis())
+        patch.setattr(redis_io, "acquire_redis_client", _no_client)
+        patch.setattr(redis_io, "enqueue_redis_mutation", _never_run)
+        asyncio.run(_run())
+
+
 def test_a_tombstone_landing_during_a_db_fetch_is_not_overwritten() -> None:
     """A revocation from another process during the DB read must win.
 

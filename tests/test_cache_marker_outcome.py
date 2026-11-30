@@ -116,10 +116,10 @@ def test_a_delete_that_could_not_land_keeps_hiding_stale_l2(
     asyncio.run(_run())
 
 
-def test_a_write_that_could_not_land_keeps_hiding_stale_l2(
+def test_a_failed_write_on_a_revocation_prefix_reads_the_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A no-client write must not be undone by the older L2 value."""
+    """A queued write that never landed must not serve the older L2 value."""
 
     async def _run() -> None:
         cache: TwoLevelCache[str] = TwoLevelCache(
@@ -138,8 +138,38 @@ def test_a_write_that_could_not_land_keeps_hiding_stale_l2(
             calls += 1
             return "fresh"
 
-        # * The peek contract may return the old L2 value, but a failed
-        # * local write must never promote it into L1 for the full TTL.
+        # * A connection flag is a revocation prefix: the stale L2 payload
+        # * would describe a state the local process already replaced.
+        assert await cache.get_or_fetch(7, _fetch) == "fresh"
+        assert calls == 1
+        assert cache.get(7) == "fresh"
+
+    redis = _StaleRedis()
+    tasks, outage = _queue(monkeypatch, redis)
+    asyncio.run(_run())
+
+
+def test_a_failed_write_on_a_display_prefix_keeps_the_cheap_peek(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Display hints may still return the older L2 value, but never promote it."""
+
+    async def _run() -> None:
+        cache: TwoLevelCache[str] = TwoLevelCache(
+            memory_ttl=60, redis_ttl=90, redis_prefix="umention"
+        )
+        cache.put(7, "fresh")
+        await _settle(tasks, outage)
+        assert redis.writes == 0
+        cache.clear()
+
+        calls = 0
+
+        async def _fetch() -> str:
+            nonlocal calls
+            calls += 1
+            return "fresh"
+
         assert await cache.get_or_fetch(7, _fetch) == "revoked"
         assert cache.get(7) is CACHE_MISS
         assert calls == 0
