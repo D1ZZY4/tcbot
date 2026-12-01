@@ -55,6 +55,38 @@ def _proof() -> list[EvidenceItemDoc]:
     return [{"media_type": "photo", "archive_message_id": 501}]
 
 
+async def test_unban_refuses_a_superseded_ban(run_db: str) -> None:
+    """A stale unban must not revoke a different active decision."""
+    await bans_db.create_ban(
+        42,
+        "spam",
+        7,
+        501,
+        0,
+        "liferun0002",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+    )
+
+    revoked, run_id = await bans_db.revoke_ban_and_queue_unban(
+        42,
+        8,
+        [-1001],
+        expected_action_id=999_999,
+    )
+
+    assert revoked == 0
+    assert run_id is None
+    active = await engine_module.fetch_one(
+        select(moderation_actions.c.id).where(
+            moderation_actions.c.external_ref == "liferun0002",
+            moderation_actions.c.status == "active",
+        )
+    )
+    assert active is not None
+
+
 async def test_unban_revokes_and_queues_the_delivery(run_db: str) -> None:
     await bans_db.create_ban(
         42,

@@ -74,7 +74,8 @@ the unban, so a staff holder cannot keep federation rank after the revocation.
 
 `bans_db.revoke_ban_and_queue_unban()` performs one transaction:
 
-1. Lock the active ban row or rows with `FOR UPDATE`.
+1. Lock the active ban row the caller read with `FOR UPDATE`, selected by the
+   expected action id so a newer re-ban cannot be revoked by a stale unban.
 2. `ensure_users()` the acting staff member so the run's foreign key cannot fail.
 3. Withdraw every pending appeal on those actions.
 4. Move the ban to `revoked`, set `revoked_at`, and drop the review-slot metadata keys.
@@ -105,7 +106,8 @@ sequenceDiagram
 ```
 
 `revoked == 0` or a missing `run_id` means another process already revoked the
-ban, so the reply is the idempotent "no active ban" notice. A failed transaction
+ban or a newer decision superseded the one this command read, so the reply is
+the idempotent "no active ban" notice. A failed transaction
 replies with the database retry notice and leaves the ban record intact.
 
 ## Per-group delivery and outcomes

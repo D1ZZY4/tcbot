@@ -32,33 +32,31 @@ async def revoke_ban_and_queue_unban(
     *,
     review_chat_id: int | None = None,
     review_message_id: int | None = None,
+    expected_action_id: int | None = None,
 ) -> tuple[int, int | None]:
     """Revoke the active ban and queue its unban delivery in one transaction.
 
-    The revocation is the domain decision; the run is the durable work
-    item. They have to land together: a revoked record without a run loses
-    the groups that failed the fan-out, and a run without a revoked record
-    is cancelled by the worker. Pending appeals are withdrawn in the same
-    transaction, and the review slot is released so a stale card cannot
-    promise a decision that is already gone. A review card outside this
-    transaction is queued here as well, so a crash after the commit cannot
-    leave a live-looking card over a revoked decision.
+    ``expected_action_id`` binds the write to the decision the caller read. A
+    re-ban that lands after that read must not be revoked by a stale unban;
+    the write then affects no row and the caller reports the record as
+    already resolved.
     """
 
     async def _work(sess: AsyncSession) -> tuple[int, int | None]:
-        action_ids = list(
-            (
-                await sess.scalars(
-                    select(moderation_actions.c.id)
-                    .where(
-                        moderation_actions.c.target_user_id == user_id,
-                        moderation_actions.c.action_type == "ban",
-                        moderation_actions.c.status == "active",
-                    )
-                    .with_for_update()
-                )
-            ).all()
+        action_query = (
+            select(moderation_actions.c.id)
+            .where(
+                moderation_actions.c.target_user_id == user_id,
+                moderation_actions.c.action_type == "ban",
+                moderation_actions.c.status == "active",
+            )
+            .with_for_update()
         )
+        if expected_action_id is not None:
+            action_query = action_query.where(
+                moderation_actions.c.id == expected_action_id
+            )
+        action_ids = list((await sess.scalars(action_query)).all())
         if not action_ids:
             return 0, None
         # * The run references the acting staff member. An account the

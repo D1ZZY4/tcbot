@@ -128,7 +128,7 @@ def test_unmute_partial_queues_a_durable_delivery(
         return [{"chat_id": 1, "title": "A"}, {"chat_id": 2, "title": "B"}]
 
     async def _revoke(
-        uid: int, requested_by: int, chat_ids: list[int]
+        uid: int, requested_by: int, chat_ids: list[int], **_kwargs: Any
     ) -> tuple[int, int]:
         revoked.append((uid, requested_by, chat_ids))
         return 1, 55

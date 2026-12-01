@@ -262,32 +262,31 @@ async def revoke_mute_and_queue_unmute(
     user_id: int,
     requested_by_user_id: int | None,
     chat_ids: Sequence[int],
+    *,
+    expected_action_id: int | None = None,
 ) -> tuple[int, int | None]:
     """Revoke the active mute and queue its restore in one transaction.
 
-    The revocation is the domain decision; the run is the durable work
-    item. They land together, so a partial restore keeps every group it
-    still has to reach even though the mute record is already revoked.
-    A record revoked without a run would lose the groups that failed the
-    fan-out, and a run without a revoked record would be cancelled by the
-    worker because the action is still in force.
+    ``expected_action_id`` binds the write to the decision the caller read. A
+    re-mute that lands after that read must not be revoked by a stale unmute.
     """
     now = utc_now()
 
     async def _work(sess: AsyncSession) -> tuple[int, int | None]:
-        action_ids = list(
-            (
-                await sess.scalars(
-                    select(moderation_actions.c.id)
-                    .where(
-                        moderation_actions.c.target_user_id == user_id,
-                        moderation_actions.c.action_type == "mute",
-                        moderation_actions.c.status == "active",
-                    )
-                    .with_for_update()
-                )
-            ).all()
+        action_query = (
+            select(moderation_actions.c.id)
+            .where(
+                moderation_actions.c.target_user_id == user_id,
+                moderation_actions.c.action_type == "mute",
+                moderation_actions.c.status == "active",
+            )
+            .with_for_update()
         )
+        if expected_action_id is not None:
+            action_query = action_query.where(
+                moderation_actions.c.id == expected_action_id
+            )
+        action_ids = list((await sess.scalars(action_query)).all())
         if not action_ids:
             return 0, None
         # * The run references the acting staff member. An account the

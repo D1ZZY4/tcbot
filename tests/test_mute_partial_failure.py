@@ -221,7 +221,7 @@ def test_unmute_total_failure_keeps_its_delivery_run(
     revoked: list[tuple[int, int, list[int]]] = []
 
     async def _revoke(
-        user_id: int, requested_by: int, chat_ids: list[int]
+        user_id: int, requested_by: int, chat_ids: list[int], **_kwargs: Any
     ) -> tuple[int, int]:
         revoked.append((user_id, requested_by, chat_ids))
         return 1, 55

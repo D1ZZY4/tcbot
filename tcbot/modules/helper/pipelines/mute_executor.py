@@ -465,6 +465,7 @@ async def execute_unmute(
             target_id,
             admin.id,
             chat_ids,
+            expected_action_id=int(active_mute.get("id") or 0) or None,
         )
     except asyncio.CancelledError:
         raise

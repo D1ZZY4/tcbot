@@ -134,15 +134,17 @@ is cancelled by the worker instead of muting a user after the deadline.
 ## Unmute and replay
 
 `execute_unmute()` loads the active mute, fetches the groups before revoking,
-and calls `mutes_db.revoke_mute_and_queue_unmute()` to move the decision to
-`revoked` and queue a `revoke` run in one transaction with idempotency key
+and calls `mutes_db.revoke_mute_and_queue_unmute()` with the mute id it read, so
+a newer re-mute cannot be revoked by a stale unmute. The transaction moves the
+decision to `revoked` and queues a `revoke` run with idempotency key
 `moderation:{action_id}:revoke:manual:v1`. The worker restores full permissions
 with an explicit all-allowed `ChatPermissions(...)` object, because the client
 has no all-permissions shorthand and an omitted right would be written as a
 restriction by `ChatPermissions.write()`, including tag editing on Kurigram
-2.2.28. `revoked == 0` is an idempotent "no
-active mute" reply. The record clear runs before the success announcement, so a
-failed clear cannot announce a successful unmute.
+2.2.28. `revoked == 0` is an idempotent "no active mute" reply, including when a
+newer re-mute superseded the decision this command read. The record clear runs
+before the success announcement, so a failed clear cannot announce a successful
+unmute.
 
 ```mermaid
 flowchart TD

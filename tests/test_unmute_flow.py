@@ -86,7 +86,9 @@ def _install(
             raise groups
         return groups
 
-    async def _revoke(user_id: int, requested_by: int, chat_ids: list[int]) -> Any:
+    async def _revoke(
+        user_id: int, requested_by: int, chat_ids: list[int], **_kwargs: Any
+    ) -> Any:
         calls["revoke"].append((user_id, requested_by, chat_ids))
         if isinstance(revoke, BaseException):
             raise revoke

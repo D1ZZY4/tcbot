@@ -236,6 +236,7 @@ async def execute_unban(
             chat_ids,
             review_chat_id=cfg.main_group or None,
             review_message_id=int(ban.get("review_message_id") or 0) or None,
+            expected_action_id=int(ban.get("id") or 0) or None,
         )
     except asyncio.CancelledError:
         # ! CRITICAL: a cancelled revocation must propagate instead of being
