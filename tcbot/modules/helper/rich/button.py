@@ -346,11 +346,28 @@ def _markup_dict(reply_markup: Any | None) -> dict[str, Any] | None:
                 "style",
                 "switch_inline_query",
                 "switch_inline_query_current_chat",
-                "switch_inline_query_chosen_chat",
             ):
                 value = getattr(cell, name, None)
                 if value is not None:
                     data[name] = getattr(value, "value", value)
+            chosen = getattr(cell, "switch_inline_query_chosen_chat", None)
+            if chosen is not None:
+                # * The query and the four chat-type flags live on the nested
+                # * Kurigram object, not on the cell; serializing only the
+                # * object would lose every flag and drop the keyboard.
+                chosen_data: dict[str, object] = {
+                    "query": getattr(chosen, "query", None)
+                }
+                for flag in (
+                    "allow_user_chats",
+                    "allow_bot_chats",
+                    "allow_group_chats",
+                    "allow_channel_chats",
+                ):
+                    value = getattr(chosen, flag, None)
+                    if value is not None:
+                        chosen_data[flag] = value
+                data["switch_inline_query_chosen_chat"] = chosen_data
             for nested, fields in (
                 ("web_app", ("url",)),
                 ("login_url", ("url", "forward_text", "request_write_access")),
@@ -435,6 +452,20 @@ def button_from_cell(cell: dict[str, object]) -> str | None:
             style=style_value,
         )
     switch_chosen = cell.get("switch_inline_query_chosen_chat")
+    if isinstance(switch_chosen, dict):
+        query = switch_chosen.get("query")
+        if isinstance(query, str):
+            return button(
+                label,
+                switch_inline_query_chosen_chat=query,
+                allow_user_chats=bool(switch_chosen.get("allow_user_chats", False)),
+                allow_bot_chats=bool(switch_chosen.get("allow_bot_chats", False)),
+                allow_group_chats=bool(switch_chosen.get("allow_group_chats", False)),
+                allow_channel_chats=bool(
+                    switch_chosen.get("allow_channel_chats", False)
+                ),
+                style=style_value,
+            )
     if isinstance(switch_chosen, str):
         return button(
             label,

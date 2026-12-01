@@ -60,13 +60,14 @@ Older clients ignore the style field, so color is purely additive.
 `buttons_from_markup(reply_markup)` is all-or-nothing for real cells: one cell
 that cannot map drops the whole keyboard and logs an ERROR. Empty navigation
 rows from single-page keyboards are dropped losslessly, so they do not trigger
-the error. Every cell action above has a rich equivalent, so a cell fails to map
-only when its `callback_data` exceeds 64 bytes, its text is not a string, or it
-carries an action outside the mapped set. A cell with no action is rendered as a
-disabled rich button. Payloads using `blocks` instead of `html` are not
-embedded. No native keyboard is ever sent alongside a rich message. Clearing an
-old keyboard is a separate keyboard-only primitive because Telegram has no rich
-clear; it carries no message content. There is no parse-mode send path.
+the error. Every supported cell action has a rich equivalent, so a cell fails to
+map only when its `callback_data` exceeds 64 bytes, its text is not a string, it
+carries a native-only action (profile, payment, game), or its copy text exceeds
+the documented limit. A cell with no action is rendered as a disabled rich
+button. Payloads using `blocks` instead of `html` are not embedded. No native
+keyboard is ever sent alongside a rich message. Clearing an old keyboard is a
+separate keyboard-only primitive because Telegram has no rich clear; it carries
+no message content. There is no parse-mode send path.
 
 `table_cell(button("Go", data="go"), raw=True)` places an inline rich button
 inside a table cell. A raw cell is the explicit opt-in that keeps trusted button
@@ -200,7 +201,7 @@ three-part callbacks still work.
 | `additional_menu_btn` | Main Channel URL alone, then Discussion Group and Appeals URLs, then Logs URL, then Back | blue + none |
 | `groups_menu_btn`, `tcgroups_btn` | Detailed/Simple toggle | blue |
 | `help_topics_menu_btn`, `help_topics_btn`, `module_help_btn` | `helpc_*`, `helps_<module>:<index>` | blue |
-| `back_to_module_btn(callback, locale, close=True)` | module callback plus `close_msg` on help section panels | green + red |
+| `back_to_module_btn(callback, locale, close=False)` | module callback plus `close_msg` when the help section opts in | green + red |
 | `privacy_btn`, `privacy_policy_sections_btn` | `privacy_policy_menu`, `privacy_section_<n>`, Back | blue + none |
 | `language_list_btn(scope, items, selected)` | `lang:set:<scope>:<code>` | blue, selected green |
 

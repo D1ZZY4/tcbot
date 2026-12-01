@@ -19,9 +19,10 @@ explicit block objects.
 `buttons_from_markup()` and, when rows exist and `message["html"]` is a string,
 appends the rows to the HTML with a newline. It returns the payload and drops
 any keyboard it cannot express as rich buttons, logging an ERROR. An empty
-markup produces no rows and no error; removing an existing keyboard is a
-separate keyboard-only primitive (`clear_markup`), not a second copy of the
-message.
+markup produces no rows and no error for a send or reply; the safe edit helpers
+and `edit_rich` treat an explicit empty markup as the caller's request to remove
+the old keyboard. Removing an existing keyboard is also available as a separate
+keyboard-only primitive (`clear_markup`), not a second copy of the message.
 The send and edit helpers always embed convertible buttons as rich markup; they
 never attach a native keyboard to a rich payload.
 Conversion is all-or-nothing for real cells: one unmappable cell, a row longer
@@ -144,13 +145,14 @@ the keyboard. That separator is added only when buttons are embedded.
 The rich button tags are `<tg-button ...>label</tg-button>` inside
 `<tg-button-row align="...">`. `button()` in `rich/button.py` can emit callback,
 url, copy-text, Web App, login URL, three switch-inline-query variants, and
-disabled buttons for direct rich callers. `button_from_cell()` maps every one of
-those Kurigram cell types, so normal keyboards ship as rich buttons.
+disabled buttons for direct rich callers. `button_from_cell()` maps the same
+supported Kurigram cell types, including the chosen-chat variant with its query
+and four chat-type flags, so normal keyboards ship as rich buttons.
 
 | Condition | Result |
 |---|---|
 | `callback_data` longer than 64 bytes (`_CALLBACK_MAX_BYTES = 64`) | Whole keyboard is dropped with an ERROR. |
-| `web_app`, `login_url`, `switch_inline_query*`, `copy_text`, or `disabled` cell | Converted to the matching rich button type. |
+| `web_app`, `login_url`, `switch_inline_query*`, `switch_inline_query_chosen_chat`, `copy_text`, or `disabled` cell | Converted to the matching rich button type. |
 | Cell without string `text` | `button_from_cell()` returns `None`; whole keyboard is dropped. |
 | Cell with an action that is not one of the mapped types | `button_from_cell()` returns `None`; whole keyboard is dropped. |
 | Cell with no action at all | Rendered as a disabled rich button. |
@@ -296,7 +298,7 @@ tables. `send_log(bot, text, **kwargs)` in `rich/edit_msg.py` always posts to
 | `chat_id_to_link_id(chat_id)` | Strip the `-100` supergroup prefix for a `t.me/c/` URL. |
 | `message_link(chat_id, message_id, thread_id=None)` | `https://t.me/c/<id>/<message_id>` plus `?thread=<id>` when provided. |
 | `appeal_deep_link(bot_username, ban_id)` | `https://t.me/<username>?start=appeal_<ban_id>`, or empty when the username is unknown. |
-| `resolve(bot, chat_id)` | Public username or invite link, cached for 300 s with the shared 3 s lookup timeout (`TELEGRAM_LOOKUP_TIMEOUT`). |
+| `resolve(bot, chat_id)` | Public username or invite link, cached for 300 s (3600 s for an exported primary invite link) with the shared 3 s lookup timeout (`TELEGRAM_LOOKUP_TIMEOUT`). |
 | `display(bot, chat_id)` | `resolve()` result, falling back to the numeric chat id. |
 | `forget(chat_id)`, `clear()` | Drop one cached link or every cached link. |
 

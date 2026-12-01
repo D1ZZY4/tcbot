@@ -18,6 +18,7 @@ from tcbot.modules.helper.rich.block import (
     _message_with_buttons,
     html_message,
 )
+from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.send_msg import send_rich
 from tcbot.utils.dispatch import (
     is_edit_not_modified_error,
@@ -35,6 +36,20 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 
+def _keyboard_must_clear(markup: object | None) -> bool:
+    """Return True when an edit must clear the old keyboard.
+
+    A non-empty markup whose cells cannot become rich buttons is dropped by
+    the payload builder. Sending no markup would leave the old keyboard
+    attached, so the edit instead sends an explicit empty keyboard.
+    """
+    return (
+        markup is not None
+        and _markup_has_buttons(markup)
+        and buttons_from_markup(markup) is None
+    )
+
+
 async def edit_rich(
     bot: Client,
     chat_id: int | str,
@@ -47,7 +62,15 @@ async def edit_rich(
     """Edit a message through Kurigram's native rich-message transport."""
     payload = _message_with_buttons(message, reply_markup)
     extra: dict[str, Any] = {}
-    if clear_markup:
+    # * An explicit empty markup is the caller's request to remove the old
+    # * keyboard, exactly like the safe-edit helpers. Omitting the argument
+    # * keeps the current keyboard.
+    if clear_markup or (
+        reply_markup is not None
+        and (
+            not _markup_has_buttons(reply_markup) or _keyboard_must_clear(reply_markup)
+        )
+    ):
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await bot.edit_message_text(
         chat_id,
@@ -104,7 +127,9 @@ async def safe_edit(
     markup = kwargs.get("reply_markup")
     payload = _message_with_buttons(html_message(text), markup)
     extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and not _markup_has_buttons(markup):
+    if "reply_markup" in kwargs and (
+        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
+    ):
         # * Omitting the key leaves the old keyboard; an explicit None or empty
         # * markup is the caller's request to remove it.
         extra["reply_markup"] = InlineKeyboardMarkup([])
@@ -135,7 +160,9 @@ async def safe_edit_cb(
     markup = kwargs.get("reply_markup")
     payload = _message_with_buttons(html_message(text), markup)
     extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and not _markup_has_buttons(markup):
+    if "reply_markup" in kwargs and (
+        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
+    ):
         extra["reply_markup"] = InlineKeyboardMarkup([])
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
@@ -168,7 +195,9 @@ async def safe_edit_message(
     markup = kwargs.get("reply_markup")
     payload = _message_with_buttons(html_message(text), markup)
     extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and not _markup_has_buttons(markup):
+    if "reply_markup" in kwargs and (
+        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
+    ):
         extra["reply_markup"] = InlineKeyboardMarkup([])
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
