@@ -513,7 +513,9 @@ async def _ban_list_render(
             # * The fallback catalog value already carries rich italic markup;
             # * rendering it in plain mode would show the literal tilde markers.
             reason_short = (
-                Safe(italic(str(stored_reason)[:_BAN_LIST_REASON_LEN]))
+                Safe(
+                    italic(str(stored_reason).replace("\n", " ")[:_BAN_LIST_REASON_LEN])
+                )
                 if stored_reason is not None
                 else Safe(t("checking.events.no_reason", locale))
             )
@@ -677,7 +679,9 @@ class CheckEventsMixin:
             time_s = time_or_unknown(raw_ts, locale)
             stored_reason = w.get("reason", None)
             reason_short = (
-                Safe(italic(str(stored_reason)[:_REASON_PREVIEW_LEN]))
+                Safe(
+                    italic(str(stored_reason).replace("\n", " ")[:_REASON_PREVIEW_LEN])
+                )
                 if stored_reason is not None
                 else Safe(t("checking.events.no_reason", locale))
             )
@@ -811,7 +815,7 @@ async def _per_chat_event_list(
         time_s = time_or_unknown(raw_ts, locale)
         stored_reason = rec.get("reason", None)
         reason_short = (
-            Safe(italic(str(stored_reason)[:_REASON_PREVIEW_LEN]))
+            Safe(italic(str(stored_reason).replace("\n", " ")[:_REASON_PREVIEW_LEN]))
             if stored_reason is not None
             else Safe(t("checking.events.no_reason", locale))
         )
