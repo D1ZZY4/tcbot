@@ -77,7 +77,7 @@ Bot federasi menjalankan empat tindakan dengan jangkauan yang berbeda:
 - **Ban federasi** (`/tcban`, `/tcunban`): satu keputusan berlaku di semua grup terhubung dan grup utama, dengan bukti wajib dan dapat diajukan banding.
 - **Mute federasi** (`/tcmute`, `/tcunmute`): pembatasan pesan berlaku di semua grup terhubung dan grup utama, bisa tetap atau berjangka.
 - **Kick** (`/tckick`): mengeluarkan target hanya dari grup tempat perintah dijalankan. Tidak mencabut ban atau mute federasi.
-- **Warn** (`/tcwarn`): peringatan dicatat per grup. Bila jumlahnya mencapai batas grup, bot menjatuhkan ban federasi otomatis dan warn di grup itu dihapus.
+- **Warn** (`/tcwarn`): peringatan dicatat per grup. Bila jumlahnya mencapai batas grup, bot menjatuhkan ban federasi otomatis; peringatan di grup itu tidak lagi dihitung menuju batas, tetapi riwayatnya tetap tersimpan.
 
 Tindakan yang gagal dikirim ke sebuah grup tetap dicatat sebagai pekerjaan berulang sampai berhasil atau batas percobaan habis. Satu grup yang gagal tidak membatalkan tindakan di grup lain.
 

@@ -89,7 +89,7 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0024_reapply_schema`). The bot applies any pending revisions at
+`0025_expiry_note`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
 
 ## Post-restore checks
@@ -125,8 +125,9 @@ startup, so a restored database behind the code head is upgraded automatically.
 - Do not include secrets, tokens, or private chat ids in log excerpts or
   documentation.
 - Restrict access to dumps to the operators who need them.
-- Test a restore periodically into the `development` schema rather than
-  trusting an untested backup.
+- Test a restore periodically into a disposable `tcbot_restore_check` schema or a
+  separate database rather than trusting an untested backup. Never restore into
+  `public` or `development`; both hold live state.
 
 ## Validation hints
 

@@ -30,6 +30,7 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 ├── SECURITY.md             Security policy
 ├── CHANGELOG.md            Change history and release index
 ├── LICENSE                 Project license
+├── CLAUDE.md               Pointer to the maintained AGENTS.md guide
 └── AGENTS.md               Top-level repository guide
 ```
 
@@ -63,8 +64,9 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
    Per-handler `ratelimiter()` decorators provide throttling.
 5. `init_shared_subsystems()` connects PostgreSQL, applies migrations, seeds the
    Owner, registers infrastructure destinations, connects Redis, starts the
-   Kurigram session, attaches the error reporter, starts the scheduler, and warms
-   hot caches.
+   Kurigram session, attaches the error reporter, and caches the bot identity.
+   `_run_polling()` then configures both workers, syncs pg_cron schedules, starts
+   the scheduler, and warms the hot caches.
 6. Enter the native long-polling idle loop. There is one transport in every
    environment.
 
@@ -117,11 +119,11 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `decorators/` | Rate-limit and authorization decorators plus execution logging. |
 | `guards.py`, `identity.py`, `targets.py`, `extraction/` | Who may act, on whom, and how a target is resolved. |
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
-| `context.py`, `handlers.py` | Bot identity and handler context plus update dispatch helpers. |
+| `context.py`, `handlers.py` | Kurigram update context, per-conversation state, and handler construction. |
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
 | `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, plus shared enforcement infrastructure (`telegram_actions.py`, `moderation_enforcement.py`, `errors/`). |
 | `buttons/` | Every inline keyboard builder. |
-| `messages/` | Safe edits, channel delivery, panels, replies, and audit-log builders; re-exports rich transports for stable dotted paths. |
+| `messages/` | Safe edits, channel delivery, panels, replies, and audit-log builders. Import each helper from its defining module. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |
 
 ## Runtime utilities

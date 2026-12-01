@@ -36,10 +36,12 @@ separate disposable schemas (`tcbot_schema_check`, `tcbot_migration_check`,
 - `run_transaction(op)` runs a callback on one session; all statements commit
   or roll back together. It already uses `db_call`, so callers must not nest another.
 - `read_connection()` is an autocommit read path.
-- The circuit opens after five transient failures within a window (successes in
-  CLOSED do not reset the count) and admits one half-open probe after 60 seconds. Serialization failures, deadlocks, lock
-  refusals, and statement cancellations prove the server is healthy and do not
-  count toward the breaker. A saturated pool is a load condition, not a defect.
+- The circuit opens after five accumulated transient failures. A CLOSED success
+  only decays the count after a sustained healthy streak, so interleaved
+  failures can still trip it; it admits one half-open probe after 60 seconds.
+  Serialization failures, deadlocks, lock refusals, and statement cancellations
+  prove the server is healthy and do not count toward the breaker. A saturated
+  pool is a load condition, not a defect.
 
 Feature modules must not build SQLAlchemy statements. All table access stays
 in `*_db.py` helpers.
@@ -47,8 +49,9 @@ in `*_db.py` helpers.
 ## Table groups
 
 `tcbot/database/base/` declares the tables in domain modules and re-exports
-them through `__init__.py`. `SCHEMA_TABLES` is the authoritative ordered list
-that migrations apply.
+them through `__init__.py`. The declared metadata is the source of truth that
+`metadata.create_all` uses for a bootstrapped schema; `SCHEMA_TABLES` is the
+ordered inventory used by the schema checks and the test fixture.
 
 | Group | Representative tables |
 |---|---|
@@ -57,7 +60,7 @@ that migrations apply.
 | Settings | `community_settings`, `user_settings`, `chat_settings` |
 | Moderation | `moderation_cases`, `moderation_actions`, `moderation_evidence_uploads`, `moderation_evidence_items`, `moderation_messages`, `moderation_appeals`, `moderation_notification_tasks`, `audit_events` |
 | Enforcement | `moderation_enforcement_runs`, `moderation_enforcement_targets`, `moderation_enforcement_attempts` |
-| Automation and broadcast | `automation_*`, `broadcast_campaigns`, `broadcast_targets`, `broadcast_attempts` |
+| Automation and broadcast | `automation_*`, `broadcast_campaigns`, `broadcast_targets`, `broadcast_attempts` (declared schema; no command currently writes these tables) |
 | Jobs and runtime | `scheduled_jobs`, `scheduled_job_runs`, `retention_policies`, `telegram_user_erasures`, `apscheduler_jobs`, `mtproto_state` |
 
 `documents.py` holds `TypedDict` row shapes and status `Literal` aliases.
@@ -77,7 +80,7 @@ The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 40), permissions, and other reference data.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0024_reapply_schema`.
+`0025_expiry_note`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at
@@ -96,6 +99,7 @@ and functions they need. See [Backup and restore](../operations/backup-and-resto
 | `groups_db.py` | Connected groups, pending groups, and infrastructure destinations. |
 | `queues_db.py` | Promotion requests and their expiry. |
 | `enforcement_ledger.py` | Durable runs, targets, attempts, and connect replay. |
+| `enforcement_recovery.py` | Release claims left behind by a cancelled worker. |
 | `notifications_db.py` | Durable review-card edit outbox. |
 | `erasure_db.py` | Queued account erasures. |
 | `settings_db.py` | Per-user and community default locale preferences; group locale lives in `groups_db.py`. |

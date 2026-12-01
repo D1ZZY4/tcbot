@@ -26,6 +26,8 @@ Every new conversation in this repository must start by reading the canonical ru
   authorization boundaries, role safety, secrets, and compatibility
 - [`.agents/rules/asyncio-gather-rules.md`](.agents/rules/asyncio-gather-rules.md):
   async handlers, `gather()` use, bounded fan-out, timeouts, and cancellation
+- [`.agents/rules/changelog-style.md`](.agents/rules/changelog-style.md):
+  release-note structure, voice, categories, and entry rules
 - [`CHANGELOG.md`](CHANGELOG.md)
 - The relevant [`docs/`](docs/) and project-root docs for the task
 
@@ -118,8 +120,7 @@ representation.
   native rich-message API carries all HTML formatting; the same client also
   handles commands and long-polling updates. Rich send, reply, edit and forward
   helpers live in `rich/send_msg.py`, `rich/reply_msg.py`, `rich/edit_msg.py`
-  and `rich/forward_msg.py`; the shared names remain available through
-  `messages/` for stable import paths.
+  and `rich/forward_msg.py`. Import each helper from its defining module.
 
 ## Autonomous Engineering Loop
 
@@ -195,7 +196,6 @@ Current stack:
 - Optional Redis L2 cache (`redis[hiredis]>=8.1,<9`) with in-memory L1 fallback
 - Tagged JSON values for Redis serialization (msgspec codec with a project-local datetime tag, no `cbor2`)
 - `cachetools` for L1 TTLCache
-- `kurigram[fast]` for bot-token MTProto lookups beyond Bot API enumeration
 - `uv` for dependency management and lockfile-based installs
 - Ruff for formatting and lint checks
 - pyright for static type checking
@@ -228,7 +228,8 @@ Current stack:
 │   │   ├── base/             Table, column, constraint, and index definitions
 │   │   ├── schema/           SQL views, functions, triggers, and seed data
 │   │   ├── migrations.py     Alembic wiring: applies the pending revisions at startup
-│   │   ├── enforcement_ledger.py Claim and record the queued expiry revokes
+│   │   ├── enforcement_ledger.py Claim and record the queued enforcement runs
+│   │   ├── enforcement_recovery.py Release claims left behind by a cancelled worker
 │   │   ├── notifications_db.py Durable review-card edit outbox
 │   │   ├── erasure_db.py     Queue a Telegram-account erasure
 │   │   ├── documents.py      Typed document shapes
@@ -247,6 +248,8 @@ Current stack:
 │   │   │   ├── decorators/    Rate limiter, tier guards, execution logging
 │   │   │   ├── guards.py      Permission gates: may the executor act, and on whom
 │   │   │   ├── targets.py     Target resolution: who the command acts on
+│   │   │   ├── context.py     Kurigram update context and per-conversation state
+│   │   │   ├── handlers.py    Kurigram handler construction and update dispatch
 │   │   │   ├── extraction/   Target/user extraction helpers
 │   │   │   ├── identity.py   Self/bot/Telegram/Owner/staff classification
 │   │   │   ├── locale.py     Render-locale resolution (per-update locale)
@@ -319,6 +322,7 @@ Current stack:
 ├── CHANGELOG.md              Version history
 ├── SECURITY.md               Security policy
 ├── README.md                 User-facing setup and architecture overview
+├── CLAUDE.md                 Symlink to this guide for Claude-based tooling
 └── AGENTS.md                 Top-level project guide (this file)
 ```
 
@@ -335,7 +339,7 @@ Core ownership rules:
 Install dependencies from the lockfile:
 
 ```bash
-uv sync --frozen
+uv sync --locked
 ```
 
 Run the bot locally:
@@ -352,7 +356,7 @@ uv run ruff check .
 uv run pyright .
 ```
 
-Always use `uv` (`uv add`, `uv sync --frozen`, `uv run`, `uv tree`).
+Always use `uv` (`uv add`, `uv sync --locked`, `uv run`, `uv tree`).
 Never use `pip`, `uv pip`, or manual `.venv/...` paths.
 
 Run with Docker Compose:
@@ -384,7 +388,7 @@ Important non-secret/runtime variables include:
 - `MAIN_GROUP`: main community group chat id.
 - `MAIN_CHANNEL`: main community channel chat id behind the menu link and a deployment-owned destination. A positive value is treated as unset.
 - `LOGS`, `LOGS_ERRORS`, `APPEALS`: log and appeal destinations; values may be `chat_id` or `chat_id/thread_id` (channel, group, or forum thread). `PROOFS` is required and belongs in the list above.
-- `INFRA_CHAT_IDS`: extra deployment-owned chat ids that the connect paths must refuse; accepts a list or CSV, and only negative chat ids are used.
+- `INFRA_CHAT_IDS`: extra deployment-owned chat ids that the connect paths must refuse; accepts a list, tuple, or CSV, and only negative chat ids are used.
 - `ALBUM_DEBOUNCE_SECONDS`: proof silence window before the ban executor runs.
 - `LOG_LEVEL`: bot log level.
 - `SENTRY_DSN`: optional Sentry DSN for production error monitoring (observability extra); empty disables monitoring.
@@ -397,7 +401,7 @@ Important non-secret/runtime variables include:
 - `PG_CRON_ENABLED`: optional pg_cron ownership of the pure-database expiry, role-expiry, and reconciliation jobs; default `false`.
 - `PROMOTION_REQUEST_TTL_DAYS`: days a pending promotion request stays open before it is marked `expired`; default `7`, `0` disables expiry.
 - `WARN_LIMIT`: per-group warn threshold that triggers auto-ban; default `3`.
-- `WARN_EXPIRY_DAYS`: days after which warn records expire; default `0` (disabled).
+- `WARN_EXPIRY_DAYS`: days after which a warning stops counting toward the threshold; `0` disables expiry. Warning history stays readable.
 - `FED_WARN_LIMIT`: federation-wide warn threshold that triggers auto-ban; default `0` (disabled).
 - Community menu links are derived from `MAIN_CHANNEL`, `MAIN_GROUP`, `LOGS`, and `APPEALS` through `tcbot/modules/helper/rich/link.py`; no static `COMMUNITY_*_URL` variables remain.
 

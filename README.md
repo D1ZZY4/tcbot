@@ -213,7 +213,7 @@ Fail-fast guard: 5 deaths within 10 minutes aborts the run (usually bad config);
 2. `docker compose up --build` (bot plus `postgres:16-alpine` plus `redis:7-alpine`, each with health checks; the bot waits for both databases).
 3. Verify: `curl localhost:${PORT:-5000}/health` returns subsystem JSON with HTTP 200.
 
-Single image without compose: `docker build -t tcf-bot .` then `docker run --env-file .env -p ${PORT:-5000}:${PORT:-5000} tcf-bot` (image command is `uv run --frozen --extra observability python -m tcbot`). Point PostgreSQL/Redis at reachable hosts.
+Single image without compose: `docker build -t tcf-bot .` then `docker run --env-file .env -p 5000:5000 tcf-bot` (image command is `uv run --frozen --extra observability python -m tcbot`). If `PORT` in `.env` is not 5000, publish that same port explicitly. Point PostgreSQL/Redis at reachable hosts.
 </details>
 
 <details>
@@ -294,7 +294,7 @@ uv run python -c "import tcbot"
 git diff --check
 ```
 
-`pyproject.toml` targets Python 3.14 with line length 88. Dependencies install from `uv.lock` via `uv sync --frozen`. CI runs lint, tests, weekly dependency updates, CodeQL, and a long-running bot runner; see [`docs/operations/ci-cd.md`](docs/operations/ci-cd.md). Contribution workflow and review checklist are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+`pyproject.toml` targets Python 3.14 with line length 88. Dependencies install from `uv.lock` via `uv sync --locked`. CI runs lint, tests, weekly dependency updates, CodeQL, and a long-running bot runner; see [`docs/operations/ci-cd.md`](docs/operations/ci-cd.md). Contribution workflow and review checklist are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Documentation
 

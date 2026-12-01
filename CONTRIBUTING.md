@@ -101,7 +101,7 @@ cd tcbot
 Install the locked dependencies and prepare a local-only config:
 
 ```bash
-uv sync --frozen
+uv sync --locked
 cp config.env.example config.env
 ```
 
