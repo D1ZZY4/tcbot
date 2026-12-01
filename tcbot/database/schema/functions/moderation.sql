@@ -163,12 +163,15 @@ BEGIN
          AND status = 'active'
          AND expires_at IS NOT NULL
          AND expires_at <= now()
-      RETURNING id
+      RETURNING id, action_type
   ), withdrawn AS (
       UPDATE %SCHEMA%.moderation_appeals AS a
          SET status = 'withdrawn',
              resolved_at = now(),
-             decision_note = 'Ban expired'
+             decision_note = CASE expired.action_type
+                 WHEN 'mute' THEN 'Mute expired'
+                 ELSE 'Ban expired'
+             END
         FROM expired
        WHERE a.action_id = expired.id
          AND a.status = 'pending'
