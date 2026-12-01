@@ -20,6 +20,7 @@ from flask import Flask
 
 from tcbot import cfg
 from tcbot.database import engine as db_engine
+from tcbot.database import mtproto as db_mtproto
 from tcbot.database import redis_client
 from tcbot.database import scheduler as sched_mod
 from tcbot.utils import circuit_breaker as _cb
@@ -89,6 +90,7 @@ class _HealthPayload(msgspec.Struct):
     circuit_telegram: str
     circuit_database: str
     polling: str
+    mtproto: str
     ts: str
 
 
@@ -129,6 +131,7 @@ def health() -> tuple[str, int, dict[str, str]]:
 
     tg_state = _cb.telegram.peek_state()
     polling_ok = _polling_active
+    mtproto_ok = db_mtproto.is_available()
 
     # * Both circuits must be fully CLOSED for their subsystem to count
     # * healthy: HALF_OPEN (recovery probe pending or timed out) is degraded
@@ -141,6 +144,7 @@ def health() -> tuple[str, int, dict[str, str]]:
             database_ok
             and scheduler_ok
             and polling_ok
+            and mtproto_ok
             and tg_state is CircuitState.CLOSED
             and db_state is CircuitState.CLOSED
         )
@@ -154,6 +158,7 @@ def health() -> tuple[str, int, dict[str, str]]:
         circuit_telegram=tg_state.value,
         circuit_database=db_state.value,
         polling="ok" if polling_ok else "error",
+        mtproto="ok" if mtproto_ok else "error",
         ts=utc_now().isoformat(timespec="seconds"),
     )
     code = 200 if overall == "ok" else 503

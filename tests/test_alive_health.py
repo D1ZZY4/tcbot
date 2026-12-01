@@ -70,6 +70,7 @@ def _health_no_io(monkeypatch: pytest.MonkeyPatch) -> None:
         _FakeBreakers(CircuitState.CLOSED, CircuitState.CLOSED),
     )
     monkeypatch.setattr(alive_mod.redis_client, "client", lambda: None)
+    monkeypatch.setattr(alive_mod.db_mtproto, "is_available", lambda: True)
     monkeypatch.setattr(alive_mod, "cfg", SimpleNamespace(redis_url=""))
     monkeypatch.setattr(alive_mod, "_polling_active", True)
     monkeypatch.setattr(
@@ -99,6 +100,17 @@ def test_health_503_when_polling_stopped(
     payload, code = _call_health()
     assert payload["status"] == "degraded"
     assert payload["polling"] == "error"
+    assert code == 503
+
+
+def test_health_503_when_the_transport_is_parked(
+    _health_no_io: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stopped Kurigram client must not look like a healthy poller."""
+    monkeypatch.setattr(alive_mod.db_mtproto, "is_available", lambda: False)
+    payload, code = _call_health()
+    assert payload["status"] == "degraded"
+    assert payload["mtproto"] == "error"
     assert code == 503
 
 
