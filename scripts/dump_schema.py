@@ -90,11 +90,21 @@ def _store_version(path: Path) -> tuple[int, ...]:
 
 
 def _database_url() -> str:
-    """Return the database URL from the environment or the local config."""
+    """Return a libpq-compatible database URL from the environment or config.
+
+    ``pg_dump`` and ``psycopg.connect`` do not understand the SQLAlchemy
+    dialect suffix, so a documented ``postgresql+psycopg://`` URL is
+    normalized to the plain libpq form before either tool sees it.
+    """
     load_dotenv(find_dotenv("config.env") or find_dotenv(".env"))
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
         raise SystemExit("DATABASE_URL is required in the environment or config.env")
+    for prefix in ("postgresql+psycopg2://", "postgresql+psycopg://"):
+        if url.startswith(prefix):
+            return "postgresql://" + url[len(prefix) :]
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://") :]
     return url
 
 
