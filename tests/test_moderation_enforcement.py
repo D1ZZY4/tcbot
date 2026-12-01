@@ -641,12 +641,16 @@ def test_a_deferred_ban_without_a_deliverable_target_keeps_the_role(
     async def _empty_run(run_id: int) -> None:
         return None
 
+    async def _has_deliverable(run_id: int) -> bool:
+        return True
+
     monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _demote)
     monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
     monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
     monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
     monkeypatch.setattr(enforcement_ledger, "claim_targets", _no_target)
     monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _empty_run)
+    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _has_deliverable)
     bot = _FakeBot()
 
     asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
@@ -1279,6 +1283,9 @@ def test_an_empty_kick_reconcile_does_not_close_the_failed_kick(
     async def _empty(run_id: int) -> None:
         return None
 
+    async def _has_deliverable(run_id: int) -> bool:
+        return True
+
     async def _restore(action_id: int) -> bool:
         restored.append(action_id)
         return True
@@ -1288,6 +1295,7 @@ def test_an_empty_kick_reconcile_does_not_close_the_failed_kick(
     monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
     monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
     monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _empty)
+    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _has_deliverable)
     monkeypatch.setattr(db.kicks_db, "mark_kick_completed", _restore)
 
     asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]

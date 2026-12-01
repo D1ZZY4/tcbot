@@ -123,6 +123,9 @@ def test_no_delivery_chunk_exceeds_the_headroom(
     async def _complete(*_args: Any, **_kwargs: Any) -> None:
         return None
 
+    async def _deliverable(_run_id: int) -> bool:
+        return True
+
     async def _fan_out(coros: Any, **_kwargs: Any) -> list[object]:
         for coro in coros:
             await coro
@@ -134,6 +137,7 @@ def test_no_delivery_chunk_exceeds_the_headroom(
     monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
     monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
     monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _complete)
+    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _deliverable)
     monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
 
     _cb.telegram.reset()

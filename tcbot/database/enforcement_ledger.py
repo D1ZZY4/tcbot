@@ -17,7 +17,15 @@ from typing import TYPE_CHECKING, Literal
 from sqlalchemy import text
 
 from tcbot import cfg
-from tcbot.database.engine import run_transaction
+from tcbot.database.enforcement_sql import (
+    _CANCEL_RUN,
+    _CANCEL_TARGETS_END,
+    _CANCEL_TARGETS_START,
+    _COMPLETE_EMPTY_RUN,
+    _DEFER_RUNS,
+    _HAS_DELIVERABLE_TARGET,
+)
+from tcbot.database.engine import db_call, fetch_value, run_transaction
 from tcbot.database.types import as_int
 from tcbot.utils.time_and_date import utc_now
 
@@ -244,72 +252,6 @@ _TARGET_UPDATE = text(
            updated_at = now()
      WHERE id = :target_id
     """
-)
-
-_COMPLETE_EMPTY_RUN = text(
-    """
-    UPDATE moderation_enforcement_runs
-       SET status = 'completed', finished_at = now(), updated_at = now()
-     WHERE id = :run_id
-       AND NOT EXISTS (
-           SELECT 1 FROM moderation_enforcement_targets WHERE run_id = :run_id
-       )
-    """
-)
-
-_CANCEL_RUN = text(
-    """
-    UPDATE moderation_enforcement_runs
-       SET status = 'cancelled',
-           finished_at = now(),
-           updated_at = now(),
-           metadata = metadata || jsonb_build_object(
-               'cancel_reason', CAST(:error_detail AS text)
-           )
-     WHERE id = :run_id AND status IN ('queued', 'running', 'failed', 'partial')
-    """
-)
-
-# * Cancellation terminalises targets via pending -> in_progress -> terminal
-# * before the run is cancelled; a cancelled run is a terminal guard.
-_CANCEL_TARGETS_START = text(
-    """
-    UPDATE moderation_enforcement_targets
-       SET status = 'in_progress', updated_at = now()
-     WHERE run_id = :run_id AND status = 'pending'
-    """
-)
-
-_CANCEL_TARGETS_END = text(
-    """
-    UPDATE moderation_enforcement_targets
-       SET status = 'failed',
-           last_error_kind = :error_kind,
-           last_error_detail = :error_detail,
-           next_retry_at = NULL,
-           completed_at = now(),
-           updated_at = now()
-     WHERE run_id = :run_id AND status = 'in_progress'
-    """
-)
-
-# * Claimed runs with no in_progress target return to the queue immediately.
-_DEFER_RUNS = text(
-    """
-    UPDATE moderation_enforcement_runs AS r
-       SET status = 'queued',
-           finished_at = NULL,
-           updated_at = now()
-      WHERE r.id = ANY(:run_ids)
-        AND r.status = 'running'
-        AND NOT EXISTS (
-            SELECT 1
-              FROM moderation_enforcement_targets AS t
-             WHERE t.run_id = r.id
-               AND t.status = 'in_progress'
-        )
-     RETURNING r.id
-     """
 )
 
 _QUEUE_RUN = text(
@@ -957,6 +899,21 @@ async def complete_empty_run(run_id: int) -> None:
         await sess.execute(_COMPLETE_EMPTY_RUN, {"run_id": run_id})
 
     await run_transaction(_work)
+
+
+async def has_deliverable_target(run_id: int) -> bool:
+    """Return True when any target of the run can still reach Telegram.
+
+    Pending targets in a disconnected chat and failed targets whose retry
+    deadline is still in the future are not deliverable now. A run with
+    target rows but no deliverable target used to be claimed and deferred
+    forever, consuming a claim slot and one preflight lookup per tick.
+    """
+    statement = _HAS_DELIVERABLE_TARGET.bindparams(
+        run_id=run_id, primary_chat_id=cfg.main_group
+    )
+    value = await db_call(lambda: fetch_value(statement))
+    return bool(value)
 
 
 async def defer_runs(run_ids: Sequence[int]) -> int:

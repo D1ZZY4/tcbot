@@ -485,6 +485,18 @@ async def _process_run(
                 # * unban: the chat may be disconnected, so the record stays
                 # * failed and visible.
                 await db.enforcement_ledger.complete_empty_run(run_id)
+                # * A run with rows but no deliverable target would be
+                # * claimed and deferred on every tick forever. Close it once
+                # * with an explicit reason instead.
+                if not await db.enforcement_ledger.has_deliverable_target(run_id):
+                    await db.enforcement_ledger.cancel_run(
+                        run_id,
+                        error_detail=(
+                            "no target of the run is deliverable: every "
+                            "remaining chat is disconnected or not due for retry"
+                        ),
+                        expected=True,
+                    )
             break
         coros = [
             _deliver(

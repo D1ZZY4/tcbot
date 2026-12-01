@@ -39,6 +39,9 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
     async def _complete_empty(run_id: int) -> None:
         return None
 
+    async def _deliverable(run_id: int) -> bool:
+        return True
+
     async def _not_owner(user_id: int, *, fresh: bool) -> bool:
         return False
 
@@ -49,6 +52,7 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
     monkeypatch.setattr(ledger, "load_run_action", _action)
     monkeypatch.setattr(ledger, "claim_targets", _claim)
     monkeypatch.setattr(ledger, "complete_empty_run", _complete_empty)
+    monkeypatch.setattr(ledger, "has_deliverable_target", _deliverable)
     monkeypatch.setattr(enforcement.db.users_roles, "is_owner", _not_owner)
     monkeypatch.setattr(enforcement.telegram_actions, "resolve_target", _resolved)
 
