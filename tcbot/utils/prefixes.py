@@ -96,13 +96,28 @@ def _matcher(command: str | None, prefixes: tuple[str, ...]) -> Filter:
     return filters.create(check, name=name)
 
 
+# * Every command name registered through the builders below. The
+# * conversation fallback must let a registered command reach its own handler;
+# * a hand-maintained list of names has already drifted once and silently
+# * swallowed a new command into an active flow.
+_REGISTERED_COMMANDS: set[str] = set()
+
+
+def _register_command(command: str) -> str:
+    """Record one command name and return its normalized spelling."""
+    normalized = command.lower()
+    _REGISTERED_COMMANDS.add(normalized)
+    return normalized
+
+
 # ───────────────────────── Filter Builders ──────────────────────── #
 
 
 def build_prefixed_filters(command: str) -> Filter:
     """Return a filter matching exact lowercase <prefix><command>."""
     return _matcher(
-        command.lower(), tuple(sorted(_get_prefixes(), key=len, reverse=True))
+        _register_command(command),
+        tuple(sorted(_get_prefixes(), key=len, reverse=True)),
     )
 
 
@@ -134,6 +149,7 @@ def match_prefixed_arg(
 
 def build_prefixed_arg_filters(command: str, args_pattern: str) -> Filter:
     """Return a filter for ``<prefix><command> <args>`` on every prefix."""
+    _register_command(command)
 
     async def check(_: Filter, client: Client, update: object) -> bool:
         text = getattr(update, "text", None)
@@ -152,7 +168,9 @@ def build_prefixed_arg_filters(command: str, args_pattern: str) -> Filter:
 def _PrefixedCommandFilter(command: str, prefixes: list[str] | None = None) -> Filter:
     """Build a native filter for one command under the configured prefixes."""
     chosen = prefixes if prefixes is not None else _get_prefixes()
-    return _matcher(command.lower(), tuple(sorted(chosen, key=len, reverse=True)))
+    return _matcher(
+        _register_command(command), tuple(sorted(chosen, key=len, reverse=True))
+    )
 
 
 def _AnyPrefixedCommandFilter(
@@ -168,84 +186,30 @@ ALL_PREFIXES_CMD_FILTER: Filter = (
     _matcher(None, _prefixes) if _prefixes else _never_match_filter()
 )
 
-_ALL_COMMANDS: tuple[str, ...] = (
-    "bc",
-    "c",
-    "check",
-    "checkme",
-    "cleanup",
-    "clearwarns",
-    "cme",
-    "exitall",
-    "help",
-    "lang",
-    "langs",
-    "language",
-    "leaveall",
-    "p",
-    "ping",
-    "resetwarns",
-    "rmtc",
-    "speedtest",
-    "st",
-    "start",
-    "tcb",
-    "tcban",
-    "tcbroadcast",
-    "tcc",
-    "tcclean",
-    "tccon",
-    "tcconnect",
-    "tcd",
-    "tcdemote",
-    "tcdiscon",
-    "tcdisconnect",
-    "tcf",
-    "tcforget",
-    "tcplist",
-    "tcg",
-    "tcgroups",
-    "tck",
-    "tckick",
-    "tcleave",
-    "tcm",
-    "tcmute",
-    "tcp",
-    "tcpromote",
-    "tcpromotelist",
-    "tcpromoterequests",
-    "tcr",
-    "tcrepair",
-    "tcreqs",
-    "tcs",
-    "tcstats",
-    "tcsetrole",
-    "tcum",
-    "tcunb",
-    "tcunban",
-    "tcunm",
-    "tcunmute",
-    "tcunw",
-    "tcunwarn",
-    "tcw",
-    "tcwarn",
-    "tfowner",
-    "transferowner",
-    "warnlist",
-    "warns",
-)
-
 
 def build_conversation_escape_filter(*own_commands: str) -> Filter:
-    """Return a filter for commands that bypass conversation fallbacks."""
-    excluded = set(own_commands)
-    combined: Filter | None = None
-    for command in _ALL_COMMANDS:
-        if command in excluded:
-            continue
-        one = build_prefixed_filters(command)
-        combined = one if combined is None else combined | one
-    return combined if combined is not None else _never_match_filter()
+    """Return a filter for commands that bypass conversation fallbacks.
+
+    The predicate reads the command registry when the update arrives, so a
+    command registered by any module after a flow filter was built still
+    escapes the flow. The previous hand-maintained list had to be updated
+    for every new command and silently swallowed one that was forgotten.
+    """
+    excluded = frozenset(command.lower() for command in own_commands)
+    prefixes = tuple(sorted(_get_prefixes(), key=len, reverse=True))
+
+    async def check(_: Filter, client: Client, update: object) -> bool:
+        text = getattr(update, "text", None)
+        if text is None:
+            return False
+        raw = str(text)
+        username = _bot_username(client) if "@" in raw else None
+        parsed = _parse_prefixed_command(raw, prefixes, username)
+        if parsed is None:
+            return False
+        return parsed[0] in _REGISTERED_COMMANDS and parsed[0] not in excluded
+
+    return filters.create(check, name="ConversationEscape")
 
 
 # ──────────────────────── Argument Parsing ──────────────────────── #

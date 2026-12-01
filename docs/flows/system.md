@@ -99,8 +99,9 @@ Its command fallback is narrowed with `build_conversation_escape_filter()` from
 commands passes through to its own handler. A moderator who sends `/tcunban`
 during ban proof collection therefore unbans the target instead of silently
 cancelling the ban, while re-entering the same command still ends the previous
-flow. Commands a module adds must be listed in `_ALL_COMMANDS` so they escape as
-well.
+flow. Commands are registered by `build_prefixed_filters()` and
+`build_prefixed_arg_filters()`; a command added through either builder escapes a
+flow automatically, so there is no separate list to maintain.
 
 ## Authorization and target resolution
 
