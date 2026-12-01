@@ -50,7 +50,17 @@ def parse_user_id_token(token: str) -> int | None:
     """
     if not _USER_ID_RE.fullmatch(token):
         return None
-    value = int(token)
+    # * Telegram user ids fit well below 20 decimal digits. A longer token is
+    # * invalid regardless of the interpreter's integer-conversion limit
+    # * (PYTHONINTMAXSTRDIGITS), so the bound is deterministic.
+    if len(token) > 20:
+        return None
+    try:
+        value = int(token)
+    except ValueError:
+        # * Python refuses integers beyond a few thousand digits, so an
+        # * overlong operator or user token is invalid instead of a crash.
+        return None
     return value if value > 0 else None
 
 

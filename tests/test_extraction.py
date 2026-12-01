@@ -432,6 +432,9 @@ def test_parse_user_id_token_rejects_chats_and_malformed_tokens() -> None:
     assert ex.parse_user_id_token("--100") is None
     assert ex.parse_user_id_token("4x2") is None
     assert ex.parse_user_id_token("0") is None
+    # * Python rejects an integer conversion beyond a few thousand digits;
+    # * a pasted giant token is invalid input, not a handler crash.
+    assert ex.parse_user_id_token("1" * 5000) is None
 
 
 def test_a_negative_chat_id_is_not_a_moderation_target(monkeypatch) -> None:
