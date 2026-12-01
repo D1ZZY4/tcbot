@@ -30,6 +30,7 @@ from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -153,25 +154,58 @@ def main() -> int:
         apply_schema(conn)
 
     missing: list[str] = []
-    with scoped_engine.begin() as conn:
-        for statement in _SETUP:
-            conn.execute(text(statement))
-        for label, statement in _PROBES:
-            savepoint = conn.begin_nested()
-            try:
+    unexpected: list[str] = []
+    try:
+        with scoped_engine.begin() as conn:
+            for statement in _SETUP:
                 conn.execute(text(statement))
-                print(f"{label}: NO ERROR")
-                missing.append(label)
-            except Exception as exc:
-                first = str(exc).splitlines()[0]
-                print(f"{label}: {first}")
-            savepoint.rollback()
-    scoped_engine.dispose()
-    if missing:
-        print(
-            f"{len(missing)} guard(s) did not fire: {', '.join(missing)}",
-            file=sys.stderr,
-        )
+            for label, statement in _PROBES:
+                savepoint = conn.begin_nested()
+                try:
+                    conn.execute(text(statement))
+                    print(f"{label}: NO ERROR")
+                    missing.append(label)
+                except Exception as exc:
+                    first = str(exc).splitlines()[0]
+                    orig = getattr(exc, "orig", exc)
+                    # * Only a deliberate guard refusal counts as the guard
+                    # * firing. A broken probe (undefined column, syntax
+                    # * error) must fail the check instead of printing a
+                    # * false success. The class name avoids a dependency on
+                    # * the driver's optional type stubs.
+                    if type(orig).__name__ in {
+                        "RaiseError",
+                        "CheckViolation",
+                    } or isinstance(exc, IntegrityError):
+                        print(f"{label}: {first}")
+                    else:
+                        print(
+                            f"{label}: unexpected probe failure: {first}",
+                            file=sys.stderr,
+                        )
+                        unexpected.append(label)
+                finally:
+                    savepoint.rollback()
+    finally:
+        scoped_engine.dispose()
+        cleanup = create_engine(normalize_database_url(url), pool_pre_ping=True)
+        try:
+            with cleanup.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{PROBE_SCHEMA}" CASCADE'))
+        finally:
+            cleanup.dispose()
+    if missing or unexpected:
+        if missing:
+            print(
+                f"{len(missing)} guard(s) did not fire: {', '.join(missing)}",
+                file=sys.stderr,
+            )
+        if unexpected:
+            print(
+                f"{len(unexpected)} probe(s) failed unexpectedly: "
+                f"{', '.join(unexpected)}",
+                file=sys.stderr,
+            )
         return 1
     return 0
 

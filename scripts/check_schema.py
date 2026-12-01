@@ -348,7 +348,8 @@ def main() -> int:
     # * of the deployment.
     admin = create_engine(normalize_database_url(url), pool_pre_ping=True)
     with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{CHECK_SCHEMA}"'))
+        conn.execute(text(f'DROP SCHEMA IF EXISTS "{CHECK_SCHEMA}" CASCADE'))
+        conn.execute(text(f'CREATE SCHEMA "{CHECK_SCHEMA}"'))
     admin.dispose()
 
     engine = create_engine(normalize_database_url(scoped), pool_pre_ping=True)
@@ -356,6 +357,12 @@ def main() -> int:
         failures = _check(engine)
     finally:
         engine.dispose()
+        cleanup = create_engine(normalize_database_url(url), pool_pre_ping=True)
+        try:
+            with cleanup.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{CHECK_SCHEMA}" CASCADE'))
+        finally:
+            cleanup.dispose()
 
     if failures:
         for failure in failures:
