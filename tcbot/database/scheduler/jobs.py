@@ -7,13 +7,11 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, text
+from sqlalchemy import text
 
 from tcbot import cfg
-from tcbot.database.base import chat_members
 from tcbot.database.cache import (
     effective_role_cache,
     user_locale_cache,
@@ -46,9 +44,6 @@ _ERASURE_OP_TIMEOUT_S: float = 120.0
 # * The daily cleanup runs the erasure sweep as well, so its combined run
 # * has to allow the erasure budget even though the expiry one is shorter.
 _DAILY_CLEANUP_TIMEOUT_S: float = max(_EXPIRE_OP_TIMEOUT_S, _ERASURE_OP_TIMEOUT_S)
-# * How long a cached profile is kept before the daily cleanup drops it.
-# * It replaces the TTL pruning the MongoDB deployment did on its own.
-_MEMBER_CACHE_EXPIRE_DAYS: int = 90
 
 
 async def expire_due_decisions() -> None:
@@ -180,31 +175,18 @@ async def expire_old_warns(warn_expiry_days: int) -> None:
 
 
 async def expire_stale_records() -> None:
-    """Delete the rows PostgreSQL cannot expire on its own.
+    """Process the erasure queue and leave other retention to its policy.
 
-    The membership cache is the only table that grows without bound: the
-    query that reads it filters on the last sighting, so a stale row is
-    only storage. The erasure queue is processed here as well, so an
-    account the user deleted on Telegram is anonymized even when the
-    scheduler was down.
-
-    Called daily by APScheduler.
+    Table retention, including the membership cache, is owned by the
+    operator-tunable ``retention_policies`` rows and the
+    ``retention.sweep`` job. A second hardcoded membership delete here
+    made that policy ineffective. The erasure queue still runs in this
+    daily job so an account the user deleted on Telegram is anonymized
+    even when another scheduled job was down.
     """
     try:
         async with asyncio.timeout(_DAILY_CLEANUP_TIMEOUT_S):
-            # * The two sweeps touch different tables, so they run
-            # * concurrently and the run waits for both.
-            members_res, erasures_res = await asyncio.gather(
-                run_transaction(
-                    _cleanup_members,
-                    timeout=None,
-                ),
-                # * The transaction carries its own timeout, so it has to
-                # * be switched off here as well: the run-level timeout
-                # * is the bound that applies to the sweep.
-                _run_erasure_sweep(),
-                return_exceptions=True,
-            )
+            erasures_res = await _run_erasure_sweep()
     except TimeoutError:
         log.exception(
             "Stale record cleanup timed out after %ds; no cleanup completed.",
@@ -214,24 +196,22 @@ async def expire_stale_records() -> None:
             "Stale record cleanup timed out: nothing expired; see errors above."
         ) from None
     # ! CRITICAL: a cancelled cleanup must propagate, not report success.
-    throw_if_cancelled((members_res, erasures_res))
+    throw_if_cancelled((erasures_res,))
     erased, erased_ids = _erasure_result(erasures_res)
     # * The invalidation runs before the failure verdict. The erasure and
     # * the membership delete are separate transactions, so a failed
     # * membership delete must not keep an erased name served from the two
     # * cache layers for the whole TTL.
     _invalidate_erased(erased_ids)
-    failures = [r for r in (members_res, erasures_res) if isinstance(r, BaseException)]
+    failures = [r for r in (erasures_res,) if isinstance(r, BaseException)]
     if failures:
         for failure in failures:
             log.error("Stale record cleanup failed: %s", failure, exc_info=failure)
         raise RuntimeError(
             "Stale record cleanup incomplete; see errors above."
         ) from failures[0]
-    removed = members_res if isinstance(members_res, int) else 0
     log.info(
-        "Stale record cleanup: removed %d stale memberships and processed %d erasures.",
-        removed,
+        "Stale record cleanup: processed %d erasures.",
         erased,
     )
 
@@ -281,29 +261,6 @@ def _invalidate_erased(user_ids: list[int]) -> None:
         user_mention_cache.invalidate(user_id)
         effective_role_cache.invalidate(user_id)
         user_locale_cache.invalidate(user_id)
-
-
-async def _cleanup_members(sess: AsyncSession) -> int:
-    """Delete stale membership rows under a cross-instance lock.
-
-    The cutoff comes from PostgreSQL ``now()`` because every stored sighting
-    is written by the database clock. A host-clock cutoff could delete a
-    membership early or keep a stale one for an extra retention window.
-    """
-    locked = await sess.scalar(
-        text("SELECT pg_try_advisory_xact_lock(hashtextextended(:scope, 0))"),
-        {"scope": advisory_scope(cfg.db_schema, "tcbot:cleanup:members")},
-    )
-    if not locked:
-        return 0
-    result = await sess.execute(
-        chat_members.delete().where(
-            chat_members.c.last_seen_at.isnot(None),
-            chat_members.c.last_seen_at
-            < func.now() - timedelta(days=_MEMBER_CACHE_EXPIRE_DAYS),
-        )
-    )
-    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def _sweep_erasures(sess: AsyncSession) -> tuple[int, list[int]]:

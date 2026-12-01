@@ -121,7 +121,7 @@ UTC is explicit.
 | `tcbot.notification_worker` | 5 min | Retry due review-card edits once. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.retention_daily` | 24 h | Apply schema retention policies. |
-| `tcbot.stale_cleanup_daily` | 24 h | Delete stale memberships and drain erasures. |
+| `tcbot.stale_cleanup_daily` | 24 h | Drain erasures; table retention is owned by `tcbot.retention_daily`. |
 
 pg_cron is opt-in through `PG_CRON_ENABLED` and only used when the extension
 exists. Its job names match the `scheduled_jobs` registry keys. When pg_cron owns

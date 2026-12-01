@@ -244,7 +244,7 @@ storage layer never imports Telegram delivery modules.
 | `tcbot.notification_worker` | 5 min | Retry due review-card edits once. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.retention_daily` | 24 h | Apply schema retention policies. |
-| `tcbot.stale_cleanup_daily` | 24 h | Delete stale memberships and drain erasures. |
+| `tcbot.stale_cleanup_daily` | 24 h | Drain erasures; table retention is owned by `tcbot.retention_daily`. |
 
 Retired schedule IDs removed on every startup are `tcbot.warn_expiry_daily`,
 `tcbot.db_cleanup_weekly`, and `tcbot.enforcement_sync`. A persisted row whose
@@ -286,8 +286,7 @@ flowchart TD
     L --> F1[expire_due_moderation_actions_and_queue_revokes]
     L --> F2[expire_due_role_assignments_and_audit]
     F1 --> R[Revoke runs queued in the same transaction]
-    C[expire_stale_records] --> C1[Delete chat_members older than 90 days]
-    C --> C2[Drain up to 25 erasure requests]
+    C[expire_stale_records] --> C2[Drain up to 25 erasure requests]
     C2 --> I[Invalidate mention, role, and locale caches after commit]
     RET[sweep_retention] --> J[run_scheduled_job with a day-scoped run key]
     J --> REC[Record the run in scheduled_job_runs]
