@@ -19,6 +19,7 @@ from tcbot.utils.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
+from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich
@@ -164,7 +165,9 @@ class _AsyncRateLimiter:
         if r is None or not db.redis_client.client_is_usable():
             return self._local.check(uid)
 
-        key = f"rl:{self._prefix}:{uid}"
+        # * The key is scoped to the deployment schema like every L2 cache
+        # * key: two deployments sharing one Redis must not share a quota.
+        key = f"rl:{cfg.db_schema}:{self._prefix}:{uid}"
         now = time.time()
         # * nanosecond timestamp string as unique member - avoids ZADD collision
         member = str(time.time_ns())
