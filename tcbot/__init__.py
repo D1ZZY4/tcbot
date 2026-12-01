@@ -159,7 +159,9 @@ def parse_chat_id(raw: str) -> tuple[int, int | None]:
         if "/" in raw:
             chat_str, thread_str = raw.split("/", 1)
             chat_id = _parse_decimal(chat_str)
-            if chat_id is None:
+            if chat_id is None or chat_id == 0:
+                # * A thread cannot belong to an unset chat; keep the tuple
+                # * internally consistent instead of pairing 0 with a thread.
                 return 0, None
             thread_id = _parse_decimal(thread_str)
             if thread_id is None:
@@ -250,7 +252,12 @@ def _int_from_env(
     maximum: int | None = None,
 ) -> int:
     """Read an integer env var, returning default on bad or out-of-range values."""
-    raw = os.getenv(key, str(default))
+    raw = os.getenv(key, "").strip()
+    if not raw:
+        # * An optional secret exported as an empty string means "unset",
+        # * not an invalid integer. Deployment runners export every optional
+        # * variable, so warning here produced one line per unset setting.
+        return default
     value = _parse_decimal(raw)
     if value is None:
         log.warning("Invalid integer for %s, using %d.", key, default)
@@ -307,8 +314,11 @@ def _bool_from_env(key: str, *, default: bool = False) -> bool:
 
 
 def _parse_log_level(raw: str) -> int:
-    """Resolve a log-level name; unknown names fall back to INFO."""
-    level = _LOG_LEVELS.get(raw.strip().upper())
+    """Resolve a log-level name; blank or unknown names fall back to INFO."""
+    text = raw.strip()
+    if not text:
+        return _LOG_LEVELS["INFO"]
+    level = _LOG_LEVELS.get(text.upper())
     if level is not None:
         return level
     log.warning("Invalid LOG_LEVEL '%s', defaulting to INFO.", raw)

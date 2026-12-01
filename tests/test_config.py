@@ -17,7 +17,9 @@ from tcbot import (
     DB_SCHEMAS,
     Configs,
     _db_schema_from_env,
+    _int_from_env,
     _parse_decimal,
+    _parse_log_level,
     cfg,
     parse_chat_id,
     parse_list,
@@ -281,6 +283,15 @@ def test_module_level_cfg_exposes_the_parsed_config() -> None:
     assert cfg.mtproto_enabled == (cfg.api_id > 0 and bool(cfg.api_hash))
 
 
+def test_an_empty_optional_setting_uses_its_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An exported-but-empty optional variable means unset, not invalid."""
+    monkeypatch.setenv("ZZ_EMPTY_INT", "")
+    assert _int_from_env("ZZ_EMPTY_INT", 5) == 5
+    assert _parse_log_level("") == 20
+
+
 def test_parse_helpers_keep_their_contract() -> None:
     """The exported parsing helpers keep their documented behaviour."""
     assert parse_list("") == []
@@ -288,6 +299,9 @@ def test_parse_helpers_keep_their_contract() -> None:
     assert parse_list("a, b") == ["a", "b"]
     assert parse_port("") == 5000
     assert parse_chat_id("") == (0, None)
+    # * A thread cannot be paired with an unset chat.
+    assert parse_chat_id("0/5") == (0, None)
+    assert parse_chat_id("-100123/5") == (-100123, 5)
 
 
 def test_parse_list_drops_blank_entries_in_both_forms() -> None:

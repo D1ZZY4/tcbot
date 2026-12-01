@@ -512,6 +512,7 @@ def main() -> None:
         set_text_scrubber(report.scrub_text)
         _init_sentry()
         log.info("Starting %s bot (Kurigram polling)...", cfg.community_name)
+        stage = "credentials"
         if not cfg.mtproto_enabled:
             raise RuntimeError(
                 "API_ID/API_HASH are required for the Kurigram client; refusing to boot."
