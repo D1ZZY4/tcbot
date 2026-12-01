@@ -10,7 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING, cast
 
 from tcbot import database as db
-from tcbot.modules.helper import decorators, extraction, guards, identity
+from tcbot.modules.helper import decorators, extraction, guards, identity, targets
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.guards import resolve_and_check
 from tcbot.modules.helper.handlers import MessageHandler
@@ -76,6 +76,10 @@ async def cmd_unban(ctx: Ctx) -> None:
             log_label="cmd_unban re-entry",
             parse_mode=None,
         )
+        return
+    if not await targets.require_moderation_supergroup(
+        msg, locale, log_prefix="cmd_unban"
+    ):
         return
     if not await guards.require_federation_origin(
         msg,

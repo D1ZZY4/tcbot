@@ -9,11 +9,11 @@ Callback-only panels are listed at the end.
 
 | Module | Commands | Access | Origin |
 |---|---|---|---|
-| `bans.py` | `/tcban`, `/tcb` | Developer and above | Bot DM, connected or primary group. |
-| `unban.py` | `/tcunban`, `/tcunb` | Developer and above | Bot DM, connected or primary group. |
-| `kick.py` | `/tckick`, `/tck` | Moderator and above | Connected or primary group. |
-| `mute.py` | `/tcmute`, `/tcm`, `/tcunmute`, `/tcunm`, `/tcum` | Moderator and above | Connected or primary group. |
-| `warns.py` | `/tcwarn`, `/tcw`, `/tcunwarn`, `/tcunw`, `/warns`, `/warnlist`, `/resetwarns`, `/clearwarns` | Moderator and above | Connected or primary group for writes; history is read-only. |
+| `bans.py` | `/tcban`, `/tcb` | Developer and above | Bot DM, connected or primary supergroup/forum. |
+| `unban.py` | `/tcunban`, `/tcunb` | Developer and above | Bot DM, connected or primary supergroup/forum. |
+| `kick.py` | `/tckick`, `/tck` | Moderator and above | Connected or primary supergroup/forum. |
+| `mute.py` | `/tcmute`, `/tcm`, `/tcunmute`, `/tcunm`, `/tcum` | Moderator and above | Connected or primary supergroup/forum. |
+| `warns.py` | `/tcwarn`, `/tcw`, `/tcunwarn`, `/tcunw`, `/warns`, `/warnlist`, `/resetwarns`, `/clearwarns` | Moderator and above | Connected or primary supergroup/forum for writes; history is read-only. |
 | `check.py` | `/check`, `/c`, `/checkme`, `/cme` | Anyone | Any chat. |
 | `appeals.py` | `/start appeal_<ref>` deep link, `#appeal` in the main group, appeal review callbacks | Banned member or staff reviewer | Deep link is private; group tag requires the primary group. |
 
@@ -21,7 +21,7 @@ Callback-only panels are listed at the end.
 
 | Module | Commands | Access | Origin |
 |---|---|---|---|
-| `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group administrator; event driven | Group only. |
+| `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group administrator; event driven | Supergroup or forum only. |
 | `disconnecting.py` | `/tcdisconnect`, `/tcdiscon`, `/rmtc` | Group creator or federation staff | In-group or numeric chat id. |
 | `groups.py` | `/tcgroups`, `/tcg` | Anyone | Bot DM or group. |
 

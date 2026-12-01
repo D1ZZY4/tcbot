@@ -194,6 +194,28 @@ async def classify_and_load_role(
     return ident_r, role_r
 
 
+async def require_moderation_supergroup(
+    msg: Message, locale: str | None, *, log_prefix: str
+) -> bool:
+    """Return False after replying when the origin is a basic group.
+
+    Telegram applies a basic group's restriction list to every member and
+    its ban method only removes the member, so a per-user federation ban or
+    mute cannot be enforced there. Refusing before resolution keeps the
+    decision table free of actions that can never land.
+    """
+    chat_type = getattr(getattr(msg, "chat", None), "type", None)
+    if getattr(chat_type, "value", chat_type) != "group":
+        return True
+    await reply_rich(
+        msg,
+        replies.err_supergroup_only(locale, plain=True),
+        log_label=f"{log_prefix} supergroup-required",
+        parse_mode=None,
+    )
+    return False
+
+
 async def resolve_staff_target(
     ctx: Ctx,
     *,
@@ -217,6 +239,8 @@ async def resolve_staff_target(
     if msg is None or admin is None or msg.chat is None:
         return None
     locale = await locale_for_update(ctx)
+    if not await require_moderation_supergroup(msg, locale, log_prefix=log_prefix):
+        return None
     if not await guards.require_federation_origin(
         msg,
         chat_id=chat_id_of(msg.chat),
@@ -284,6 +308,8 @@ async def resolve_mod_target(
     if msg is None or admin is None or msg.chat is None or ctx.user_data is None:
         return None
     locale = await locale_for_update(ctx)
+    if not await require_moderation_supergroup(msg, locale, log_prefix=log_prefix):
+        return None
     if not await guards.require_federation_origin(
         msg,
         chat_id=chat_id_of(msg.chat),

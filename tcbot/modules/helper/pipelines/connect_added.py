@@ -102,18 +102,37 @@ class ConnectionAddedMixin:
             # * before the greeting module's enforcement handler sees it.
             raise ContinuePropagation()
         chat = cmc.chat
-        if getattr(chat.type, "value", chat.type) not in (
-            "group",
-            "supergroup",
-            "forum",
-        ):
-            return
-        locale = await locale_for_update(ctx)
         new_member = cmc.new_chat_member
         if new_member is None:
             return
         new_status = new_member.status
         old_status = cmc.old_chat_member.status if cmc.old_chat_member else None
+        chat_type = getattr(chat.type, "value", chat.type)
+        if chat_type not in ("supergroup", "forum") and new_status not in (
+            ChatMemberStatus.LEFT,
+            ChatMemberStatus.BANNED,
+        ):
+            # * A basic group cannot enforce per-user bans or mutes, and a
+            # * channel has no member list. Tell the owner once when the bot
+            # * arrives, then leave the chat alone. A removal still runs the
+            # * cleanup below, so a legacy basic-group row cannot become a
+            # * ghost fan-out target.
+            if chat_type == "group" and new_status in (
+                ChatMemberStatus.MEMBER,
+                ChatMemberStatus.ADMINISTRATOR,
+            ):
+                with contextlib.suppress(Exception):
+                    await send_text(
+                        ctx.bot,
+                        chat_id_of(chat),
+                        t(
+                            "connecting.state.supergroup_required",
+                            await locale_for_update(ctx),
+                            plain=True,
+                        ),
+                    )
+            return
+        locale = await locale_for_update(ctx)
         by_user = cmc.from_user
         if new_status in (ChatMemberStatus.LEFT, ChatMemberStatus.BANNED):
             # * Read before writing: a concurrent deactivate would answer the

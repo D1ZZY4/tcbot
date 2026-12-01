@@ -70,6 +70,11 @@ def err_group_only(locale: str | None = None, *, plain: bool) -> str:
     return t("common.err.group_only", locale, plain=plain)
 
 
+def err_supergroup_only(locale: str | None = None, *, plain: bool) -> str:
+    """Refusal for a basic group that cannot enforce federation restrictions."""
+    return t("common.err.supergroup_only", locale, plain=plain)
+
+
 def err_no_connected_groups(locale: str | None = None, *, plain: bool) -> str:
     """Empty federation notice in the render locale."""
     return t("common.err.no_connected_groups", locale, plain=plain)

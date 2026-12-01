@@ -310,7 +310,7 @@ def test_recheck_executor_rank_propagates_cancellation(
 
 def _update_ctx() -> tuple[Any, Any]:
     msg = SimpleNamespace(
-        chat=SimpleNamespace(type="group", id=-1001),
+        chat=SimpleNamespace(type="supergroup", id=-1001),
         text="/tcban 22 spam",
     )
     admin = SimpleNamespace(id=11, first_name="Admin")

@@ -51,6 +51,7 @@ anon_admin = "Send /tcconnect from your own account, not as the anonymous group 
 pending_request = "A connect request for this group is already pending."
 primary_group = "This is the main group of the federation. The main group is not connected via /tcconnect."
 infrastructure_chat = "This is a deployment chat (main group, main channel, proof archive, logs, or appeals) and is not connected to the federation."
+supergroup_required = "This is a basic group. Federation moderation needs a supergroup, so upgrade the group first; Telegram keeps the chat history when it converts."
 connect_failed = "Failed to connect the group. Please try again."
 connected = "This group is now connected to {community}. Authorized staff can use federation commands here."
 connected_blind = "This group is now connected to {community}. WARNING: the ban/mute list was not replayed in full. The bot will retry the remaining restrictions automatically."

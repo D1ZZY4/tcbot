@@ -7,7 +7,9 @@ pipelines: [Roles](roles.md), [Persistence](persistence.md),
 
 ## `/tcconnect` manual flow
 
-`cmd_tcconnect()` is group-only and refuses channels. Telegram administrator
+`cmd_tcconnect()` accepts a supergroup or a forum and refuses a basic group
+and a channel. A basic group has no per-user ban or mute primitive, so it must
+be upgraded before it can enforce federation decisions. Telegram administrator
 rights in the group are the authorization, so there is no separate federation
 approval step. The handler gathers four independent checks in one round trip:
 the sender's membership, `is_connected(fresh=True)`, `get_pending()`, and the
@@ -15,8 +17,9 @@ bot's membership. Database failures fail closed.
 
 ```mermaid
 flowchart TD
-    CMD[/tcconnect in group] --> TYPE{group, supergroup, or forum}
-    TYPE -->|no| NO[Reply group only]
+    CMD[/tcconnect in group] --> TYPE{supergroup or forum}
+    TYPE -->|basic group| BASIC[Reply upgrade-to-supergroup notice]
+    TYPE -->|channel or other| NO[Reply group only]
     TYPE -->|yes| INFRA{Infrastructure chat}
     INFRA -->|yes| NO
     INFRA -->|no| ANON{Anonymous admin}
@@ -43,7 +46,7 @@ native welcome message.
 
 | Guard | Source | Outcome on failure |
 |---|---|---|
-| Chat type | `cmd_tcconnect` | Refuse with a group-only reply. |
+| Chat type | `cmd_tcconnect` | A basic group gets the upgrade notice; a channel or other type gets the group-only reply. |
 | Infrastructure chat | `cfg.is_infrastructure_chat` | Refuse; log, proof, appeal, and main destinations are not managed groups. |
 | Anonymous admin | `identity.is_anon_admin` | Refuse; the placeholder name cannot be attributed. |
 | Sender role | `get_chat_member` with lookup timeout | Administrator or Owner required. |
@@ -55,12 +58,15 @@ native welcome message.
 ## Bot-added flow
 
 `on_bot_added()` handles `MY_CHAT_MEMBER` updates and is the single owner of
-bot-added, promoted, demoted, and removed handling.
+bot-added, promoted, demoted, and removed handling. A removal still runs the
+connection cleanup for a basic group so a legacy row cannot become a ghost
+fan-out target.
 
 ```mermaid
 flowchart TD
-    E[MY_CHAT_MEMBER update] --> TYPE{group, supergroup, or forum}
-    TYPE -->|no| IGNORE[Ignore]
+    E[MY_CHAT_MEMBER update] --> TYPE{supergroup or forum}
+    TYPE -->|basic group added| NOTICE[Reply upgrade-to-supergroup notice]
+    TYPE -->|channel or other| IGNORE[Ignore]
     TYPE -->|yes| ST{New bot status}
     ST -->|LEFT or BANNED| DEACT[deactivate_group, remove_pending, optional log]
     ST -->|DEMOTED| WARN[Admin-rights-lost warning to mod log]

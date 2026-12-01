@@ -33,16 +33,19 @@ material, not a claim that MTProto grants privileges.
 4. **Chat authorization.** Telegram still checks membership, the exact
    administrator right, target state, and account-level flood or privacy rules.
    A raw call cannot supply a missing `ban_users`, `delete_messages`, or
-   `invite_users` right.
+   `invite_users` right. The installed 2.2.28 source routes a basic-group ban to
+   `messages.DeleteChatUser` and every mute, unmute, and unban to
+   `channels.EditBanned`, so federation per-user moderation is only available
+   in a supergroup or channel; the bot refuses to connect a basic group.
 
 ## Method capability matrix
 
 | Operation | Wrapper used here | Raw TL method | Identity | Telegram-side checks |
 |---|---|---|---|---|
 | Ban in supergroup/channel | `telegram_actions.ban_member` | `channels.editBanned` with a fully resolved target peer | users and bots | `CHAT_ADMIN_REQUIRED`, `PEER_ID_INVALID`, `USER_ADMIN_INVALID`, `INPUT_USER_DEACTIVATED`, `BANNED_RIGHTS_INVALID`, plus universal `FLOOD_WAIT_X` |
-| Ban in basic group | `telegram_actions.ban_member` | `messages.deleteChatUser` | users and bots | `CHAT_ADMIN_REQUIRED`, `CHAT_ID_INVALID` |
-| Unban / kick rejoin | `telegram_actions.unban_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; no `only_if_banned` option in this version |
-| Mute / unmute | `telegram_actions.mute_member` / `unmute_member` | `channels.editBanned` with `ChatBannedRights` | users and bots | same `editBanned` family; finite durations must be at least 30 seconds |
+| Ban in basic group | wrapper exists (`messages.deleteChatUser`) but is **not used** | `messages.DeleteChatUser` | users and bots | `CHAT_ADMIN_REQUIRED`, `CHAT_ID_INVALID`. A basic-group "ban" only removes the member and cannot prevent a rejoin, so the bot refuses to connect a basic group. |
+| Unban / kick rejoin | `telegram_actions.unban_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; no `only_if_banned` option in this version. A basic group is refused because `EditBanned` needs a channel peer. |
+| Mute / unmute | `telegram_actions.mute_member` / `unmute_member` | `channels.editBanned` with `ChatBannedRights` | users and bots | same `editBanned` family; finite durations must be at least 30 seconds. Per-user restrictions are not available in a basic group, which is why it is refused. |
 | Promote Telegram admin | `Client.promote_chat_member` exists but is **not called** | `channels.editAdmin` | users and bots | `BOT_CHANNELS_NA`, `BOT_GROUPS_BLOCKED`, `ADMIN_RANK_INVALID`, rights errors |
 | Read one member | `Client.get_chat_member` | `channels.getParticipant` / `messages.getFullChat` | users and bots | `USER_NOT_PARTICIPANT`, `CHAT_ADMIN_REQUIRED` |
 | Resolve username | `Client.invoke` | `contacts.ResolveUsername` | users and bots | read-only lookup; no chat admin right involved |

@@ -15,7 +15,6 @@ from tcbot import database as db
 from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import (
-    MY_CHAT_MEMBER,
     CallbackQueryHandler,
     ChatMemberHandler,
     MessageHandler,
@@ -89,14 +88,21 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
     if chat is None or user is None or msg is None:
         return
 
-    # * A connected destination is a group, a supergroup, or a forum. A
-    # * channel has no member list to moderate, so it is refused before any
-    # * Telegram or database work.
-    if getattr(chat.type, "value", chat.type) not in (
-        "group",
-        "supergroup",
-        "forum",
-    ):
+    # * A connected destination is a supergroup or a forum. A basic group has
+    # * no per-user ban or mute primitive (Telegram applies basic-group
+    # * restrictions to every member), so it cannot enforce federation
+    # * decisions; a channel has no member list at all. Both are refused
+    # * before any Telegram or database work.
+    chat_type = getattr(chat.type, "value", chat.type)
+    if chat_type == "group":
+        await reply_rich(
+            msg,
+            replies.err_supergroup_only(locale, plain=True),
+            log_label="cmd_tctc supergroup-required",
+            parse_mode=None,
+        )
+        return
+    if chat_type not in ("supergroup", "forum"):
         await reply_rich(
             msg,
             replies.err_group_only(locale, plain=True),
@@ -291,7 +297,7 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
 _CONNECT_CMDS = build_prefixed_filters("tcconnect") | build_prefixed_filters("tccon")
 
 __handlers__ = [
-    ChatMemberHandler(connection.on_bot_added, MY_CHAT_MEMBER),
+    ChatMemberHandler(connection.on_bot_added),
     MessageHandler(_CONNECT_CMDS, cmd_tcconnect),
     CallbackQueryHandler(
         connection.on_join_decision,

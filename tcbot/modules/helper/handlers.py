@@ -153,17 +153,12 @@ def CallbackQueryHandler(callback: Any, pattern: str | None = None) -> Handler:
     )
 
 
-def ChatMemberHandler(callback: Any, *args: Any, **kwargs: Any) -> Handler:
+def ChatMemberHandler(callback: Any) -> Handler:
     """Build a Kurigram chat-member-updated handler."""
     return _ChatMemberUpdatedHandler(_wrap(callback))
 
 
-# * Registration sites use these labels to distinguish the two member events.
-CHAT_MEMBER = "chat_member"
-MY_CHAT_MEMBER = "my_chat_member"
-
-
-def ChatJoinRequestHandler(callback: Any, *args: Any, **kwargs: Any) -> Handler:
+def ChatJoinRequestHandler(callback: Any) -> Handler:
     """Build a Kurigram chat-join-request handler."""
     return _ChatJoinRequestHandler(_wrap(callback))
 

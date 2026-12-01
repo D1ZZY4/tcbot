@@ -20,7 +20,6 @@ from tcbot.database.types import as_int
 from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx, bot_identity, chat_id_of, display_name
 from tcbot.modules.helper.handlers import (
-    CHAT_MEMBER,
     ChatJoinRequestHandler,
     ChatMemberHandler,
     MessageHandler,
@@ -993,7 +992,7 @@ _MIGRATE_FILTER = filters.create(
 
 __handlers__ = [
     ChatJoinRequestHandler(on_join_request),
-    ChatMemberHandler(on_join_request_approved, CHAT_MEMBER),
+    ChatMemberHandler(on_join_request_approved),
     MessageHandler(filters.new_chat_members, on_new_member),
     MessageHandler(filters.left_chat_member, on_left_member),
     MessageHandler(_MIGRATE_FILTER, on_chat_migration),

@@ -51,6 +51,7 @@ anon_admin = "Kirim /tcconnect dari akunmu sendiri, bukan sebagai admin anonim g
 pending_request = "Permintaan connect untuk grup ini sudah tertunda."
 primary_group = "Ini grup utama federasi. Grup utama tidak dihubungkan via /tcconnect."
 infrastructure_chat = "Ini chat infrastruktur deployment (grup utama, kanal utama, arsip bukti, log, atau banding) dan tidak dihubungkan ke federasi."
+supergroup_required = "Ini grup dasar. Moderasi federasi membutuhkan supergrup, jadi tingkatkan grup dulu; Telegram menyimpan riwayat chat saat konversi."
 connect_failed = "Gagal menghubungkan grup. Coba lagi."
 connected = "Grup ini sekarang terhubung ke {community}. Staf berwenang bisa memakai perintah federasi di sini."
 connected_blind = "Grup ini sekarang terhubung ke {community}. PERINGATAN: daftar ban/mute tidak diputar sepenuhnya. Bot akan mencoba ulang pembatasan yang tersisa secara otomatis."
