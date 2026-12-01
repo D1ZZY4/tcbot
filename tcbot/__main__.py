@@ -396,8 +396,8 @@ def register_handlers(client: Client) -> None:
 
 async def _shutdown_step(
     label: str, step: Callable[[], Awaitable[None]]
-) -> asyncio.CancelledError | None:
-    """Run one teardown step, returning cancellation instead of ending teardown."""
+) -> BaseException | None:
+    """Run one teardown step, returning a fatal signal instead of ending teardown."""
     try:
         await step()
     except asyncio.CancelledError as exc:
@@ -405,6 +405,12 @@ async def _shutdown_step(
         return exc
     except Exception as exc:
         log.warning("Shutdown step %s failed (non-fatal): %s", label, exc)
+    except BaseException as exc:
+        # * A second SIGINT or SIGTERM surfaces as KeyboardInterrupt or
+        # * SystemExit. The remaining drains and the database close must still
+        # * run; the first signal is re-raised once teardown is complete.
+        log.warning("Shutdown step %s interrupted; continuing teardown.", label)
+        return exc
     return None
 
 
@@ -416,7 +422,7 @@ async def _shutdown_subsystems() -> None:
     # * Release the shared MTProto lease before the long drains: the runner's
     # * graceful-stop window can expire during a proof flush, and a lease
     # * released afterwards strands the session until its TTL expires.
-    cancelled: asyncio.CancelledError | None = None
+    cancelled: BaseException | None = None
     steps: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
         ("MTProto lease", mtproto_mod.stop),
         ("dispatcher", shutdown_dispatcher),
