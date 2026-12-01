@@ -683,7 +683,7 @@ async def on_demote_confirm(ctx: Ctx) -> None:
         )
         return
 
-    role_label = db.users_roles.role_label(target_role)
+    role_label = db.users_roles.role_label(live_target_role)
     await safe_edit_cb(
         q,
         t(
