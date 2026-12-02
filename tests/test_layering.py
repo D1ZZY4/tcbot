@@ -284,10 +284,36 @@ def test_database_stays_below_the_runtime_workers() -> None:
     )
 
 
-def test_workers_do_not_import_command_modules_or_conversation_flows() -> None:
-    """A worker owns background delivery, not a command or a conversation."""
+def test_workers_do_not_import_command_modules() -> None:
+    """A worker owns background delivery, not a command handler."""
     offenders = _command_import_offenders(_TCBOT_ROOT / "workers")
     assert not offenders, "workers must not import a command module:" + _report(
+        offenders
+    )
+
+
+def test_workers_do_not_import_conversation_flows() -> None:
+    """A worker must not enter a conversation state machine or executor.
+
+    Workers may import shared action helpers such as ``demote_actions`` and the
+    error exception leaf, but not the conversation, executor, step, or panel
+    modules that own a user-facing flow. The previous layering test claimed
+    this guarantee while checking only command modules.
+    """
+    pipelines = _TCBOT_ROOT / "modules" / "helper" / "pipelines"
+    flows = {
+        f"tcbot.modules.helper.pipelines.{path.stem}"
+        for path in pipelines.rglob("*.py")
+        if path.stem.endswith(("_conversation", "_executor", "_steps", "_panels"))
+    }
+    offenders: list[str] = []
+    for path in sorted((_TCBOT_ROOT / "workers").rglob("*.py")):
+        offenders.extend(
+            f"{path.relative_to(_TCBOT_ROOT)} imports {name}"
+            for name in _imported_names(path)
+            if name in flows or any(name.startswith(f"{flow}.") for flow in flows)
+        )
+    assert not offenders, "workers must not import a conversation flow:" + _report(
         offenders
     )
 

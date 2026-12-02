@@ -92,3 +92,50 @@ def test_a_connected_client_enters_the_polling_loop(
 
     assert idled == [True]
     assert alive_mod._polling_active is False
+
+
+def test_workers_are_configured_before_the_scheduler_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduler must receive workers that already hold the live bot.
+
+    The review-card and enforcement jobs resolve their bot through a module
+    global. Passing the callables into ``start()`` before configuring them
+    would register schedules that skip every tick because no bot is attached.
+    """
+    order: list[str] = []
+    idled: list[bool] = []
+    _stub_startup(monkeypatch, _Client(connected=True), idled)
+
+    async def _init(_client: Any) -> None:
+        order.append("init")
+
+    def _configure_enforcement(_client: Any) -> None:
+        order.append("configure_enforcement")
+
+    def _configure_review_cards(_client: Any) -> None:
+        order.append("configure_review_cards")
+
+    async def _sync() -> bool:
+        order.append("pg_cron")
+        return False
+
+    async def _start(*args: Any, **kwargs: Any) -> None:
+        order.append("scheduler")
+        _ = (args, kwargs)
+
+    monkeypatch.setattr(main_mod, "init_shared_subsystems", _init)
+    monkeypatch.setattr(main_mod, "configure_enforcement", _configure_enforcement)
+    monkeypatch.setattr(main_mod, "configure_review_cards", _configure_review_cards)
+    monkeypatch.setattr(pg_cron, "sync_schedules", _sync)
+    monkeypatch.setattr(sched_mod, "start", _start)
+
+    asyncio.run(main_mod._run_polling())
+
+    assert order == [
+        "init",
+        "configure_enforcement",
+        "configure_review_cards",
+        "pg_cron",
+        "scheduler",
+    ]
