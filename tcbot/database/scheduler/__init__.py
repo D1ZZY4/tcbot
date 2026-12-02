@@ -168,11 +168,15 @@ class _PreparedJobStore(SQLAlchemyJobStore):
 
 # * Dotted import paths retired by the moderation delivery consolidation.
 # * A persisted row is a pickle of the callable reference, so the purge scans
-# * the stored state instead of guessing from a job id. The two worker job ids
-# * stay the same; only rows that still name an old module are removed.
+# * the stored state instead of guessing from a job id. A callable reference is
+# * ``module:function``; the trailing colon matters because the live job id
+# * ``tcbot.notification_worker`` also appears inside the pickle. Without it,
+# * the marker would delete the healthy review-card schedule on every boot.
 _LEGACY_JOB_REFERENCES: tuple[bytes, ...] = (
     b"tcbot.modules.helper.pipelines.moderation_enforcement",
-    b"tcbot.notification_worker",
+    b"tcbot.notification_worker:",
+    b"tcbot.enforcement_worker:",
+    b"tcbot.modules.helper.pipelines.telegram_actions",
     b"tcbot.database.enforcement_ledger",
     b"tcbot.database.enforcement_sql",
     b"tcbot.database.enforcement_recovery",

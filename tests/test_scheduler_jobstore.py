@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import pickle
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from apscheduler.job import Job
 from apscheduler.jobstores.base import BaseJobStore, JobLookupError
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import (
@@ -91,8 +93,39 @@ def _reset_scheduler() -> None:
     asyncio.run(sched_mod.stop())
 
 
-def test_persisted_jobs_with_retired_callables_are_purged() -> None:
-    """A stored callable that names a removed module is deleted before load."""
+def _persisted_job_state(job_id: str, func_ref: str) -> bytes:
+    """Return the pickle APScheduler 3.11.3 stores for one job.
+
+    ``Job.__getstate__`` keeps the job id and the ``module:function`` callable
+    reference in the same payload. A purge marker that matches only the module
+    name therefore also matches the live job id, which is the collision this
+    regression test exists to prevent.
+    """
+    job = Job.__new__(Job)
+    job._scheduler = None
+    job.id = job_id
+    job.func = None
+    job.func_ref = func_ref
+    job.trigger = IntervalTrigger(minutes=5, timezone=sched_mod._SCHEDULER_TIMEZONE)
+    job.executor = "default"
+    job.args = ()
+    job.kwargs = {}
+    job.name = job_id
+    job.misfire_grace_time = 300
+    job.coalesce = True
+    job.max_instances = 1
+    job.next_run_time = None
+    return pickle.dumps(job)
+
+
+def test_persisted_jobs_purge_retired_callables_without_touching_live_workers() -> None:
+    """Only a retired callable reference is removed, never a live job id.
+
+    APScheduler stores the job id inside the pickled state, so a marker for
+    ``tcbot.notification_worker`` also matched the live ``tcbot.notification_worker``
+    row and deleted the healthy review-card schedule on every boot. The marker
+    now includes the ``:`` of the ``module:function`` reference.
+    """
     engine = create_engine("sqlite://")
     metadata = MetaData()
     table = Table(
@@ -102,17 +135,46 @@ def test_persisted_jobs_with_retired_callables_are_purged() -> None:
         Column("job_state", LargeBinary, nullable=False),
     )
     table.create(engine)
+    live_enforcement = _persisted_job_state(
+        "tcbot.enforcement_worker", "tcbot.workers.enforcement:run"
+    )
+    live_notification = _persisted_job_state(
+        "tcbot.notification_worker", "tcbot.workers.review_cards:run"
+    )
+    # * The live notification state really does contain the old marker bytes.
+    assert b"tcbot.notification_worker" in live_notification
     with engine.begin() as conn:
         conn.execute(
             table.insert(),
             [
+                {"id": "tcbot.enforcement_worker", "job_state": live_enforcement},
+                {"id": "tcbot.notification_worker", "job_state": live_notification},
                 {
-                    "id": "tcbot.enforcement_worker",
-                    "job_state": b"tcbot.modules.helper.pipelines.moderation_enforcement:run",
+                    "id": "tcbot.legacy.enforcement",
+                    "job_state": _persisted_job_state(
+                        "tcbot.legacy.enforcement",
+                        "tcbot.modules.helper.pipelines.moderation_enforcement:run",
+                    ),
                 },
                 {
-                    "id": "tcbot.notification_worker",
-                    "job_state": b"tcbot.workers.review_cards:run",
+                    "id": "tcbot.legacy.notification",
+                    "job_state": _persisted_job_state(
+                        "tcbot.legacy.notification", "tcbot.notification_worker:run"
+                    ),
+                },
+                {
+                    "id": "tcbot.legacy.enforcement_worker",
+                    "job_state": _persisted_job_state(
+                        "tcbot.legacy.enforcement_worker",
+                        "tcbot.enforcement_worker:run",
+                    ),
+                },
+                {
+                    "id": "tcbot.legacy.telegram_actions",
+                    "job_state": _persisted_job_state(
+                        "tcbot.legacy.telegram_actions",
+                        "tcbot.modules.helper.pipelines.telegram_actions:ban_member",
+                    ),
                 },
             ],
         )
@@ -122,7 +184,7 @@ def test_persisted_jobs_with_retired_callables_are_purged() -> None:
 
     with engine.connect() as conn:
         ids = set(conn.execute(select(table.c.id)).scalars())
-    assert ids == {"tcbot.notification_worker"}
+    assert ids == {"tcbot.enforcement_worker", "tcbot.notification_worker"}
 
 
 def _run_scheduler() -> None:

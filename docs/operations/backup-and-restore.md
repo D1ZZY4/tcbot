@@ -24,8 +24,9 @@ role assignments, moderation history, enforcement ledger tables, and
 `alembic_version`. The APScheduler job store
 (`apscheduler_jobs`) is also in the schema; restoring it is optional, because
 the bot reconciles schedules at startup. A restored row is reusable only while
-its stored callable reference still imports; an obsolete reference is dropped
-by APScheduler before reconciliation and the current schedule is registered.
+its stored callable reference still imports; an obsolete reference is purged by
+`_purge_legacy_jobs` before the scheduler loads the table, and the current
+schedule is then registered.
 
 Redis is a cache with no authoritative data. Do not back it up. After a Redis
 loss the bot repopulates L1 and L2 from PostgreSQL.

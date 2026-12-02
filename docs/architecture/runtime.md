@@ -116,8 +116,10 @@ APScheduler 3.11.3 runs an `AsyncIOScheduler` with a `SQLAlchemyJobStore` table
 `apscheduler_jobs` in the configured schema. Schedules are reconciled on startup
 by reading stored jobs in bulk and sweeping unknown ids with a second read, and
 UTC is explicit. Before the scheduler loads the table, a purge removes rows whose
-pickled callable still names a retired module; the two stable worker job ids are
-then re-registered with the current callables.
+pickled callable reference (`module:function`) still names a retired module; the
+marker deliberately excludes the job id, so the live `tcbot.notification_worker`
+row is never mistaken for the retired module of the same name. The two stable
+worker job ids are then re-registered with the current callables.
 
 | Job ID | Cadence | Purpose |
 |---|---|---|

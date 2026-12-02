@@ -279,13 +279,16 @@ storage layer never imports Telegram delivery modules.
 
 Retired schedule IDs removed on every startup are `tcbot.warn_expiry_daily`,
 `tcbot.db_cleanup_weekly`, and `tcbot.enforcement_sync`. Before the scheduler
-loads the table, persisted rows whose pickled callable still names a retired
-module are purged; the two stable worker ids are then re-registered with the
-current callables. After registration a second bulk read removes every stored id
-outside the known catalogue, so a resolvable legacy job cannot keep firing
-forever, and a transient removal refusal is retried before the boot reports
-ready. Upgrading an old job store therefore recreates the enforcement schedule
-with the current reference, and its fire time restarts from that boot.
+loads the table, persisted rows whose pickled callable reference
+(`module:function`) still names a retired module are purged; the marker excludes
+the job id, so the live `tcbot.notification_worker` schedule is not mistaken for
+the retired module of the same name. The two stable worker ids are then
+re-registered with the current callables. After registration a second bulk read
+removes every stored id outside the known catalogue, so a resolvable legacy job
+cannot keep firing forever, and a transient removal refusal is retried before
+the boot reports ready. Upgrading an old job store therefore recreates the
+enforcement schedule with the current reference, and its fire time restarts from
+that boot.
 
 pg_cron is opt-in through `PG_CRON_ENABLED` and only used when the extension
 exists. Its job names match the `scheduled_jobs` registry keys.
