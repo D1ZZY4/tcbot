@@ -11,9 +11,8 @@ from typing import Any
 
 import pytest
 
-from tcbot.modules.helper.pipelines import moderation_enforcement as enforcement
-from tcbot.notification_worker import _process_task
 from tcbot.utils import circuit_breaker as _cb
+from tcbot.workers import enforcement, review_cards
 
 
 def test_an_empty_enforcement_claim_keeps_another_callers_probe(
@@ -48,7 +47,7 @@ def test_an_empty_enforcement_claim_keeps_another_callers_probe(
     async def _resolved(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    ledger = enforcement.db.enforcement_ledger
+    ledger = enforcement.db.moderation_delivery
     monkeypatch.setattr(ledger, "load_run_action", _action)
     monkeypatch.setattr(ledger, "claim_targets", _claim)
     monkeypatch.setattr(ledger, "complete_empty_run", _complete_empty)
@@ -107,7 +106,7 @@ def test_a_mid_run_recovery_probe_is_left_for_the_next_tick(
     async def _complete(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    ledger = enforcement.db.enforcement_ledger
+    ledger = enforcement.db.moderation_delivery
     monkeypatch.setattr(ledger, "load_run_action", _action)
     monkeypatch.setattr(ledger, "claim_targets", _claim)
     monkeypatch.setattr(ledger, "complete_target", _complete)
@@ -150,14 +149,14 @@ def test_a_cancelled_card_edit_keeps_another_callers_probe(
     async def _release_claim(**kwargs: Any) -> None:
         return None
 
-    monkeypatch.setattr(enforcement.db.notifications_db, "load_task_action", _action)
-    monkeypatch.setattr(enforcement.db.groups_db, "get_group_locale", _locale)
+    monkeypatch.setattr(review_cards.db.notifications_db, "load_task_action", _action)
+    monkeypatch.setattr(review_cards.db.groups_db, "get_group_locale", _locale)
     monkeypatch.setattr(
-        enforcement.db.settings_db, "get_community_locale", _community_locale
+        review_cards.db.settings_db, "get_community_locale", _community_locale
     )
-    monkeypatch.setattr("tcbot.notification_worker.edit_rich", _edit)
+    monkeypatch.setattr("tcbot.workers.review_cards.edit_rich", _edit)
     monkeypatch.setattr(
-        enforcement.db.notifications_db, "release_claim", _release_claim
+        review_cards.db.notifications_db, "release_claim", _release_claim
     )
 
     task = {
@@ -170,7 +169,7 @@ def test_a_cancelled_card_edit_keeps_another_callers_probe(
     }
 
     async def _main() -> None:
-        task_handle = asyncio.create_task(_process_task(None, task))
+        task_handle = asyncio.create_task(review_cards._process_task(None, task))
         await started.wait()
         task_handle.cancel()
         with pytest.raises(asyncio.CancelledError):

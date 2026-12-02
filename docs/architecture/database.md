@@ -80,7 +80,7 @@ The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 40), permissions, and other reference data.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0025_expiry_note`.
+`0026_moderation_delivery`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at
@@ -98,8 +98,8 @@ and functions they need. See [Backup and restore](../operations/backup-and-resto
 | `warns_db.py`, `kicks_db.py`, `mutes_db.py` | Domain-specific decision helpers. |
 | `groups_db.py` | Connected groups, pending groups, and infrastructure destinations. |
 | `queues_db.py` | Promotion requests and their expiry. |
-| `enforcement_ledger.py` | Durable runs, targets, attempts, and connect replay. |
-| `enforcement_recovery.py` | Release claims left behind by a cancelled worker. |
+| `moderation_delivery.py` | Durable runs, targets, attempts, queue, claim, recovery, repair, and reporting projections. |
+| `moderation_delivery_sql.py` | Raw SQL statements owned by moderation delivery. |
 | `notifications_db.py` | Durable review-card edit outbox. |
 | `erasure_db.py` | Queued account erasures. |
 | `settings_db.py` | Per-user and community default locale preferences; group locale lives in `groups_db.py`. |
@@ -117,7 +117,9 @@ with its messages and appeal. Status values are `active`, `completed`, `revoked`
 Enforcement uses three tables: one row per run, one per target chat, and one per
 delivery attempt. The target trigger accepts only `in_progress` to `succeeded`,
 `skipped`, or `failed`; a retry is a failed row with a due deadline and never a
-return to `pending`.
+return to `pending`. The trigger reads the inactive primary chat from
+`community_settings.primary_chat_id`; the application does not publish a session
+GUC. The canonical stale-recovery function is shared by the worker and pg_cron.
 
 ## Cache
 

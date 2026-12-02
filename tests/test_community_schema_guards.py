@@ -615,6 +615,18 @@ async def test_reconciliation_makes_an_exhausted_target_terminal(
     assert row["attempt_count"] == 1
 
 
+async def test_the_retired_reconcile_queue_helper_is_gone(community: str) -> None:
+    """The canonical schema exposes one revoke writer and no dead reconcile helper."""
+    retired = await _fetch_one(
+        "SELECT to_regprocedure('enqueue_reconcile_run(bigint,bigint,integer)')"
+    )
+    assert retired is None
+    writer = await _fetch_one(
+        "SELECT to_regprocedure('queue_revoke_enforcement(bigint,text,bigint)')"
+    )
+    assert writer is not None
+
+
 # ───────────────────────── The audit trail ───────────────────────── #
 
 

@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from tcbot import notification_worker
 from tcbot.database import notifications_db
 from tcbot.utils import circuit_breaker as _cb
+from tcbot.workers import review_cards
 
 
 class _FakeBot:
@@ -33,10 +33,10 @@ def test_a_near_tripped_circuit_limits_the_claim(
     _cb.telegram.reset()
     _cb.telegram.record_failure()
     try:
-        asyncio.run(notification_worker.run_once(_FakeBot()))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(_FakeBot()))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
     assert claimed
     assert claimed[0] <= _cb.telegram._failure_threshold - 1
-    assert claimed[0] < notification_worker._MAX_TASKS_PER_TICK
+    assert claimed[0] < review_cards._MAX_TASKS_PER_TICK

@@ -27,7 +27,6 @@ from tcbot.modules.helper.messages import (
     safe_edit,
     send_log,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement
 from tcbot.modules.helper.pipelines.errors.exceptions import API_REFUSAL_ERRORS
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.utils.dispatch import (
@@ -40,6 +39,7 @@ from tcbot.utils.i18n import Safe, bold, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
+from tcbot.workers.enforcement import deliver_queued_run
 
 log = get_logger(__name__)
 
@@ -464,7 +464,7 @@ def _repair_lines(runs: list[dict[str, object]], locale: str) -> str:
 async def _reply_repair_list(msg: Message, locale: str) -> None:
     """Reply with the runs that still need an operator."""
     try:
-        runs = await db.enforcement_ledger.list_unsettled_runs()
+        runs = await db.moderation_delivery.list_unsettled_runs()
     except Exception:
         log.exception("list_unsettled_runs failed during tcrepair")
         await reply_rich(
@@ -536,7 +536,7 @@ async def cmd_repair(ctx: Ctx) -> None:
         )
         return
     try:
-        result = await db.enforcement_ledger.redrive_run(
+        result = await db.moderation_delivery.redrive_run(
             run_id,
             chat_id=chat_id,
             include_permanent=chat_id is not None,
@@ -556,7 +556,7 @@ async def cmd_repair(ctx: Ctx) -> None:
         # * Deliver now when this process can claim the run; a claim
         # * failure is not an error because the scheduled worker owns it.
         try:
-            await moderation_enforcement.deliver_queued_run(ctx.bot, run_id)
+            await deliver_queued_run(ctx.bot, run_id)
         except asyncio.CancelledError:
             raise
         except Exception:

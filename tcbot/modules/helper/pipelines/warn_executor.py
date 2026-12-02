@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
 
 from pyrogram.types import Message
 
@@ -17,30 +16,19 @@ from tcbot.modules.helper import buttons, guards, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich, send_log
-from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import (
     Demote,
     demote_before_enforcement,
 )
-from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
 from tcbot.modules.helper.scope import flow_scope
-from tcbot.utils.dispatch import (
-    fan_out,
-    is_benign_telegram_error,
-    is_permanent_telegram_error,
-    summarize_fanout,
-    throw_if_cancelled,
-    with_telegram_deadline,
-)
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t, user_ref
 from tcbot.utils.logger import get_logger
-
-if TYPE_CHECKING:
-    from typing import Any
+from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 log = get_logger(__name__)
 
@@ -420,9 +408,10 @@ async def execute_warn(
             except Exception:
                 log.exception("Warn threshold set_log_message_id failed")
         pending = 0
+        delivery_owned = ban_run_id is not None
         if ban_run_id is not None:
             try:
-                await moderation_enforcement.deliver_queued_run(ctx.bot, ban_run_id)
+                await deliver_queued_run(ctx.bot, ban_run_id)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -431,19 +420,18 @@ async def execute_warn(
                     ban_run_id,
                 )
             try:
-                report = await db.enforcement_ledger.run_report(ban_run_id)
+                report = await db.moderation_delivery.run_report(ban_run_id)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("Warn threshold run report failed for %s", ban_run_id)
                 report = None
-            failed_targets = db.enforcement_ledger.failed_report_targets(report)
-            delivery = db.enforcement_ledger.delivery_outcome(report, len(groups))
+            failed_targets = db.moderation_delivery.failed_report_targets(report)
+            delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
             total_groups = delivery.total
             applied = delivery.applied
             failed_count = delivery.failed
             pending = delivery.pending
-            landed_chat_ids = db.enforcement_ledger.landed_report_chat_ids(report)
             transient = [
                 (
                     group,
@@ -453,7 +441,7 @@ async def execute_warn(
                 )
                 for group in failed_targets
             ]
-            moderation_enforcement.report_partial_failure(
+            report_partial_failure(
                 action="Warn threshold ban",
                 target_id=target_id,
                 failed=failed_count,
@@ -462,64 +450,27 @@ async def execute_warn(
                 failed_targets=failed_targets,
             )
         else:
-            try:
-                await telegram_actions.resolve_target(ctx.bot, target_id)
-            except asyncio.CancelledError:
-                raise
-            except UnresolvableTarget as exc:
-                log.warning("Warn threshold ban not delivered: %s", exc)
-                total_groups = len(groups)
-                applied = 0
-                failed_count = total_groups
-                transient = [(grp, exc) for grp in groups]
-                landed_chat_ids = []
-            except Exception as exc:
-                if not is_permanent_telegram_error(exc):
-                    raise
-                log.warning("Warn threshold ban not delivered: %s", exc)
-                total_groups = len(groups)
-                applied = 0
-                failed_count = total_groups
-                transient = [(grp, exc) for grp in groups]
-                landed_chat_ids = []
-            else:
-                ban_results = await fan_out(
-                    [
-                        with_telegram_deadline(
-                            telegram_actions.ban_member,
-                            ctx.bot,
-                            grp["chat_id"],
-                            target_id,
-                        )
-                        for grp in groups
-                    ]
-                )
-                outcome = summarize_fanout(
-                    groups,
-                    ban_results,
-                    action="Warn threshold ban",
-                    target_id=target_id,
-                )
-                total_groups = outcome.total
-                applied = outcome.applied
-                failed_count = outcome.failed
-                transient = list(outcome.transient)
-                # * A benign refusal (bot removed, chat gone) means there is
-                # * nobody to warn any more, so the group counts as landed,
-                # * matching landed_report_chat_ids() on the queued path.
-                landed_chat_ids = [
-                    int(grp["chat_id"])
-                    for grp, result in zip(groups, ban_results, strict=True)
-                    if not isinstance(result, BaseException)
-                    or is_benign_telegram_error(result)
-                ]
+            # * A threshold ban without its durable run has no delivery owner.
+            # * Do not start a second fan-out: report the scope as pending and
+            # * surface the missing run as a defect.
+            log.error(
+                "Warn threshold ban for target=%d has no durable delivery run; "
+                "%d group(s) stay pending",
+                target_id,
+                len(groups),
+            )
+            total_groups = len(groups)
+            applied = 0
+            failed_count = 0
+            pending = total_groups
+            transient = []
         # * ban_id only proves a decision row exists; it does not prove the
         # * ban landed anywhere. When every target fails permanently there is
         # * no enforcement even though the decision was recorded, so success
         # * must be derived from delivery state. A queued delivery still
         # * pending is not a failure, and an already-banned target needs no
         # * new delivery at all.
-        any_ban_ok = already_banned or applied > 0 or pending > 0
+        any_ban_ok = already_banned or (delivery_owned and (applied > 0 or pending > 0))
         log.info(
             "Warn threshold ban enforced (%s): target=%d applied=%d/%d pending=%d",
             threshold_trigger,
@@ -567,8 +518,9 @@ async def execute_warn(
                 fedlimit=fed_warn_limit,
             )
         if any_ban_ok:
-            # * The reply is best-effort: a failed notification must not
-            # * skip the warn cleanup below.
+            # * The warn slate is owned by the enforcement worker: it clears
+            # * exactly the chats where this automated ban landed, and a
+            # * reduced scope keeps the warnings of untouched groups.
             try:
                 await reply_rich(
                     msg,
@@ -579,26 +531,6 @@ async def execute_warn(
                 raise
             except Exception as exc:
                 log.debug("Threshold ban notification reply failed: %s", exc)
-            # * The warn slate is cleared only where the ban actually landed.
-            # * Clearing everything after a partial enforcement left the
-            # * failed groups with no warning and no ban, so their threshold
-            # * could never fire again. A complete enforcement clears the
-            # * whole slate so a later unban does not re-ban on stale counts.
-            try:
-                await _clear_warns_after_threshold_ban(
-                    target_id,
-                    groups,
-                    landed_chat_ids,
-                    scope_complete=not groups_fetch_failed,
-                )
-            except Exception:
-                # * The clear helper re-raises on failure. Cancellation is a
-                # * BaseException and still propagates to the caller.
-                log.exception(
-                    "Warn clear after threshold ban failed for target=%d chat=%d",
-                    target_id,
-                    chat_id,
-                )
         else:
             await reply_rich(
                 msg,
@@ -633,35 +565,6 @@ async def execute_warn(
 
 
 # ───────────────────────── Warn management ──────────────────────── #
-
-
-async def _clear_warns_after_threshold_ban(
-    target_id: int,
-    groups: list[dict[str, Any]],
-    landed_chat_ids: list[int],
-    *,
-    scope_complete: bool = True,
-) -> Any:
-    """Clear the warn slate of the groups the threshold ban reached.
-
-    A complete enforcement clears every group so a later unban does not
-    re-ban on stale counts. A partial enforcement clears only the groups
-    where the ban landed: the failed groups keep their warnings so their
-    threshold can fire again once the enforcement succeeds. A reduced
-    scope is never complete even when every group in it accepted the ban,
-    because the groups that could not be loaded were never attempted.
-    """
-    if scope_complete and len(landed_chat_ids) >= len(groups):
-        return await db.warns_db.clear_all_warns(target_id)
-    log.warning(
-        "Warn threshold ban applied to %d/%d known groups for target=%d "
-        "(complete scope=%s); warnings kept outside the reached groups.",
-        len(landed_chat_ids),
-        len(groups),
-        target_id,
-        scope_complete,
-    )
-    return await db.warns_db.clear_warns_for_chats(target_id, landed_chat_ids)
 
 
 async def execute_unwarn(

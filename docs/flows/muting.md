@@ -75,8 +75,8 @@ before the decision write.
 sequenceDiagram
     participant Flow as execute_mute
     participant Guard as guards
-    participant DB as mutes_db and enforcement_ledger
-    participant Work as moderation_enforcement
+    participant DB as mutes_db and moderation_delivery
+    participant Work as tcbot.workers.enforcement
     participant Bot as Telegram
     Flow->>Guard: enforcement_refusal min_role moderator
     Flow->>DB: active_groups and with_primary_groups
@@ -161,7 +161,7 @@ with under 30 seconds left is left to expire instead of being applied as a
 permanent Telegram restriction.
 
 When a group
-connects, `enforcement_ledger.queue_connect_replay(chat_id, user_ids)` reads every
+connects, `moderation_delivery.queue_connect_replay(chat_id, user_ids)` reads every
 active ban or mute for those users and queues one bounded apply run per decision
 with idempotency key
 `moderation:{action_id}:connect-replay:{chat_id}:{event}:{type}:v1`. A revoke run
@@ -207,7 +207,7 @@ transport with no parse mode.
 | `record_mute` | `mutes_db.py` | Decision, case, proof, apply run. |
 | `revoke_mute_and_queue_unmute` | `mutes_db.py` | Atomic revoke and revoke run. |
 | `get_active_mute`, `active_mute_docs` | `mutes_db.py` | In-force views. |
-| `queue_connect_replay` | `enforcement_ledger.py` | Durable replay for a new chat. |
+| `queue_connect_replay` | `moderation_delivery.py` | Durable replay for a new chat. |
 
 ```bash
 uv run pytest tests/ -q -k mute

@@ -20,7 +20,7 @@ Ownership: the command entry lives in `bans.py`; the flat modules
 `ban_session.py` own execution, the conversation factory, proof handlers, and
 the proof-session registry. `ban_confirmation.py` owns the re-ban freshness
 guard; `proof_steps.py` owns the shared proof prompt. Durable delivery lives in
-`moderation_enforcement.py`; persistence lives in `bans_db/` and
+`tcbot/workers/enforcement.py`; persistence lives in `bans_db/` and
 `moderation_db.py`.
 
 ## Commands and access
@@ -133,7 +133,7 @@ cancels those still in their silence window. See [Proof](proof.md).
 The enforcement path re-checks the executor three times: before any proof upload
 or record write, again before the decision write, and a third time after the
 demote gate. A refusal edits the prompt and leaves no decision record or
-fan-out behind.
+delivery run behind.
 
 ```mermaid
 flowchart TD
@@ -143,7 +143,7 @@ flowchart TD
     PRE --> UP[upload_proof_media to PROOFS]
     UP --> COMPLETE{proof complete for new ban}
     COMPLETE -->|no| FAIL[edit prompt with proof failure]
-    COMPLETE -->|yes| SCOPE[_enforcement_scope with primary and origin groups]
+    COMPLETE -->|yes| SCOPE[with_primary_groups with primary and origin groups]
     SCOPE --> G2[enforcement_refusal again after proof]
     G2 -->|refused| EDIT2[edit prompt with refusal]
     G2 -->|allowed| DEMOTE[demote_before_enforcement]
@@ -152,10 +152,10 @@ flowchart TD
     G3 -->|allowed| WRITE[_execute_ban_record]
 ```
 
-`_enforcement_scope()` merges connected groups, the configured primary group,
-and the originating group. A ban issued from bot PM has no group origin, so the
-scope is the primary group alone. A failed connected-group fetch still leaves
-the origin group enforced, and the summary carries a scope warning.
+`groups_db.with_primary_groups()` merges connected groups, the configured
+primary group, and the originating group. A ban issued from bot PM has no group
+origin, so the scope is the primary group alone. A failed connected-group fetch
+still leaves the origin group enforced, and the summary carries a scope warning.
 
 `demote_before_enforcement(trigger="ban")` runs before the decision is written,
 because creating the ban also queues its durable apply run. A protected-role
@@ -169,8 +169,8 @@ still runs, so a transient database outage cannot block the action. See
 ```mermaid
 sequenceDiagram
     participant Flow as execute_ban
-    participant DB as bans_db and enforcement_ledger
-    participant Work as moderation_enforcement
+    participant DB as bans_db and moderation_delivery
+    participant Work as tcbot.workers.enforcement
     participant Bot as Telegram
     participant Mod as Moderator
     participant Target as Banned user
@@ -275,7 +275,7 @@ new ban and `proof_caption_update` for a re-ban.
 | `on_ban_update_continue` | `ban_confirmation.py` | Re-ban confirmation handler. |
 | `stale_ban_callback` | `ban_confirmation.py` | Prompt freshness guard. |
 | `demote_before_enforcement` | `demote_actions.py` | Best-effort pre-fanout demote. |
-| `run_once`, `deliver_queued_run` | `moderation_enforcement.py` | Durable delivery. |
+| `run_once`, `deliver_queued_run` | `workers/enforcement.py` | Durable delivery. |
 
 ## Persistence touchpoints
 
@@ -285,7 +285,7 @@ new ban and `proof_caption_update` for a re-ban.
 | `moderation_cases` | `moderation_db` | One investigation per incident. |
 | `moderation_evidence_uploads`, `moderation_evidence_items` | `moderation_db` | Landed proof batch. |
 | `moderation_messages` | `bans_db._writes` | Federation log references. |
-| `moderation_enforcement_runs`, `_targets`, `_attempts` | `enforcement_ledger` | Durable apply queue and ledger. |
+| `moderation_enforcement_runs`, `_targets`, `_attempts` | `moderation_delivery` | Durable apply queue and ledger. |
 | `moderation_appeals` | `bans_db._writes` | Appeal record and review slot. |
 | `moderation_notification_tasks` | `notifications_db` | Durable review-card edits. |
 

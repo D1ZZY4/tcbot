@@ -4,11 +4,10 @@
 
 """Persistent moderation scheduler: APScheduler lifecycle and schedule catalog.
 
-The maintenance jobs live in :mod:`tcbot.database.scheduler.jobs` so the
-job implementations stay separate from the scheduling machinery. Every
-name the package exposed before the split is re-exported here, including
-the job functions: a persisted APScheduler record still references
-``tcbot.database.scheduler.<name>`` and must keep resolving.
+The job functions live in :mod:`tcbot.database.scheduler.jobs`; this module
+owns the scheduler lifecycle, the job store, and the persisted schedule
+catalog. Persisted rows that still point at a retired callable are removed
+before the scheduler loads them.
 """
 
 from __future__ import annotations
@@ -26,20 +25,11 @@ from apscheduler.jobstores.base import BaseJobStore, JobLookupError
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 
 from tcbot import cfg
 from tcbot.database.connection_options import normalize_database_url, schema_options
-from tcbot.database.scheduler.jobs import (
-    _EXPIRE_OP_TIMEOUT_S,
-    _cleanup_old_records,
-    expire_due_decisions,
-    expire_old_warns,
-    expire_promotion_requests,
-    expire_stale_records,
-    process_erasure_queue,
-    sweep_retention,
-)
+from tcbot.database.scheduler import jobs
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -50,9 +40,9 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# * Dotted import paths persisted in the job store (for example
-# * ``tcbot.database.scheduler.expire_old_warns``) keep resolving because the
-# * package re-exports every job function.
+# * Dotted import paths persisted in the job store must resolve to the current
+# * callable owner. A row that still names a retired module is purged before
+# * the scheduler starts, so it can never be loaded or leave a stale schedule.
 _scheduler: AsyncIOScheduler | None = None
 _sched_task: asyncio.Task[None] | None = None
 _sched_ready: asyncio.Event | None = None
@@ -176,6 +166,54 @@ class _PreparedJobStore(SQLAlchemyJobStore):
         BaseJobStore.start(self, scheduler, alias)
 
 
+# * Dotted import paths retired by the moderation delivery consolidation.
+# * A persisted row is a pickle of the callable reference, so the purge scans
+# * the stored state instead of guessing from a job id. The two worker job ids
+# * stay the same; only rows that still name an old module are removed.
+_LEGACY_JOB_REFERENCES: tuple[bytes, ...] = (
+    b"tcbot.modules.helper.pipelines.moderation_enforcement",
+    b"tcbot.notification_worker",
+    b"tcbot.database.enforcement_ledger",
+    b"tcbot.database.enforcement_sql",
+    b"tcbot.database.enforcement_recovery",
+    b"expire_old_warns",
+    b"_cleanup_old_records",
+)
+
+
+def _purge_legacy_jobs(store: SQLAlchemyJobStore) -> None:
+    """Delete persisted jobs that still point at a retired callable.
+
+    The cleanup runs on the job-store worker thread before the scheduler reads
+    the table, so a row whose module no longer exists can neither fail the
+    load nor leave a schedule that the reconciliation cannot see. A failed
+    purge is logged and does not block boot: the known-schedule reconciliation
+    and the fresh-read sweep still run.
+    """
+    try:
+        table = store.jobs_t
+        with store.engine.begin() as conn:
+            rows = conn.execute(select(table.c.id, table.c.job_state)).all()
+            stale = [
+                row.id
+                for row in rows
+                if any(
+                    marker in bytes(row.job_state or b"")
+                    for marker in _LEGACY_JOB_REFERENCES
+                )
+            ]
+            if not stale:
+                return
+            conn.execute(table.delete().where(table.c.id.in_(stale)))
+    except Exception:
+        log.exception(
+            "Persisted job purge failed; the schedule reconciliation will still "
+            "replace the known worker schedules."
+        )
+        return
+    log.info("Removed %d persisted job(s) that named a retired callable.", len(stale))
+
+
 def _build_job_store(database_url: str) -> SQLAlchemyJobStore:
     """Build the persistent PostgreSQL job store.
 
@@ -202,7 +240,7 @@ def _build_job_store(database_url: str) -> SQLAlchemyJobStore:
             # * The job table belongs to the same schema as the rest of the
             # * application. Without the search path a deployment that names
             # * a schema would create and read the table in ``public``.
-            "options": schema_options(cfg.db_schema, primary_chat_id=cfg.main_group),
+            "options": schema_options(cfg.db_schema),
         },
     )
     try:
@@ -211,6 +249,7 @@ def _build_job_store(database_url: str) -> SQLAlchemyJobStore:
         # * here rather than in start(): the statement is idempotent and the
         # * check keeps the store usable on a database that already has it.
         store.jobs_t.create(store.engine, checkfirst=True)
+        _purge_legacy_jobs(store)
     except BaseException:
         # * The caller never receives a store on a construction or DDL
         # * failure, so its finally block cannot dispose this engine.
@@ -509,7 +548,7 @@ def _reconcile_schedules(
         _ensure_job(
             scheduler,
             job_id=_EXPIRY_SCHEDULE_ID,
-            func=expire_due_decisions,
+            func=jobs.expire_due_decisions,
             trigger=IntervalTrigger(hours=24, timezone=_SCHEDULER_TIMEZONE),
             args=(),
             misfire_grace_time=86400,
@@ -532,7 +571,7 @@ def _reconcile_schedules(
     _ensure_job(
         scheduler,
         job_id=_CLEANUP_SCHEDULE_ID,
-        func=expire_stale_records,
+        func=jobs.expire_stale_records,
         trigger=IntervalTrigger(hours=24, timezone=_SCHEDULER_TIMEZONE),
         args=(),
         misfire_grace_time=86400,
@@ -546,7 +585,7 @@ def _reconcile_schedules(
     _ensure_job(
         scheduler,
         job_id=_RETENTION_SCHEDULE_ID,
-        func=sweep_retention,
+        func=jobs.sweep_retention,
         trigger=IntervalTrigger(hours=24, timezone=_SCHEDULER_TIMEZONE),
         args=(),
         misfire_grace_time=86400,
@@ -560,7 +599,7 @@ def _reconcile_schedules(
     _ensure_job(
         scheduler,
         job_id=_PROMOTION_EXPIRY_SCHEDULE_ID,
-        func=expire_promotion_requests,
+        func=jobs.expire_promotion_requests,
         trigger=IntervalTrigger(hours=1, timezone=_SCHEDULER_TIMEZONE),
         args=(),
         misfire_grace_time=3600,
@@ -574,7 +613,7 @@ def _reconcile_schedules(
     _ensure_job(
         scheduler,
         job_id=_ERASURE_SCHEDULE_ID,
-        func=process_erasure_queue,
+        func=jobs.process_erasure_queue,
         trigger=IntervalTrigger(minutes=10, timezone=_SCHEDULER_TIMEZONE),
         args=(),
         misfire_grace_time=600,
@@ -647,9 +686,9 @@ def _reconcile_schedules(
     )
 
     # * A stored row outside the catalogue is not reconciled by the branches
-    # * above. Its callable may still resolve because the package deliberately
-    # * keeps legacy job names importable, so APScheduler leaves it firing
-    # * forever. Take one fresh bulk read after registration and remove every
+    # * above. The pre-load purge removes retired callables, but a resolvable
+    # * name added by another deployment could still sit outside this
+    # * catalogue. Take one fresh bulk read after registration and remove every
     # * id that is no longer wanted; this also retries a known-but-unwanted
     # * removal that failed above.
     wanted = {
@@ -829,15 +868,7 @@ def is_ready() -> bool:
 
 
 __all__ = [
-    "_EXPIRE_OP_TIMEOUT_S",
-    "_cleanup_old_records",
-    "expire_due_decisions",
-    "expire_old_warns",
-    "expire_promotion_requests",
-    "expire_stale_records",
     "is_ready",
-    "process_erasure_queue",
     "start",
     "stop",
-    "sweep_retention",
 ]

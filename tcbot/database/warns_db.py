@@ -245,32 +245,13 @@ async def clear_warns(user_id: int, chat_id: int) -> int:
     )
 
 
-async def clear_all_warns(user_id: int) -> int:
-    """Revoke ALL warnings for a user across every group.
-
-    Used on federation threshold ban to ensure the user starts with a clean warn
-    slate in every group after a potential unban, preventing immediate re-ban
-    from stale per-group counts accumulated before the federation ban.
-
-    Raises the failure like :func:`clear_warns` (a 0 return
-    means "nothing cleared"); callers running inside ``gather`` inspect the
-    captured exception instead.
-    """
-    return await _clear_warn_docs(
-        user_id,
-        None,
-        scope=f"clear_all_warns user={user_id}",
-    )
-
-
 async def clear_warns_for_chats(user_id: int, chat_ids: Sequence[int]) -> int:
     """Revoke the warnings of *user_id* in the given groups only.
 
-    Used by a partially applied federation threshold ban: the groups where
-    the ban landed lose their stale warn counts, while the groups where the
-    enforcement failed keep theirs so the threshold can fire again there.
-    Clearing everything would leave the failed groups with no warning and no
-    ban.
+    Used by the enforcement worker after an automated threshold ban: the
+    groups where the ban landed lose their stale warn counts, while the
+    groups where the enforcement failed keep theirs so the threshold can fire
+    again there.
 
     Raises the failure like :func:`clear_warns`.
     """
@@ -286,7 +267,7 @@ async def clear_warns_for_chats(user_id: int, chat_ids: Sequence[int]) -> int:
 
 async def _clear_warn_docs(
     user_id: int,
-    chat_ids: Sequence[int] | None,
+    chat_ids: Sequence[int],
     *,
     scope: str,
 ) -> int:
@@ -309,9 +290,8 @@ async def _clear_warn_docs(
             moderation_actions.c.target_user_id == user_id,
             moderation_actions.c.action_type == "warn",
             moderation_actions.c.status == "completed",
+            moderation_actions.c.chat_id.in_(chat_ids),
         )
-        if chat_ids is not None:
-            stmt = stmt.where(moderation_actions.c.chat_id.in_(chat_ids))
         result = await sess.execute(stmt.values(status="revoked", revoked_at=utc_now()))
         return cast("CursorResult", result).rowcount
 

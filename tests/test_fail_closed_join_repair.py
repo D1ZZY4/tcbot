@@ -53,7 +53,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return 9
 
     monkeypatch.setattr(db.kicks_db, "log_repair_kick", _kick)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_kick_unban_repair", _queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _queue)
     return seen
 
 
@@ -296,7 +296,7 @@ async def test_a_mute_repair_uses_the_decision_id(
         queued.append((action_id, chat_id, user_id))
         return 11
 
-    monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
 
     await greeting._queue_join_repair(
         {
@@ -350,7 +350,7 @@ async def test_a_failed_join_restriction_queues_a_repair(
     monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
     monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
 
     member = SimpleNamespace(
         id=42, is_bot=False, first_name="M", username=None, last_name=None
@@ -444,7 +444,7 @@ async def test_a_failed_mute_reapply_does_not_welcome(
     monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
     monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
     monkeypatch.setattr(greeting, "reply_rich", _reply)
 
     member = SimpleNamespace(

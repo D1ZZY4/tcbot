@@ -52,24 +52,28 @@ def test_a_partial_mute_names_the_failed_groups(
     async def _groups() -> list[dict[str, Any]]:
         return groups
 
-    async def _record(*args: Any, **kwargs: Any) -> tuple[int, None]:
-        return 1, None
+    async def _record(*args: Any, **kwargs: Any) -> tuple[int, int]:
+        return 1, 24
 
     async def _demote(*args: Any, **kwargs: Any) -> None:
         return None
 
-    async def _fan_out(coros: Any, **_kwargs: Any) -> list[object]:
-        for coro in coros:
-            coro.close()
-        return [None, RuntimeError("chat not found")]
+    async def _no_delivery(*args: Any, **kwargs: Any) -> bool:
+        return False
 
-    def _summarize(*args: Any, **kwargs: Any) -> Any:
-        return SimpleNamespace(
-            applied=1,
-            total=2,
-            failed=1,
-            transient=[({"chat_id": 2, "title": "Gone"}, RuntimeError("gone"))],
-        )
+    async def _report(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "partial",
+            "targets": [
+                {"status": "succeeded", "chat_id": 1},
+                {
+                    "status": "failed",
+                    "chat_id": 2,
+                    "title": "Gone",
+                    "last_error_detail": "chat not found",
+                },
+            ],
+        }
 
     async def _send_log(*args: Any, **kwargs: Any) -> None:
         return None
@@ -79,8 +83,8 @@ def test_a_partial_mute_names_the_failed_groups(
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "record_mute", _record)
     monkeypatch.setattr(mute_executor, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(mute_executor, "fan_out", _fan_out)
-    monkeypatch.setattr(mute_executor, "summarize_fanout", _summarize)
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _no_delivery)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     monkeypatch.setattr(mute_executor, "send_log", _send_log)
 
     bot = _Bot()
@@ -104,4 +108,4 @@ def test_a_partial_mute_names_the_failed_groups(
 
     assert bot.edits
     assert "Gone" in bot.edits[-1]
-    assert "WARNING" in bot.edits[-1]
+    assert "failed" in bot.edits[-1]

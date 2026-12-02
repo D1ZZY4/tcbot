@@ -17,10 +17,10 @@ from pyrogram.errors import PeerIdInvalid
 from pyrogram.raw.types import RpcError
 
 from tcbot import database as db
-from tcbot.database import enforcement_ledger
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.database import moderation_delivery
 from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils import circuit_breaker as _cb
+from tcbot.workers import enforcement
 
 
 def _failed_target(detail: str, *, kind: str = "") -> dict[str, object]:
@@ -41,7 +41,7 @@ def _target_is_not_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _no_demote(*args: Any, **kwargs: Any) -> str | None:
         return None
 
-    monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _no_demote)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _no_demote)
 
 
 class _FakeBot:
@@ -112,12 +112,12 @@ def _wire(
                 coro.close()
         return [result]
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     return record
 
 
@@ -125,10 +125,12 @@ def test_an_expired_ban_is_lifted(monkeypatch: pytest.MonkeyPatch) -> None:
     record = _wire(monkeypatch)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert bot.unbanned == [(-100, 9)]
-    assert record["completed"] == [(3, {"status": "succeeded", "outcome": "succeeded"})]
+    assert record["completed"] == [
+        (3, {"expected_attempt": 0, "status": "succeeded", "outcome": "succeeded"})
+    ]
 
 
 def test_an_active_ban_apply_is_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,18 +163,20 @@ def test_an_active_ban_apply_is_delivered(monkeypatch: pytest.MonkeyPatch) -> No
             await coro
         return [None]
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert bot.banned == [(-100, 9)]
-    assert completed == [(3, {"status": "succeeded", "outcome": "succeeded"})]
+    assert completed == [
+        (3, {"expected_attempt": 0, "status": "succeeded", "outcome": "succeeded"})
+    ]
 
 
 def test_an_unresolvable_target_is_cancelled_before_any_group_delivery(
@@ -206,11 +210,11 @@ def test_an_unresolvable_target_is_cancelled_before_any_group_delivery(
     ) -> None:
         cancelled.append((run_id, error_detail))
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
 
     bot = _FakeBot()
 
@@ -219,7 +223,7 @@ def test_an_unresolvable_target_is_cancelled_before_any_group_delivery(
 
     bot.resolve_peer = _local_miss  # type: ignore[method-assign]
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert claimed == []
     assert bot.banned == []
@@ -258,11 +262,11 @@ def test_a_server_peer_refusal_at_preflight_cancels_without_retry(
     ) -> None:
         cancelled.append(error_detail)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _noop)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _noop)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
 
     bot = _FakeBot()
 
@@ -273,7 +277,7 @@ def test_a_server_peer_refusal_at_preflight_cancels_without_retry(
 
     bot.resolve_peer = _server_miss  # type: ignore[method-assign]
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert claimed == []
     assert bot.banned == []
@@ -287,9 +291,9 @@ def test_partial_durable_delivery_reaches_the_error_channel(
     """A rights refusal is visible but is not an operator error incident."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Mute",
             target_id=9,
             failed=2,
@@ -308,9 +312,9 @@ def test_an_unexpected_partial_delivery_reaches_the_error_channel(
     """A failure no classifier explains still ships an ERROR report."""
     with caplog.at_level(
         logging.ERROR,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Mute",
             target_id=9,
             failed=2,
@@ -329,9 +333,9 @@ def test_a_mixed_run_keeps_the_unexpected_failure_reportable(
     """One genuine bug beside an ordinary rights loss must not be downgraded."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -351,9 +355,9 @@ def test_all_expected_refusals_stay_a_warning(
 ) -> None:
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -385,9 +389,9 @@ def test_a_stored_peer_refusal_stays_a_warning(
     """A full [400 PEER_ID_INVALID] ledger detail is an expected refusal."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=18,
@@ -406,9 +410,9 @@ def test_a_stored_chat_write_refusal_stays_a_warning(
     """A 403 refusal with an EditBanned cause must not page operators."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -427,9 +431,9 @@ def test_both_stored_refusals_in_one_run_stay_a_warning(
     """Mixing two real refusal shapes keeps the whole run non-incident."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -449,9 +453,9 @@ def test_a_stored_refusal_beside_a_code_bug_is_reported(
     """A real failure beside an expected refusal must still ship an ERROR."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -476,9 +480,9 @@ def test_a_terminal_local_miss_stays_a_warning(
     )
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=1,
@@ -495,9 +499,9 @@ def test_an_internal_cancellation_is_reported(
     """A defect that cancelled a run must still reach the error channel."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=1,
@@ -516,9 +520,9 @@ def test_a_permanent_failure_cannot_hide_a_code_bug(
     """The stored kind downgrades a refusal, never an unexplained failure."""
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -538,9 +542,9 @@ def test_a_fully_delivered_run_is_not_an_error(
 ) -> None:
     with caplog.at_level(
         logging.ERROR,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        moderation_enforcement.report_partial_failure(
+        enforcement.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=0,
@@ -594,16 +598,16 @@ def test_a_deferred_ban_demotes_a_staff_target(
             await coro
         return [None]
 
-    monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert demoted == [(9, "ban")]
     assert bot.banned == [(-100, 9)]
@@ -644,16 +648,16 @@ def test_a_deferred_ban_without_a_deliverable_target_keeps_the_role(
     async def _has_deliverable(run_id: int) -> bool:
         return True
 
-    monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _no_target)
-    monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _empty_run)
-    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _has_deliverable)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "complete_empty_run", _empty_run)
+    monkeypatch.setattr(moderation_delivery, "has_deliverable_target", _has_deliverable)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert demoted == []
     assert bot.banned == []
@@ -689,14 +693,14 @@ async def test_a_deferred_apply_cancels_when_the_target_became_owner(
     ) -> None:
         cancelled.append(error_detail)
 
-    monkeypatch.setattr(moderation_enforcement, "demote_before_enforcement", _demote)
-    monkeypatch.setattr(enforcement_ledger, "claim_run", _claim_run)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _no_target)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
 
     bot = _FakeBot()
-    await moderation_enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
 
     assert bot.restricted == []
     assert len(cancelled) == 1
@@ -737,15 +741,15 @@ async def test_a_target_promoted_to_owner_is_not_enforced(
         assert fresh is True
         return True
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_run", _claim_run)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _no_target)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     monkeypatch.setattr(db.users_roles, "is_owner", _owner)
 
     bot = _FakeBot()
-    await moderation_enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
 
     assert bot.banned == []
     assert bot.restricted == []
@@ -783,14 +787,14 @@ async def test_an_unresolved_role_refuses_the_apply_run(
     async def _broken_role(_user_id: int, *, fresh: bool = False) -> bool:
         raise RuntimeError("role store unavailable")
 
-    monkeypatch.setattr(enforcement_ledger, "claim_run", _claim_run)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _no_target)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     monkeypatch.setattr(db.users_roles, "is_owner", _broken_role)
 
     bot = _FakeBot()
-    await moderation_enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
 
     assert bot.banned == []
     assert len(cancelled) == 1
@@ -841,13 +845,13 @@ def _wire_apply(
                 coro.close()
         return list(results)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
     monkeypatch.setattr(db.warns_db, "clear_warns_for_chats", _clear)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     return cleared, completed
 
 
@@ -859,7 +863,7 @@ def test_automated_ban_apply_clears_warns_for_landed_chats(
         monkeypatch, origin="automated", results=[None, RuntimeError("network down")]
     )
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert cleared == [(9, [-100])]
 
@@ -870,7 +874,7 @@ def test_a_manual_ban_apply_does_not_clear_warns(
     """Only a warn-threshold ban owns the corresponding warning cleanup."""
     cleared, _ = _wire_apply(monkeypatch, origin="manual", results=[None, None])
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert cleared == []
 
@@ -908,15 +912,15 @@ def test_an_active_mute_apply_keeps_its_deadline(
             await coro
         return [None]
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.restricted) == 1
     assert bot.restricted[0][2].can_send_messages is False
@@ -954,14 +958,14 @@ def test_an_apply_that_outlived_its_deadline_is_cancelled(
     async def _cancel(run_id: int, **kwargs: Any) -> None:
         cancelled.append(run_id)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert cancelled == [1]
     assert claimed == []
@@ -999,14 +1003,14 @@ def test_a_mute_with_under_30s_left_is_cancelled(
     async def _cancel(run_id: int, **kwargs: Any) -> None:
         cancelled.append(run_id)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert cancelled == [1]
     assert claimed == []
@@ -1017,7 +1021,7 @@ def test_an_expired_mute_is_restored(monkeypatch: pytest.MonkeyPatch) -> None:
     _wire(monkeypatch, action_type="mute")
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.restricted) == 1
     chat_id, user_id, permissions = bot.restricted[0]
@@ -1030,7 +1034,7 @@ def test_a_benign_telegram_refusal_is_skipped(
 ) -> None:
     record = _wire(monkeypatch, result=BadRequest("USER_NOT_PARTICIPANT"))
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert record["completed"][0][1]["status"] == "skipped"
 
@@ -1041,7 +1045,7 @@ def test_a_missing_admin_right_is_a_terminal_failure(
     """A demoted bot did not apply the action and retrying cannot fix it."""
     record = _wire(monkeypatch, result=BadRequest("CHAT_ADMIN_REQUIRED"))
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     outcome = record["completed"][0][1]
     assert outcome["status"] == "failed"
@@ -1055,7 +1059,7 @@ def test_a_transient_failure_gets_a_bounded_retry(
 ) -> None:
     record = _wire(monkeypatch, result=RuntimeError("network down"))
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     status = record["completed"][0][1]
     # * A retry is a failed attempt with a due deadline: the target trigger
@@ -1094,13 +1098,13 @@ def test_a_revoke_with_a_newer_active_decision_is_cancelled(
     async def _cancel(run_id: int, **kwargs: Any) -> None:
         cancelled.append(run_id)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert cancelled == [1]
     assert bot.unbanned == []
@@ -1130,27 +1134,30 @@ def test_a_kick_repair_is_cancelled_when_a_ban_is_active(
     async def _cancel(run_id: int, **kwargs: Any) -> None:
         cancelled.append(run_id)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert cancelled == [5]
     assert bot.unbanned == []
 
 
-def test_the_requeue_uses_legal_target_transitions() -> None:
-    """Stale targets are released as failed, never back to pending.
+def test_the_shared_recovery_uses_legal_target_transitions() -> None:
+    """Stale targets are released by the one SQL recovery shared with pg_cron.
 
-    The target trigger accepts in_progress -> succeeded|skipped|failed
-    only. Writing pending aborts the whole transaction and leaves the
-    target and its run stuck, so the SQL is pinned here.
+    The function writes a failed target with a due retry, never ``pending``:
+    the target trigger accepts in_progress -> succeeded|skipped|failed only.
     """
-    assert "status = 'failed'" in enforcement_ledger._REQUEUE_TARGETS.text
-    assert "status = 'pending'" not in enforcement_ledger._REQUEUE_TARGETS.text
+    assert (
+        "reconcile_stuck_enforcement_targets"
+        in moderation_delivery._STALE_RECOVERY.text
+    )
+    assert "make_interval" in moderation_delivery._STALE_RECOVERY.text
+    assert "status = 'pending'" not in moderation_delivery._REQUEUE_RUNS.text
 
 
 def test_a_due_retry_requeues_its_run() -> None:
@@ -1159,7 +1166,7 @@ def test_a_due_retry_requeues_its_run() -> None:
     The target can only be claimed through a running run, so the run
     statement has to pick up failed targets whose deadline arrived.
     """
-    sql = enforcement_ledger._REQUEUE_RUNS.text
+    sql = moderation_delivery._REQUEUE_RUNS.text
     assert "t.status = 'failed'" in sql
     assert "t.next_retry_at <= now()" in sql
     assert "cc.is_active" in sql
@@ -1181,7 +1188,7 @@ def test_a_delivery_outcome_keeps_pending_groups_out_of_applied() -> None:
         ],
     }
 
-    outcome = enforcement_ledger.delivery_outcome(report, 9)
+    outcome = moderation_delivery.delivery_outcome(report, 9)
 
     assert (outcome.total, outcome.applied, outcome.failed, outcome.pending) == (
         9,
@@ -1189,11 +1196,11 @@ def test_a_delivery_outcome_keeps_pending_groups_out_of_applied() -> None:
         1,
         7,
     )
-    assert enforcement_ledger.report_settled(report) is False
+    assert moderation_delivery.report_settled(report) is False
 
 
 def test_an_unreadable_report_is_not_a_successful_delivery() -> None:
-    outcome = enforcement_ledger.delivery_outcome(None, 4)
+    outcome = moderation_delivery.delivery_outcome(None, 4)
 
     assert (outcome.total, outcome.applied, outcome.failed, outcome.pending) == (
         4,
@@ -1240,19 +1247,21 @@ def test_a_kick_repair_run_lifts_the_second_step(
             await coro
         return [None]
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
     monkeypatch.setattr(db.kicks_db, "mark_kick_completed", _restore)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
     bot = _FakeBot()
 
-    asyncio.run(moderation_enforcement.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
 
     assert bot.unbanned == [(-100, 9)]
-    assert completed == [(7, {"status": "succeeded", "outcome": "succeeded"})]
+    assert completed == [
+        (7, {"expected_attempt": 0, "status": "succeeded", "outcome": "succeeded"})
+    ]
     assert restored == [6]
 
 
@@ -1290,15 +1299,15 @@ def test_an_empty_kick_reconcile_does_not_close_the_failed_kick(
         restored.append(action_id)
         return True
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _empty)
-    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _has_deliverable)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_empty_run", _empty)
+    monkeypatch.setattr(moderation_delivery, "has_deliverable_target", _has_deliverable)
     monkeypatch.setattr(db.kicks_db, "mark_kick_completed", _restore)
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert restored == []
 
@@ -1322,16 +1331,16 @@ def test_a_reconcile_run_for_another_action_is_cancelled(
             "operation": "reconcile",
         }
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "cancel_run",
         lambda run_id, **kwargs: _record(cancelled, run_id),
     )
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert cancelled == [5]
 
@@ -1340,11 +1349,11 @@ def test_deliver_queued_run_reports_a_lost_claim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        enforcement_ledger, "claim_run", lambda run_id: _async_value(None)
+        moderation_delivery, "claim_run", lambda run_id: _async_value(None)
     )
 
     delivered = asyncio.run(
-        moderation_enforcement.deliver_queued_run(_FakeBot(), 5)  # type: ignore[arg-type]
+        enforcement.deliver_queued_run(_FakeBot(), 5)  # type: ignore[arg-type]
     )
 
     assert delivered is False
@@ -1355,17 +1364,17 @@ def test_a_run_for_an_active_action_is_cancelled(
 ) -> None:
     cancelled: list[int] = []
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "claim_runs",
         lambda limit=10: _async_value([{"id": 1, "action_id": 2}]),
     )
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "requeue_stale_runs",
         lambda *args, **kwargs: _async_none(),
     )
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "load_run_action",
         lambda run_id: _async_value(
             {
@@ -1376,17 +1385,17 @@ def test_a_run_for_an_active_action_is_cancelled(
         ),
     )
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "cancel_run",
         lambda run_id, **kwargs: _record(cancelled, run_id),
     )
     monkeypatch.setattr(
-        enforcement_ledger,
+        moderation_delivery,
         "claim_targets",
         lambda *args, **kwargs: _async_value([]),
     )
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert cancelled == [1]
 
@@ -1430,14 +1439,14 @@ def test_one_failed_run_does_not_stop_the_next(
             await coro
         return [None]
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
 
-    asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
     assert loaded == [1, 2]
     assert completed == [3]
@@ -1469,14 +1478,14 @@ def test_an_open_telegram_circuit_does_not_consume_target_attempts(
         claimed.append(limit)
         return []
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
 
     _cb.telegram.reset()
     for _ in range(_cb.telegram._failure_threshold):
         _cb.telegram.record_failure()
     try:
-        asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+        asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
         assert claimed == []
     finally:
         _cb.telegram.reset()
@@ -1525,17 +1534,17 @@ def test_a_half_open_circuit_claims_only_its_single_probe(
             await coro
         return [None] * len(coros)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
 
     _cb.telegram.reset()
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
     try:
-        asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+        asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -1595,20 +1604,18 @@ def test_a_mid_run_recovery_probe_is_left_to_the_next_tick(
         _cb.telegram._state = _cb.CircuitState.HALF_OPEN
         return [None] * len(coros)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(enforcement_ledger, "defer_runs", _defer)
-    monkeypatch.setattr(
-        moderation_enforcement.telegram_actions, "resolve_target", _resolve
-    )
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
+    monkeypatch.setattr(enforcement.telegram_actions, "resolve_target", _resolve)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
 
     _cb.telegram.reset()
     try:
-        asyncio.run(moderation_enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+        asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
         assert len(claimed) == 1
         assert _cb.telegram._half_open_probe_in_flight is False
     finally:
@@ -1630,14 +1637,14 @@ def test_an_immediate_delivery_leaves_the_run_queued_on_an_open_circuit(
         claimed.append(run_id)
         return {"id": run_id}
 
-    monkeypatch.setattr(enforcement_ledger, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
 
     _cb.telegram.reset()
     for _ in range(_cb.telegram._failure_threshold):
         _cb.telegram.record_failure()
     try:
         delivered = asyncio.run(
-            moderation_enforcement.deliver_queued_run(_FakeBot(), 7)  # type: ignore[arg-type]
+            enforcement.deliver_queued_run(_FakeBot(), 7)  # type: ignore[arg-type]
         )
     finally:
         _cb.telegram.reset()
@@ -1651,15 +1658,15 @@ def test_join_admin_right_loss_is_a_warning_not_an_error(
 ) -> None:
     with caplog.at_level(
         logging.WARNING,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        benign = moderation_enforcement.report_join_enforcement_failure(
+        benign = enforcement.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,
             exc=BadRequest("Telegram says: [400 USER_NOT_PARTICIPANT]"),
         )
-        refused = moderation_enforcement.report_join_enforcement_failure(
+        refused = enforcement.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,
@@ -1676,9 +1683,9 @@ def test_join_unexpected_failure_still_reports(
 ) -> None:
     with caplog.at_level(
         logging.ERROR,
-        logger="tcbot.modules.helper.pipelines.moderation_enforcement",
+        logger="tcbot.workers.enforcement",
     ):
-        result = moderation_enforcement.report_join_enforcement_failure(
+        result = enforcement.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,

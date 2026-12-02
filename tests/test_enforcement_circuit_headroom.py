@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from tcbot.database import enforcement_ledger
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.database import moderation_delivery
 from tcbot.utils import circuit_breaker as _cb
+from tcbot.workers import enforcement
 
 
 class _FakeBot:
@@ -55,8 +55,10 @@ def test_a_mid_tick_circuit_open_returns_claimed_runs_to_the_queue(
 
     processed: list[int] = []
 
-    async def _process(bot: Any, run: dict[str, object], **_kwargs: Any) -> None:
+    async def _process(bot: Any, run: dict[str, object], **kwargs: Any) -> None:
         processed.append(int(str(run["id"])))
+        run_id = int(str(run["id"]))
+        kwargs["in_flight"][run_id * 10] = (run_id, run_id * 10, 1)
         _cb.telegram._state = _cb.CircuitState.OPEN
 
     deferred: list[list[int]] = []
@@ -65,28 +67,28 @@ def test_a_mid_tick_circuit_open_returns_claimed_runs_to_the_queue(
         deferred.append(list(run_ids))
         return len(run_ids)
 
-    released: list[list[int]] = []
+    released: list[list[tuple[int, int]]] = []
 
-    async def _release(run_ids: Any) -> int:
-        released.append(list(run_ids))
-        return len(run_ids)
+    async def _release(claims: Any) -> int:
+        released.append(list(claims))
+        return len(claims)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "defer_runs", _defer)
-    monkeypatch.setattr(moderation_enforcement, "release_claimed_targets", _release)
-    monkeypatch.setattr(moderation_enforcement, "_process_run", _process)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
+    monkeypatch.setattr(moderation_delivery, "release_claimed_targets", _release)
+    monkeypatch.setattr(enforcement, "_process_run", _process)
 
     _cb.telegram.reset()
     try:
         asyncio.run(
-            moderation_enforcement.run_once(_FakeBot())  # type: ignore[arg-type]
+            enforcement.run_once(_FakeBot())  # type: ignore[arg-type]
         )
     finally:
         _cb.telegram.reset()
 
     assert processed == [1, 2]
-    assert released == [[1, 2]]
+    assert released == [[(10, 1), (20, 1)]]
     assert deferred == [[1, 2]]
 
 
@@ -131,20 +133,20 @@ def test_no_delivery_chunk_exceeds_the_headroom(
             await coro
         return [None] * len(coros)
 
-    monkeypatch.setattr(enforcement_ledger, "requeue_stale_runs", _requeue)
-    monkeypatch.setattr(enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(enforcement_ledger, "claim_targets", _targets)
-    monkeypatch.setattr(enforcement_ledger, "complete_target", _complete)
-    monkeypatch.setattr(enforcement_ledger, "complete_empty_run", _complete)
-    monkeypatch.setattr(enforcement_ledger, "has_deliverable_target", _deliverable)
-    monkeypatch.setattr(moderation_enforcement, "fan_out", _fan_out)
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "complete_empty_run", _complete)
+    monkeypatch.setattr(moderation_delivery, "has_deliverable_target", _deliverable)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
 
     _cb.telegram.reset()
     _cb.telegram.record_failure()
     try:
         asyncio.run(
-            moderation_enforcement.run_once(_FakeBot())  # type: ignore[arg-type]
+            enforcement.run_once(_FakeBot())  # type: ignore[arg-type]
         )
     finally:
         _cb.telegram.reset()

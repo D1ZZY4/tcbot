@@ -46,7 +46,7 @@ def test_a_refused_join_enforcement_is_queued_for_repair(
         queued.append((action_id, chat_id, user_id))
         return 42
 
-    monkeypatch.setattr(db.enforcement_ledger, "queue_join_enforcement", _queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
 
     asyncio.run(greeting._queue_join_repair({"id": 17}, -100, 9))  # type: ignore[arg-type]
 
@@ -121,7 +121,7 @@ def _install_world(
     monkeypatch.setattr(db.mutes_db, "active_mute_docs", _mute_docs)
     monkeypatch.setattr(db.groups_db, "add_group", _add_group)
     monkeypatch.setattr(db.groups_db, "remove_pending", _remove_pending)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_connect_replay", _queue_replay)
+    monkeypatch.setattr(db.moderation_delivery, "queue_connect_replay", _queue_replay)
     return queued
 
 
@@ -288,7 +288,7 @@ def test_a_transient_replay_queue_failure_is_retried(
 
     queued = _install_world(monkeypatch, ban_uids=[11, 22, 33])
     monkeypatch.setattr(connect_replay, "_REPLAY_BUDGET_S", 0.0)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_connect_replay", _flaky_queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_connect_replay", _flaky_queue)
     bot = _FakeBot()
 
     blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
@@ -314,7 +314,7 @@ def test_an_exhausted_replay_queue_failure_is_surfaced(
 
     _install_world(monkeypatch, ban_uids=[11, 22, 33])
     monkeypatch.setattr(connect_replay, "_REPLAY_BUDGET_S", 0.0)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_connect_replay", _broken_queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_connect_replay", _broken_queue)
     bot = _FakeBot()
 
     with pytest.raises(RuntimeError, match="connect replay queue failed"):
@@ -342,7 +342,7 @@ def test_a_failed_replay_undoes_the_activation(
 
     _install_world(monkeypatch, ban_uids=[11, 22, 33])
     monkeypatch.setattr(connect_replay, "_REPLAY_BUDGET_S", 0.0)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_connect_replay", _broken_queue)
+    monkeypatch.setattr(db.moderation_delivery, "queue_connect_replay", _broken_queue)
     monkeypatch.setattr(db.groups_db, "deactivate_group", _deactivate)
 
     with pytest.raises(RuntimeError, match="connect replay queue failed"):

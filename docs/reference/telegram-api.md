@@ -19,6 +19,31 @@ material, not a claim that MTProto grants privileges.
   `api_id`, `api_hash` and a PostgreSQL-backed storage engine. There is no
   user-account login and no HTTP Bot API client in the application.
 
+### Evidence and verification limits
+
+- Installed package inventory: 4,448 Python files under
+  `.venv/lib/python3.14/site-packages/pyrogram/`. The relevant moderation call
+  chain was read completely: `methods/advanced/invoke.py`,
+  `methods/advanced/resolve_peer.py`, `methods/chats/ban_chat_member.py`,
+  `unban_chat_member.py`, `restrict_chat_member.py`, `raw/functions/channels/edit_banned.py`,
+  `raw/types/chat_banned_rights.py`, `session/session.py`, `errors/rpc_error.py`,
+  `methods/auth/sign_in_bot.py`, and the bot-token branch of `client.py`.
+  The generated raw tree was counted but not read line by line.
+- Context7 resolved `/kurigram-org/kurigram` (Kurigram, Medium reputation) and
+  served v2.2.27 because v2.2.28 was not indexed. Queries covered raw
+  `Client.invoke` and bot authorization. Context7 resolved
+  `/websites/core_telegram_bots_api`; its `banChatMember`, `restrictChatMember`,
+  `getChatMember`, and `ChatPermissions` results were changelog fragments, so
+  the method pages under `core.telegram.org/bots/api/methods/` were read instead.
+- Official pages read: `core.telegram.org/api/bots`,
+  `core.telegram.org/method/channels.editBanned`,
+  `core.telegram.org/api/rights`, and the Bot API method pages for
+  `banChatMember`, `unbanChatMember`, `restrictChatMember`, and `getChatMember`.
+- The Kurigram documentation site `docs.kurigram.icu` returned a transport
+  error for the MTProto-versus-Bot-API page, so that page is not cited as read.
+  The installed source and the official Telegram pages were the deciding
+  evidence.
+
 ## Layers that stay separate
 
 1. **Transport.** MTProto is Telegram's protocol. Speaking it does not grant

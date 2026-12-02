@@ -17,7 +17,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot import cfg
-from tcbot.database import enforcement_ledger, moderation_db
+from tcbot.database import moderation_db, moderation_delivery
 from tcbot.database.base import moderation_actions
 from tcbot.database.connection_options import advisory_scope
 from tcbot.database.documents import ActiveMuteDoc, MuteDoc
@@ -205,7 +205,7 @@ async def record_mute(
             raise RuntimeError("the mute decision was not written")
         run_id: int | None = None
         if enforcement_chat_ids is not None:
-            run_id = await enforcement_ledger.queue_run(
+            run_id = await moderation_delivery.queue_run(
                 sess,
                 action_id=int(row["id"]),
                 operation="apply",
@@ -306,7 +306,7 @@ async def revoke_mute_and_queue_unmute(
             return 0, None
         run_id: int | None = None
         for action_id in action_ids:
-            queued = await enforcement_ledger.queue_run(
+            queued = await moderation_delivery.queue_run(
                 sess,
                 action_id=int(action_id),
                 operation="revoke",

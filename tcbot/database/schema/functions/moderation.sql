@@ -76,73 +76,6 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION %SCHEMA%.enqueue_reconcile_run(p_action_id bigint, p_requested_by_user_id bigint DEFAULT NULL::bigint, p_revision integer DEFAULT NULL::integer) RETURNS bigint
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', '%SCHEMA%'
-    AS $$
-DECLARE
-    v_action   %SCHEMA%.moderation_actions%ROWTYPE;
-    v_run_id   bigint;
-    v_revision integer;
-    v_key      text;
-BEGIN
-    SELECT * INTO v_action
-    FROM %SCHEMA%.moderation_actions
-    WHERE id = p_action_id;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Moderation action % does not exist', p_action_id;
-    END IF;
-
-    v_revision := COALESCE(
-        p_revision,
-        (SELECT COALESCE(max(split_part(idempotency_key, 'v', 2)::integer), 0) + 1
-           FROM %SCHEMA%.moderation_enforcement_runs
-          WHERE action_id = p_action_id AND operation = 'reconcile')
-    );
-
-    v_key := format('moderation:%s:reconcile:v%s', p_action_id, v_revision);
-
-    INSERT INTO %SCHEMA%.moderation_enforcement_runs
-        (action_id, operation, idempotency_key, requested_by_user_id, status)
-    VALUES
-        (p_action_id, 'reconcile', v_key, p_requested_by_user_id, 'queued')
-    ON CONFLICT (idempotency_key) DO NOTHING
-    RETURNING id INTO v_run_id;
-
-    IF v_run_id IS NULL THEN
-        SELECT id INTO v_run_id
-        FROM %SCHEMA%.moderation_enforcement_runs
-        WHERE idempotency_key = v_key;
-        RETURN v_run_id;
-    END IF;
-
-    IF v_action.scope_type = 'chat' THEN
-        INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
-        VALUES (v_run_id, v_action.chat_id)
-        ON CONFLICT (run_id, chat_id) DO NOTHING;
-    ELSE
-        INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
-        SELECT v_run_id, cc.chat_id
-        FROM %SCHEMA%.connected_chats AS cc
-        WHERE cc.is_active
-           OR cc.chat_id = coalesce(
-                nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-                (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-                  WHERE cs.singleton_key = 'global')
-           )
-        ON CONFLICT (run_id, chat_id) DO NOTHING;
-    END IF;
-
-    INSERT INTO %SCHEMA%.audit_events (event_key, entity_type, entity_id, subject_user_id, actor_user_id, payload)
-    VALUES ('moderation.enforcement.reconcile_requested', 'enforcement_run', v_run_id::text,
-            v_action.target_user_id, p_requested_by_user_id,
-            jsonb_build_object('action_id', p_action_id, 'revision', v_revision));
-
-    RETURN v_run_id;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_moderation_actions() RETURNS bigint
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog'
@@ -546,10 +479,10 @@ BEGIN
       SELECT 1 FROM %SCHEMA%.connected_chats AS cc
       WHERE cc.chat_id = NEW.chat_id
         AND (cc.is_active
-             OR cc.chat_id = coalesce(
-                 nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-                 (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-                   WHERE cs.singleton_key = 'global')
+             OR cc.chat_id = (
+                 SELECT cs.primary_chat_id
+                   FROM %SCHEMA%.community_settings AS cs
+                  WHERE cs.singleton_key = 'global'
              ))
     ) THEN
       RAISE EXCEPTION 'Chat-scoped moderation requires an active connected chat';
@@ -644,10 +577,10 @@ BEGIN
       SELECT 1 FROM %SCHEMA%.connected_chats AS cc
       WHERE cc.chat_id = NEW.chat_id
         AND (cc.is_active
-             OR cc.chat_id = coalesce(
-                 nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-                 (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-                   WHERE cs.singleton_key = 'global')
+             OR cc.chat_id = (
+                 SELECT cs.primary_chat_id
+                   FROM %SCHEMA%.community_settings AS cs
+                  WHERE cs.singleton_key = 'global'
              ))
     ) THEN
       RAISE EXCEPTION 'Enforcement target must be an active connected chat';
@@ -682,10 +615,10 @@ BEGIN
       SELECT 1 FROM %SCHEMA%.connected_chats AS cc
       WHERE cc.chat_id = NEW.chat_id
         AND (cc.is_active
-             OR cc.chat_id = coalesce(
-                 nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-                 (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-                   WHERE cs.singleton_key = 'global')
+             OR cc.chat_id = (
+                 SELECT cs.primary_chat_id
+                   FROM %SCHEMA%.community_settings AS cs
+                  WHERE cs.singleton_key = 'global'
              ))
     ) THEN
       RAISE EXCEPTION 'Cannot retry enforcement for a chat that is no longer active';
@@ -733,70 +666,94 @@ BEGIN
 END;
 $$;
 
+-- * One authoritative writer for a revoke run and its targets. The expiry
+-- * sweep and the erasure sweep both call it, so the target scope cannot drift
+-- * between the two producers. The idempotency key stays caller-owned because
+-- * it names the operation that requested the revoke.
+CREATE OR REPLACE FUNCTION %SCHEMA%.queue_revoke_enforcement(
+    p_action_id bigint,
+    p_idempotency_key text,
+    p_requested_by_user_id bigint DEFAULT NULL::bigint
+) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', '%SCHEMA%'
+    AS $$
+DECLARE
+    v_run_id bigint;
+BEGIN
+    INSERT INTO %SCHEMA%.moderation_enforcement_runs (
+        action_id, operation, idempotency_key, requested_by_user_id, status
+    )
+    VALUES (
+        p_action_id, 'revoke', p_idempotency_key, p_requested_by_user_id, 'queued'
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING
+    RETURNING id INTO v_run_id;
+
+    IF v_run_id IS NULL THEN
+        SELECT id INTO v_run_id
+          FROM %SCHEMA%.moderation_enforcement_runs
+         WHERE idempotency_key = p_idempotency_key;
+        RETURN v_run_id;
+    END IF;
+
+    INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
+    SELECT v_run_id, cc.chat_id
+      FROM %SCHEMA%.connected_chats AS cc
+     -- * The main group is registered inactive on purpose but is a permanent
+     -- * enforcement destination. Without this carve-out a timed ban or mute
+     -- * would never be lifted there, leaving Telegram restricted forever.
+     WHERE cc.is_active
+        OR cc.chat_id = (
+            SELECT cs.primary_chat_id
+              FROM %SCHEMA%.community_settings AS cs
+             WHERE cs.singleton_key = 'global'
+        )
+    ON CONFLICT (run_id, chat_id) DO NOTHING;
+
+    RETURN v_run_id;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION %SCHEMA%.queue_revoke_enforcement_for_expired_actions() RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', '%SCHEMA%'
     AS $$
 DECLARE
-    v_run_ids bigint[];
-    v_count   integer;
+    v_action_id bigint;
+    v_count     integer := 0;
 BEGIN
-    WITH inserted AS (
-        INSERT INTO %SCHEMA%.moderation_enforcement_runs (
-            action_id, operation, idempotency_key, requested_by_user_id, status
-        )
-        SELECT a.id,
-               'revoke',
-               format('moderation:%s:revoke:expire:v1', a.id),
-               NULL,
-               'queued'
-        FROM %SCHEMA%.moderation_actions AS a
-        WHERE a.status = 'expired'
-          AND a.action_type IN ('ban', 'mute')
-          AND a.expires_at IS NOT NULL
-          AND NOT EXISTS (
-              SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
-              WHERE r.action_id = a.id AND r.operation = 'revoke'
-          )
-        RETURNING id
-    )
-    SELECT array_agg(id), count(*) INTO v_run_ids, v_count FROM inserted;
-
-    IF v_run_ids IS NULL THEN
-        RETURN 0;
-    END IF;
-
-    INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
-    SELECT r.id, cc.chat_id
-    FROM %SCHEMA%.moderation_enforcement_runs AS r
-    -- * The main group is registered inactive on purpose but is a permanent
-    -- * enforcement destination. Without this carve-out a timed ban or mute
-    -- * would never be lifted there, leaving Telegram restricted forever.
-    JOIN %SCHEMA%.connected_chats AS cc ON (
-        cc.is_active
-        OR cc.chat_id = coalesce(
-            nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-            (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-              WHERE cs.singleton_key = 'global')
-        )
-    )
-    WHERE r.id = ANY(v_run_ids)
-      AND NOT EXISTS (
-          SELECT 1 FROM %SCHEMA%.moderation_enforcement_targets AS t
-          WHERE t.run_id = r.id
-      );
+    FOR v_action_id IN
+        SELECT a.id
+          FROM %SCHEMA%.moderation_actions AS a
+         WHERE a.status = 'expired'
+           AND a.action_type IN ('ban', 'mute')
+           AND a.expires_at IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
+               WHERE r.action_id = a.id AND r.operation = 'revoke'
+           )
+    LOOP
+        PERFORM %SCHEMA%.queue_revoke_enforcement(
+            v_action_id,
+            format('moderation:%s:revoke:expire:v1', v_action_id),
+            NULL
+        );
+        v_count := v_count + 1;
+    END LOOP;
 
     RETURN v_count;
 END;
 $$;
 
--- * The attempt ceiling mirrors enforcement_ledger.MAX_ATTEMPTS. A stuck target
--- * that already used its budget must become terminal: a failed row with a
--- * due next_retry_at would be claimed again and increment the count past the
--- * ceiling, issuing one more Telegram delivery than the worker ever allows.
+-- * The attempt ceiling mirrors moderation_delivery.MAX_ATTEMPTS. A stuck
+-- * target that already used its budget must become terminal: a failed row
+-- * with a due next_retry_at would be claimed again and increment the count
+-- * past the ceiling, issuing one more Telegram delivery than the worker
+-- * ever allows. The stale window mirrors the worker's STALE_AFTER default.
 
 CREATE OR REPLACE FUNCTION %SCHEMA%.reconcile_stuck_enforcement_targets(
-    p_stale_after interval DEFAULT '00:15:00'::interval,
+    p_stale_after interval DEFAULT '00:30:00'::interval,
     p_max_attempts integer DEFAULT 3
 ) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER

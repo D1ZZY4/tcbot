@@ -114,32 +114,30 @@ For a threshold ban, `execute_warn()` gathers `active_groups()` and
 `get_active_ban()`. The origin group joins the scope through
 `with_primary_groups(groups, (cfg.main_group,), chat_id)`. When no ban is active
 it calls `bans_db.create_ban(action_origin="automated", origin_chat_id=chat_id, ...)`
-with the warn proof attached but not required, then posts the log, queues and
-delivers the apply run, and reads `delivery_outcome()` plus
-`landed_report_chat_ids()`.
+with the warn proof attached but not required, then posts the log, hands the
+apply run to the enforcement worker, and reads `delivery_outcome()`. The
+executor never clears warnings itself.
 
 ```mermaid
 flowchart TD
-    BAN[ban created and delivered] --> OK{any_ban_ok}
+    BAN[ban created and delivered by the worker] --> OK{any_ban_ok}
     OK -->|no| FAIL[threshold failure notice]
-    OK -->|yes| SCOPE{scope complete and all groups landed}
-    SCOPE -->|yes| ALL[clear_all_warns for the user]
-    SCOPE -->|no| PART[clear_warns_for_chats for landed groups only]
-    ALL --> DONE[clean slate after unban]
-    PART --> KEEP[failed groups keep warnings for a later threshold]
+    OK -->|yes| WORK[worker clears each landed chat]
+    WORK --> DONE[warning history stays for failed or disconnected chats]
 ```
 
 `any_ban_ok` is true when an active ban already existed before this warning, at
 least one group accepted the new ban, or a delivery is still pending. A newly
 created decision row alone is not success; a pending delivery is not a failure.
-Clearing is deliberately conservative:
+Clearing is owned by `workers/enforcement.py`:
 
-- A complete enforcement clears every group so a later unban cannot re-ban on
-  stale counts.
-- A partial enforcement clears only groups where the ban landed. Failed groups
-  keep their warnings so the threshold can fire again when enforcement succeeds.
-- A reduced scope is never complete, even when every known group accepted the
-  ban, because groups that could not be loaded were never attempted.
+- The worker reads the per-target outcome and calls `clear_warns_for_chats` only
+  for the chats where the automated ban landed.
+- A failed group keeps its warnings, so its threshold can fire again once the
+  delivery succeeds.
+- A disconnected group is not in the run scope; its warnings stay in the
+  history and are replayed on reconnect. A later unban does not delete warning
+  history, and the count shown by `/warns` remains honest.
 
 ## Expiry, management, and history
 
@@ -163,7 +161,7 @@ error.
 
 Warnings are `moderation_actions` rows with `action_type = 'warn'` and
 `scope_type = 'chat'`. `warns_db` owns `add_warn`, `federation_warn_count`,
-`clear_all_warns`, and `clear_warns_for_chats`. The `warn_counts` view,
+`clear_warns`, and `clear_warns_for_chats`. The `warn_counts` view,
 `get_warns()`, and `remove_last_warn()` exclude expired decisions at query
 time. `cfg.warn_expiry_days = 0` disables expiry. Every mutation of one target
 takes a user-wide transaction lock, with a per-chat lock layered on top for a
@@ -191,13 +189,13 @@ keys. Failures log with the target and chat identifiers.
 | `cmd_warn` | `warns.py` | Command entry point. |
 | `warn_conversation` | `warn_conversation.py` | ConversationHandler factory. |
 | `execute_warn` | `warn_executor.py` | Filing and threshold orchestration. |
-| `_clear_warns_after_threshold_ban` | `warn_executor.py` | Complete versus partial clearing. |
+| `_clear_landed_warns` | `workers/enforcement.py` | Complete versus partial clearing after an automated ban. |
 | `execute_unwarn` | `warn_executor.py` | Single warn removal. |
 | `execute_warnlist` | `warn_executor.py` | Paginated history view. |
 | `execute_resetwarns` | `warn_executor.py` | Group-wide clear. |
 | `add_warn` | `warns_db.py` | Locked filing transaction. |
 | `federation_warn_count` | `warns_db.py` | Federation-wide live sum. |
-| `clear_all_warns`, `clear_warns_for_chats` | `warns_db.py` | Threshold clearing paths. |
+| `clear_warns`, `clear_warns_for_chats` | `warns_db.py` | Threshold and group clearing paths. |
 
 ```bash
 uv run pytest tests/ -q -k warn

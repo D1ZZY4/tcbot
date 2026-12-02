@@ -18,7 +18,7 @@ This file owns code and architecture conventions. Referenced documents own their
 - Prefer focused functions, explicit responsibilities, and early returns over deeply nested conditionals.
 - Keep every Python source file at or below 1,000 lines. Treat this as a hard limit, not a target to fill.
 - When a module exceeds the file budget, split it into a same-named package containing focused submodules.
-- Preserve the existing public import surface through a thin `__init__.py` that re-exports the exact public API. Existing dotted import paths must remain stable unless an intentional migration is documented.
+- When a split moves a public symbol, update every caller to import from the focused submodule. Do not keep old dotted import paths alive with a forwarding re-export layer.
 - Keep source compatible with the Ruff configuration in `pyproject.toml`.
 
 Example module header:

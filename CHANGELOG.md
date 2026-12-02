@@ -5,15 +5,18 @@ All notable changes to this project are documented here. For workflow details, s
 ## [Unreleased]
 
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
-must apply Alembic revision `0025_expiry_note` on the next start.
+must apply Alembic revision `0026_moderation_delivery` on the next start.
 
 ### Added
 
 - **One rich-message transport for every user-facing surface** (`tcbot/modules/helper/rich/`): headings, paragraphs, quotes, tables, lists, links, mentions, buttons, media, slideshows, and forwards are built as `InputRichMessage` payloads and rendered by Telegram. There is no parse mode and no second message format.
+- **Standalone delivery workers** (`tcbot/workers/`): the enforcement tick, immediate delivery, and review-card retry now live outside the command pipeline, so background delivery has its own package and the database layer never imports Telegram code.
+- **Shared Telegram action primitives** (`tcbot/telegram_actions.py`): join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery import the same member-restriction operations from one shared module.
+- **One revoke queue writer** (`tcbot/database/schema/functions/moderation.sql`): expiry and account erasure call `queue_revoke_enforcement`, so the primary-group carve-out, idempotency, and target scope cannot drift between the two producers.
 - **Rich buttons replace native inline keyboards** (`rich/button.py`): callback, URL, Web App, login, copy-text, switch-inline, and disabled buttons carry the documented colour and layout fields. A keyboard that cannot be expressed as rich buttons is dropped with an ERROR instead of being sent as a native fallback.
 - **Kurigram 2.2.28 is the sole Telegram framework** (`tcbot/__main__.py`, `tcbot/modules/helper/handlers.py`): native long polling, one client per bot token, worker sizing from the host and database pool, and no webhook transport.
-- **Durable federation enforcement** (`tcbot/database/enforcement_ledger.py`, `modules/helper/pipelines/moderation_enforcement.py`): ban, mute, unban, expiry, kick repair, and connect replay are queued as durable runs with per-target attempts, retry deadlines, and terminal outcomes. A restart no longer loses a decided action.
-- **Durable review-card edits** (`tcbot/database/notifications_db.py`, `tcbot/notification_worker.py`): a decided card is edited through an outbox that retries a refused edit and keeps its attempt budget across restarts.
+- **Durable federation enforcement** (`tcbot/database/moderation_delivery.py`, `tcbot/workers/enforcement.py`): ban, mute, unban, expiry, kick repair, and connect replay are queued as durable runs with per-target attempts, retry deadlines, and terminal outcomes. A restart no longer loses a decided action.
+- **Durable review-card edits** (`tcbot/database/notifications_db.py`, `tcbot/workers/review_cards.py`): a decided card is edited through an outbox that retries a refused edit and keeps its attempt budget across restarts.
 - **MTProto identity lookups and a PostgreSQL-backed session store** (`tcbot/database/mtproto.py`, `mtproto_store.py`): stale or restricted accounts resolve without a group sweep, and the shared session is leased so only one process polls a bot token.
 - **Schema-scoped two-level cache** (`tcbot/database/cache/`): in-memory L1 plus optional Redis L2, with generation guards, tombstones, and a bounded FIFO mutation queue. Keys include the configured schema so deployments sharing one Redis cannot serve each other's roles or locales.
 - **Persistent scheduling** (`tcbot/database/scheduler/`): APScheduler with a SQLAlchemy job store, startup reconciliation, bounded run budgets, and optional pg_cron ownership for database-only jobs.
@@ -23,6 +26,11 @@ must apply Alembic revision `0025_expiry_note` on the next start.
 
 ### Changed
 
+- **Moderation delivery has one database layer** (`tcbot/database/moderation_delivery.py`, `moderation_delivery_sql.py`): run, target, attempt, queue, claim, settlement, recovery, repair, and report projections now live in two files, and the old ledger, SQL, and recovery modules are gone.
+- **The primary group has one source of truth** (`tcbot/database/connection_options.py`, `tcbot/database/schema/functions/moderation.sql`): the inactive main group is read from `community_settings`, not a session GUC, so a pooled connection cannot carry a stale id and a database-only job does not need the application to publish one.
+- **Stale recovery and retry limits are shared** (`tcbot/database/moderation_delivery.py`, `tcbot/database/schema/functions/moderation.sql`): the worker and pg_cron call the same recovery function, both use a 30-minute stale window, and a parity test pins the Python and SQL values.
+- **Warning cleanup after an automated ban has one owner** (`tcbot/workers/enforcement.py`, `tcbot/modules/helper/pipelines/warn_executor.py`): the enforcement worker clears only the chats where the threshold ban landed. The executor no longer clears the whole warn slate, and the unused `clear_all_warns` helper is gone.
+- **Persisted schedules are purged before loading** (`tcbot/database/scheduler/__init__.py`): rows whose pickled callable names a retired module are removed on the job-store worker thread, then the two stable worker schedules are registered with the current callables.
 - **Roles are Owner, Admin, Developer, and Moderator** (`tcbot/database/users_roles.py`, `alembic/versions/0013_role_vocabulary.py`): stored founder and tester values are migrated, and promotion input accepts only the four final names.
 - **Community links derive from chat ids** (`tcbot/__init__.py`, `tcbot/modules/helper/rich/link.py`): `MAIN_CHANNEL`, `MAIN_GROUP`, `LOGS`, and `APPEALS` replace the static `COMMUNITY_*_URL` settings. A private destination without a username uses a bot-created invite link.
 - **Federation moderation accepts only supergroups and forums** (`tcbot/modules/connect.py`, `tcbot/modules/helper/targets.py`, `tcbot/modules/helper/guards.py`): a basic group has no per-user ban or mute primitive, so connecting one and running moderation there are refused with an explicit notice. Behavior changes: a basic group must be upgraded to a supergroup before it can join the federation.
@@ -37,16 +45,19 @@ must apply Alembic revision `0025_expiry_note` on the next start.
 
 ### Fixed
 
+- **A stale attempt cannot settle a newer delivery** (`tcbot/database/moderation_delivery.py`, `tcbot/workers/enforcement.py`): `complete_target` now takes the attempt observed at claim time, locks the target, and updates only while that attempt still owns it. Behavior changes: a worker whose lease was replaced no longer records an outcome against the newer attempt.
+- **Cancellation never steals another worker's claim** (`tcbot/database/moderation_delivery.py`, `tcbot/workers/enforcement.py`): a cancellation terminalises only the pending targets it started, leaves an in-progress target owned by its worker, and records the requested reason even when a trigger already reached a terminal status. A cancelled worker releases only the `(target, attempt)` pairs it still owns.
+- **A second join can start a new repair episode** (`tcbot/database/moderation_delivery.py`): the join-repair idempotency key now carries an episode version. A join while a repair is queued or running returns that run; a join after the previous repair became terminal creates a new one instead of becoming a no-op.
 - **Every moderation executor re-checks the executor and target at the mutation point** (`ban_executor.py`, `kick_executor.py`, `mute_executor.py`, `warn_executor.py`, `unban_executor.py`, `appeal_review.py`): a demotion or promotion during the proof, demote, or grant window can no longer produce an action the entry gate would have refused.
-- **The Owner is protected on every path** (`guards.py`, `identity.py`, `greeting.py`, `moderation_enforcement.py`): ban, kick, mute, warn, unban, join enforcement, deferred delivery, and connect replay refuse a current Owner, and a failed role read fails closed.
-- **Enforcement retries respect the circuit and the attempt budget** (`moderation_enforcement.py`, `notification_worker.py`, `utils/dispatch.py`): a skipped slot does not spend an attempt, a half-open probe is reserved before a claim, and a permanent refusal is terminal instead of retried forever.
+- **The Owner is protected on every path** (`guards.py`, `identity.py`, `greeting.py`, `workers/enforcement.py`): ban, kick, mute, warn, unban, join enforcement, deferred delivery, and connect replay refuse a current Owner, and a failed role read fails closed.
+- **Enforcement retries respect the circuit and the attempt budget** (`workers/enforcement.py`, `workers/review_cards.py`, `utils/dispatch.py`): a skipped slot does not spend an attempt, a half-open probe is reserved before a claim, and a permanent refusal is terminal instead of retried forever.
 - **Unban and unmute revoke only the decision they read** (`tcbot/database/bans_db/_lifecycle.py`, `tcbot/database/mutes_db.py`): a re-ban or re-mute that lands after the command read is no longer lifted by a stale unban or unmute. Behavior changes: a superseded decision reports as already resolved instead of revoking the newer one.
-- **A run with no deliverable target is closed instead of claimed forever** (`enforcement_ledger.py`, `moderation_enforcement.py`, `maintenance.py`): a disconnected or non-due target set now ends the run with an explicit reason, and a manual re-drive leaves permanent or inactive targets terminal.
+- **A run with no deliverable target is closed instead of claimed forever** (`database/moderation_delivery.py`, `workers/enforcement.py`, `maintenance.py`): a disconnected or non-due target set now ends the run with an explicit reason, and a manual re-drive leaves permanent or inactive targets terminal.
 - **Cache invalidation cannot resurrect a revoked role or locale** (`database/cache/twolevel.py`): generation guards, pending markers, tombstones, and a post-fetch check keep a read that overlaps a revocation from republishing the old value into either layer.
 - **Concurrent moderation writes keep one active record** (`bans_db/`, `mutes_db.py`, `warns_db.py`, `queues_db.py`): lock ordering, conditional revokes, database-clock deadlines, and the active-role constraint prevent duplicate active bans, extended mutes, lost warnings, and stale promotion decisions.
 - **Appeal and promotion decisions re-read the reviewer and target before the irreversible write** (`appeal_review.py`, `promote_decision.py`): a demoted reviewer or a promoted target can no longer approve, reject, grant, or revoke with a stale rank.
 - **Callback prompts are bound to their message and owner** (`scope.py`, `guards.py`, moderation flows): a stale Cancel, Done, Skip, or decision button from an older prompt is acknowledged and ignored instead of acting on a newer flow.
-- **A stale or foreign review card cannot settle another claim** (`notification_worker.py`, `notifications_db.py`): completion is bound to the claim's attempt and message id, and a cancellation returns the claim.
+- **A stale or foreign review card cannot settle another claim** (`workers/review_cards.py`, `notifications_db.py`): completion is bound to the claim's attempt and message id, and a cancellation returns the claim.
 - **Configuration failures are reported in the correct startup stage; ambiguous chat/thread values normalize to unset** (`tcbot/__init__.py`, `tcbot/__main__.py`): an unset chat no longer carries a thread, and a missing API credential is not labelled as a logging failure.
 - **The expired-mute appeal note names the mute** (`tcbot/database/schema/functions/moderation.sql`, `alembic/versions/0025_expiry_note.py`): an expired mute no longer records "Ban expired" on its withdrawn appeal.
 - **Membership retention has one owner** (`tcbot/database/scheduler/jobs.py`): the daily erasure job no longer deletes memberships behind the operator-tunable retention policy.
@@ -58,14 +69,16 @@ must apply Alembic revision `0025_expiry_note` on the next start.
 ### Removed
 
 - **The community rules feature** (`tcbot/modules/rules.py`, `tcbot/database/rules_db/`, `rules/`, `acknowledge/`, `alembic/versions/0023_remove_rules_feature.py`): `/rules`, `/tcrules`, rule publication, join acknowledgement, and the moderation rules picker are gone. Moderation goes from reason to proof. Revision 0023 drops the rules tables and objects.
-- **The legacy enforcement worker and ledger** (`tcbot/enforcement_worker.py`, `tcbot/database/enforcement_db.py`): delivery is owned by the shared moderation-enforcement executor, and the durable run/target/attempt tables live in `enforcement_ledger.py`.
+- **The pre-consolidation moderation delivery modules** (`tcbot/database/enforcement_ledger.py`, `enforcement_sql.py`, `enforcement_recovery.py`, `tcbot/modules/helper/pipelines/moderation_enforcement.py`, `tcbot/modules/helper/pipelines/telegram_actions.py`, `tcbot/notification_worker.py`): the canonical owners are `tcbot/database/moderation_delivery.py`, `moderation_delivery_sql.py`, `tcbot/workers/enforcement.py`, `tcbot/workers/review_cards.py`, and `tcbot/telegram_actions.py`. No compatibility module or forwarding import was added.
+- **The unused `enqueue_reconcile_run` SQL helper and the primary chat session GUC**: the database functions read the stored `community_settings.primary_chat_id`, and revision `0026_moderation_delivery` drops the retired function.
 - **The webhook transport and its settings** (`tcbot/alive.py`, `config.env.example`, `.github/workflows/run-bot.yml`): the bot uses Kurigram long polling only; `WEBHOOK_URL` and `WEBHOOK_SECRET` are no longer read.
 - **`python-telegram-bot`, MarkdownV2 helpers, Mongo-era code, Replit/Kilo deployment files, and the auto-fix workflow**: these paths are deleted, not wrapped. No compatibility module or forwarding import was added.
 - **The static `COMMUNITY_*_URL` settings**: use the chat ids instead.
 
 ### Documentation
 
-- **The architecture, flow, and reference guides match the rich transport, Kurigram runtime, durable enforcement, cache contract, and the current migration head** (`docs/`, `AGENTS.md`).
+- **The architecture, flow, and reference guides match the rich transport, Kurigram runtime, durable enforcement, cache contract, and the current migration head** (`docs/`, `AGENTS.md`). The worker and database ownership sections now name `tcbot/workers/`, `moderation_delivery.py`, and `tcbot/telegram_actions.py`.
+- **The module-splitting rule prohibits forwarding re-exports** (`.agents/rules/code-style.md`): a split now requires updating callers to the focused submodule instead of keeping an old dotted path alive.
 - **The Telegram reference records the installed version and authorization layers** (`docs/reference/telegram-api.md`): Kurigram 2.2.28, TL layer 234, bot-token identity, method eligibility, chat rights, target state, and the documented RPC errors. MTProto is not described as an authorization bypass.
 - **The configuration reference and template list every runtime, test, and Compose setting** (`docs/reference/configuration.md`, `config.env.example`).
 

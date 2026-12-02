@@ -91,9 +91,7 @@ def test_a_target_promoted_to_owner_before_the_write_stops_the_mute(
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(mute_executor, "demote_before_enforcement", _demote)
     monkeypatch.setattr(db.mutes_db, "record_mute", _record)
-    monkeypatch.setattr(
-        mute_executor.moderation_enforcement, "deliver_queued_run", _deliver
-    )
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
     monkeypatch.setattr(mute_executor, "safe_edit_message", _prompt)
 
     bot = _FakeBot()
@@ -221,10 +219,8 @@ def test_a_late_owner_verdict_cannot_hide_a_committed_mute(
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(mute_executor, "demote_before_enforcement", _demote)
     monkeypatch.setattr(db.mutes_db, "record_mute", _record)
-    monkeypatch.setattr(
-        mute_executor.moderation_enforcement, "deliver_queued_run", _deliver
-    )
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     monkeypatch.setattr(mute_executor, "send_log", _send_log)
 
     bot = _FakeBot()

@@ -13,8 +13,9 @@ import pytest
 
 from tcbot import database as db
 from tcbot.modules.helper import guards, messages
-from tcbot.modules.helper.pipelines import ban_executor, moderation_enforcement
+from tcbot.modules.helper.pipelines import ban_executor
 from tcbot.utils.time_and_date import utc_now
+from tcbot.workers import enforcement
 
 
 class _Log:
@@ -129,7 +130,7 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     log = _Log()
     monkeypatch.setattr(ban_executor, "log", log)
     # * The shared runner owns the operator-facing partial-failure report.
-    monkeypatch.setattr(moderation_enforcement, "log", log)
+    monkeypatch.setattr(enforcement, "log", log)
 
     async def _refusal(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -179,10 +180,12 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     monkeypatch.setattr(ban_executor, "upload_proof_media", _upload)
     monkeypatch.setattr(ban_executor, "demote_before_enforcement", _refusal)
     monkeypatch.setattr(ban_executor, "_execute_ban_record", _record)
-    monkeypatch.setattr(moderation_enforcement, "deliver_queued_run", _none)
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
-    monkeypatch.setattr(db.enforcement_ledger, "failed_report_targets", _failed_targets)
-    monkeypatch.setattr(db.enforcement_ledger, "delivery_outcome", _outcome)
+    monkeypatch.setattr(enforcement, "deliver_queued_run", _none)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
+    monkeypatch.setattr(
+        db.moderation_delivery, "failed_report_targets", _failed_targets
+    )
+    monkeypatch.setattr(db.moderation_delivery, "delivery_outcome", _outcome)
     monkeypatch.setattr(db.users_cache, "upsert_user", _none)
     monkeypatch.setattr(messages, "send_text", _none)
 

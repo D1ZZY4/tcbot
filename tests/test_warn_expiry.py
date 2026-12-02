@@ -20,9 +20,9 @@ import pytest
 
 from tcbot import cfg
 from tcbot.database import engine as engine_module
-from tcbot.database import scheduler as jobs
 from tcbot.database import warns_db
 from tcbot.database.base import moderation_actions, moderation_cases
+from tcbot.database.scheduler import jobs
 from tcbot.utils.time_and_date import utc_now
 from tests.postgres_support import reset_community, seed_chats, seed_users
 

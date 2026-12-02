@@ -11,7 +11,7 @@ import asyncio
 import pytest
 from pyrogram.errors import PeerIdInvalid
 
-from tcbot.modules.helper.pipelines import telegram_actions
+from tcbot import telegram_actions
 from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 
 

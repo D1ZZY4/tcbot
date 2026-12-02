@@ -12,7 +12,7 @@ import pytest
 from pyrogram.errors import MessageIdInvalid, MessageNotModified
 
 from tcbot import cfg
-from tcbot.database import enforcement_ledger
+from tcbot.database import moderation_delivery
 from tcbot.database.schema import SCHEMA_FILES, _schema_of
 from tcbot.database.schema.loader import file_statements
 from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
@@ -120,10 +120,10 @@ async def test_primary_group_keeps_enforcement_retry(
     async def _transaction(op: Any) -> Any:
         return await op(_Session())
 
-    monkeypatch.setattr(enforcement_ledger, "run_transaction", _transaction)
+    monkeypatch.setattr(moderation_delivery, "run_transaction", _transaction)
 
-    await enforcement_ledger.claim_targets(1)
-    await enforcement_ledger.requeue_stale_runs()
+    await moderation_delivery.claim_targets(1)
+    await moderation_delivery.requeue_stale_runs()
 
     claim, requeue = calls[0], calls[-1]
     assert "cc.chat_id = :primary_chat_id" in claim[0]
@@ -167,9 +167,9 @@ async def test_run_action_claimable_marker_matches_the_retry_claim(
     async def _transaction(op: Any) -> Any:
         return await op(_Session())
 
-    monkeypatch.setattr(enforcement_ledger, "run_transaction", _transaction)
+    monkeypatch.setattr(moderation_delivery, "run_transaction", _transaction)
 
-    assert await enforcement_ledger.load_run_action(1) is None
+    assert await moderation_delivery.load_run_action(1) is None
     sql, params = calls[0]
     compact = " ".join(sql.split())
     assert "AS has_claimable_target" in compact

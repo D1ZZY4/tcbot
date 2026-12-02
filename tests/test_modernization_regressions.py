@@ -182,10 +182,8 @@ def test_unmute_partial_queues_a_durable_delivery(
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _active)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
-    monkeypatch.setattr(
-        mute_executor.moderation_enforcement, "deliver_queued_run", _deliver
-    )
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
 
     asyncio.run(
         mute_executor.execute_unmute(update, ctx, 33, "Target")  # type: ignore[arg-type]

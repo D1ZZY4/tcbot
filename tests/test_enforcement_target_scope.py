@@ -11,7 +11,7 @@ import dataclasses
 from typing import Any
 
 from tcbot import cfg
-from tcbot.database import enforcement_ledger
+from tcbot.database import moderation_delivery
 
 
 def test_queue_run_filters_inactive_non_primary_targets(
@@ -33,11 +33,11 @@ def test_queue_run_filters_inactive_non_primary_targets(
             return 5
 
     monkeypatch.setattr(
-        enforcement_ledger, "cfg", dataclasses.replace(cfg, main_group=-100)
+        moderation_delivery, "cfg", dataclasses.replace(cfg, main_group=-100)
     )
 
     asyncio.run(
-        enforcement_ledger.queue_run(
+        moderation_delivery.queue_run(
             _Session(),  # type: ignore[arg-type]
             action_id=1,
             operation="apply",

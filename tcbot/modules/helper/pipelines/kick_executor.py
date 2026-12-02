@@ -10,7 +10,7 @@ import asyncio
 
 from pyrogram.types import Message
 
-from tcbot import cfg
+from tcbot import cfg, telegram_actions
 from tcbot import database as db
 from tcbot.modules.helper import buttons, guards, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
@@ -21,7 +21,6 @@ from tcbot.modules.helper.messages import (
     safe_edit_message,
     send_log,
 )
-from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
@@ -140,7 +139,7 @@ async def execute_kick(
             return
         repair_queued = True
         try:
-            repair_run = await db.enforcement_ledger.queue_kick_unban_repair(
+            repair_run = await db.moderation_delivery.queue_kick_unban_repair(
                 kick_action_id, chat_id, admin_id
             )
         except Exception:

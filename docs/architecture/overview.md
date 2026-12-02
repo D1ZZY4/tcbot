@@ -41,9 +41,13 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 | `tcbot/__init__.py` | Environment parsing and the immutable `Configs` model. `cfg` is built on first access. |
 | `tcbot/__main__.py` | Application lifecycle, error reporting, handler registration, Kurigram polling transport, and shutdown drains. |
 | `tcbot/alive.py` | Flask keep-alive server with `/health` and `/metrics` (the latter only with the observability extra installed). |
+| `tcbot/telegram_actions.py` | Shared member-restriction primitives used by join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery. |
+| `tcbot/workers/enforcement.py` | Claim and deliver queued `apply`, `revoke`, and `reconcile` runs with bounded concurrency and repair reporting. |
+| `tcbot/workers/review_cards.py` | Retry review-card edits from the durable notification outbox. |
 | `tcbot/modules/helper/pipelines/errors/` | Error classification (`classify.py`), exceptions (`exceptions.py`), redaction (`redaction.py`), and report delivery (`report.py`). |
-| `tcbot/modules/helper/pipelines/moderation_enforcement.py` | Deliver queued `apply`, `revoke`, and `reconcile` runs to Telegram. |
-| `tcbot/notification_worker.py` | Retry review-card edits from the durable notification outbox. |
+| `tcbot/database/moderation_delivery.py` | Run, target, attempt, queue, claim, settlement, recovery, repair, and reporting projections. |
+| `tcbot/database/moderation_delivery_sql.py` | Raw SQL statements owned by moderation delivery. |
+| `tcbot/database/notifications_db.py` | Durable review-card edit outbox, independent of moderation runs. |
 | `tcbot/database/` | PostgreSQL schemas, tables, helpers, migrations, cache, scheduler, and MTProto store. |
 | `tcbot/modules/` | Telegram command, callback, and event modules plus the `helper/` subpackage. |
 | `tcbot/utils/` | Cross-cutting runtime utilities. |
@@ -121,10 +125,27 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
 | `context.py`, `handlers.py` | Kurigram update context, per-conversation state, and handler construction. |
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
-| `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, plus shared enforcement infrastructure (`telegram_actions.py`, `moderation_enforcement.py`, `errors/`). |
+| `pipelines/` | Domain-named `*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, plus the shared error pipeline (`errors/`). |
 | `buttons/` | Every inline keyboard builder. |
 | `messages/` | Safe edits, channel delivery, panels, replies, and audit-log builders. Import each helper from its defining module. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |
+
+## Worker package
+
+`tcbot/workers/` owns the application's background delivery loops. It is above
+the database and Telegram-primitive layers and below the command handlers.
+
+| Path | Responsibility |
+|---|---|
+| `workers/enforcement.py` | Claim queued moderation runs, validate the action and target, deliver in bounded chunks, settle each target, and report a partial outcome. |
+| `workers/review_cards.py` | Claim due review-card edits, respect the Telegram circuit, and settle only the claim it observed. |
+
+Workers never import command modules or conversation flows. The database layer
+never imports a worker. Startup passes the worker entry points into the
+scheduler, so a schema tool or a health-only host does not load delivery code.
+Claim sizing and probe ownership stay in `enforcement.py`: they share the
+breaker's admission state with the delivery loop and do not form a separate
+domain boundary.
 
 ## Runtime utilities
 
@@ -148,7 +169,7 @@ in `tcbot/modules/helper/pipelines/errors/`. See [Runtime](runtime.md).
 ## Conventions
 
 - Source files stay at or below 1,000 lines. Oversized modules split into a
-  same-named package with a re-exporting `__init__.py`.
+  same-named package with focused submodules.
 - Python 3.14 syntax, four-space indentation, and Ruff formatting.
 - Configuration is parsed once in `tcbot/__init__.py`; no other module reads raw
   environment variables in the running application.

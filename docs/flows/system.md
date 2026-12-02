@@ -26,7 +26,7 @@ flowchart TD
     FLOW --> CACHE[("Redis L1 memory and optional L2 cache")]
     FLOW --> RICH["rich send, reply, edit and forward helpers"]
     RICH --> U
-    DB --> WK["moderation_enforcement, notification_worker, scheduler"]
+    DB --> WK["tcbot/workers/enforcement, tcbot/workers/review_cards, scheduler"]
     WK --> U
 ```
 
@@ -138,7 +138,8 @@ All database work goes through `engine.db_call()` or `engine.run_transaction()`,
 which apply the circuit breaker and the call timeout. Decisions, cases, proof,
 messages, and appeals live in the community moderation tables. Durable per-group
 work lives in `moderation_enforcement_runs`, `moderation_enforcement_targets`,
-and `moderation_enforcement_attempts`.
+and `moderation_enforcement_attempts`; `database/moderation_delivery.py` owns
+those operations and `workers/enforcement.py` owns delivery.
 
 User-facing messages render through `rich/send_msg.py`, `rich/reply_msg.py`,
 `rich/edit_msg.py`, and `rich/forward_msg.py`. Text sends, replies, and edits use

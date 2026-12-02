@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from tcbot.database import enforcement_ledger
+from tcbot.database import moderation_delivery
 from tcbot.modules import maintenance
 
 
@@ -64,7 +64,9 @@ def test_tcrepair_lists_the_unsettled_runs(
     async def _list() -> list[dict[str, object]]:
         return [_run()]
 
-    monkeypatch.setattr(maintenance.db.enforcement_ledger, "list_unsettled_runs", _list)
+    monkeypatch.setattr(
+        maintenance.db.moderation_delivery, "list_unsettled_runs", _list
+    )
     monkeypatch.setattr(maintenance, "locale_for_update", _locale)
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:
@@ -100,16 +102,14 @@ def test_tcrepair_retries_one_run_through_the_worker(
         run_id: int, *, chat_id: int | None = None, include_permanent: bool = False
     ) -> Any:
         seen.append((run_id, chat_id, include_permanent))
-        return enforcement_ledger.RepairResult("queued", 2)
+        return moderation_delivery.RepairResult("queued", 2)
 
     async def _deliver(bot: Any, run_id: int) -> bool:
         delivered.append(run_id)
         return True
 
-    monkeypatch.setattr(maintenance.db.enforcement_ledger, "redrive_run", _redrive)
-    monkeypatch.setattr(
-        maintenance.moderation_enforcement, "deliver_queued_run", _deliver
-    )
+    monkeypatch.setattr(maintenance.db.moderation_delivery, "redrive_run", _redrive)
+    monkeypatch.setattr(maintenance, "deliver_queued_run", _deliver)
     monkeypatch.setattr(maintenance, "locale_for_update", _locale)
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:
@@ -143,9 +143,9 @@ def test_tcrepair_explains_a_permanent_only_run(
     async def _redrive(
         run_id: int, *, chat_id: int | None = None, include_permanent: bool = False
     ) -> Any:
-        return enforcement_ledger.RepairResult("permanent_only", 1)
+        return moderation_delivery.RepairResult("permanent_only", 1)
 
-    monkeypatch.setattr(maintenance.db.enforcement_ledger, "redrive_run", _redrive)
+    monkeypatch.setattr(maintenance.db.moderation_delivery, "redrive_run", _redrive)
     monkeypatch.setattr(maintenance, "locale_for_update", _locale)
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:
@@ -180,7 +180,7 @@ def test_tcrepair_rejects_an_incomplete_retry(
     ) -> Any:
         raise AssertionError("a malformed command must not touch the ledger")
 
-    monkeypatch.setattr(maintenance.db.enforcement_ledger, "redrive_run", _redrive)
+    monkeypatch.setattr(maintenance.db.moderation_delivery, "redrive_run", _redrive)
     monkeypatch.setattr(maintenance, "locale_for_update", _locale)
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:

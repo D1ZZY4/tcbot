@@ -14,8 +14,8 @@ import pytest
 from pyrogram.errors import ChatAdminRequired, FloodWait
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import moderation_enforcement as enforcement
 from tcbot.modules.helper.pipelines.errors import exceptions
+from tcbot.workers import enforcement
 
 
 def test_flood_wait_delay_uses_the_requested_seconds() -> None:
@@ -40,7 +40,7 @@ def test_enforcement_retry_waits_for_the_flood_deadline(
     async def _complete(_target_id: int, **kwargs: Any) -> None:
         seen.append(kwargs)
 
-    monkeypatch.setattr(db.enforcement_ledger, "complete_target", _complete)
+    monkeypatch.setattr(db.moderation_delivery, "complete_target", _complete)
 
     asyncio.run(
         enforcement._record_target(
@@ -65,49 +65,61 @@ def test_enforcement_retry_deadline_uses_the_database_clock(
     """
     seen: list[dict[str, Any]] = []
 
+    class _Result:
+        rowcount = 1
+
+        def mappings(self) -> _Result:
+            return self
+
+        def first(self) -> dict[str, object]:
+            return {"status": "in_progress", "attempt_count": 1}
+
     class _Session:
         async def scalar(self, _stmt: object, _params: object) -> int:
             return 1
 
-        async def execute(self, _stmt: object, params: dict[str, Any]) -> None:
+        async def execute(self, _stmt: object, params: dict[str, Any]) -> _Result:
             seen.append(params)
+            return _Result()
 
     async def _transaction(work: Any) -> None:
         await work(_Session())
 
-    monkeypatch.setattr(db.enforcement_ledger, "run_transaction", _transaction)
+    monkeypatch.setattr(db.moderation_delivery, "run_transaction", _transaction)
 
     asyncio.run(
-        db.enforcement_ledger.complete_target(
+        db.moderation_delivery.complete_target(
             9,
+            expected_attempt=1,
             status="failed",
             outcome="failed",
             retry_after=timedelta(seconds=900),
         )
     )
 
-    assert "now() + make_interval(" in str(db.enforcement_ledger._TARGET_UPDATE)
+    assert "now() + make_interval(" in str(db.moderation_delivery._TARGET_UPDATE)
     assert "CAST(:retry_after_seconds AS double precision)" in str(
-        db.enforcement_ledger._TARGET_UPDATE
+        db.moderation_delivery._TARGET_UPDATE
     )
     assert "WHEN CAST(:retry_after_seconds AS double precision) IS NOT NULL" in str(
-        db.enforcement_ledger._TARGET_UPDATE
+        db.moderation_delivery._TARGET_UPDATE
     )
     assert all("next_retry_at" not in params for params in seen)
     assert seen[-1]["retry_after_seconds"] == 900.0
 
     seen.clear()
     asyncio.run(
-        db.enforcement_ledger.complete_target(
-            9, status="succeeded", outcome="succeeded"
+        db.moderation_delivery.complete_target(
+            9, expected_attempt=1, status="succeeded", outcome="succeeded"
         )
     )
     assert seen[-1]["retry_after_seconds"] is None
 
     seen.clear()
     asyncio.run(
-        db.enforcement_ledger.complete_target(
+        db.moderation_delivery.complete_target(
             9,
+            expected_attempt=1,
             status="failed",
             outcome="failed",
             retry_after=timedelta(milliseconds=500),

@@ -67,12 +67,11 @@ def test_primary_group_is_anchored_inactive(monkeypatch: pytest.MonkeyPatch) -> 
     assert "-1003872207988" in settings_sql
 
 
-def test_primary_chat_id_is_published_to_the_database_session() -> None:
-    """The enforcement trigger needs the main group id as a session GUC."""
-    options = schema_options("public", primary_chat_id=-1003872207988)
+def test_primary_chat_is_a_single_database_source() -> None:
+    """The trigger reads the stored primary id, not a session GUC."""
+    options = schema_options("public")
     assert "-c search_path=public" in options
-    assert "-c tcbot.primary_chat_id=-1003872207988" in options
-    assert "tcbot.primary_chat_id" not in schema_options("public")
+    assert "tcbot.primary_chat_id" not in options
 
 
 def test_enforcement_target_trigger_admits_the_primary_chat() -> None:
@@ -87,5 +86,7 @@ def test_enforcement_target_trigger_admits_the_primary_chat() -> None:
     ).read_text(encoding="utf-8")
     start = sql.index("prepare_moderation_enforcement_target")
     body = sql[start : sql.index("$$;", start)]
-    assert body.count("tcbot.primary_chat_id") == 2
+    assert "community_settings" in body
+    assert "primary_chat_id" in body
+    assert "tcbot.primary_chat_id" not in body
     assert "cc.is_active" in body

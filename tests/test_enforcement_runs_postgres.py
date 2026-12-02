@@ -16,9 +16,9 @@ from sqlalchemy import select
 from tcbot import cfg
 from tcbot.database import (
     bans_db,
-    enforcement_ledger,
     groups_db,
     kicks_db,
+    moderation_delivery,
     mutes_db,
     notifications_db,
 )
@@ -151,14 +151,17 @@ async def test_unban_revokes_and_queues_the_delivery(run_db: str) -> None:
     )
     assert card == {"chat_id": -1001, "message_id": 900, "state": "pending"}
 
-    claimed = await enforcement_ledger.claim_run(run_id)
+    claimed = await moderation_delivery.claim_run(run_id)
     assert claimed is not None
-    targets = await enforcement_ledger.claim_targets(run_id)
+    targets = await moderation_delivery.claim_targets(run_id)
     assert [as_int(target["chat_id"]) for target in targets] == [-1001]
-    await enforcement_ledger.complete_target(
-        as_int(targets[0]["id"]), status="succeeded", outcome="succeeded"
+    await moderation_delivery.complete_target(
+        as_int(targets[0]["id"]),
+        expected_attempt=as_int(targets[0]["attempt_count"]),
+        status="succeeded",
+        outcome="succeeded",
     )
-    report = await enforcement_ledger.run_report(run_id)
+    report = await moderation_delivery.run_report(run_id)
     assert report is not None
     assert report["status"] == "completed"
     assert report["succeeded_count"] == 1
@@ -202,7 +205,7 @@ async def test_a_revoke_run_sees_a_newer_active_decision(run_db: str) -> None:
         proof_expected_count=1,
     )
 
-    action = await enforcement_ledger.load_run_action(run_id)
+    action = await moderation_delivery.load_run_action(run_id)
     assert action is not None
     assert action["newer_active"] is True
     assert action["active_ban"] is True
@@ -241,7 +244,7 @@ async def test_an_expired_newer_decision_does_not_supersede_a_revoke(
     )
     await asyncio.sleep(1.2)
 
-    action = await enforcement_ledger.load_run_action(run_id)
+    action = await moderation_delivery.load_run_action(run_id)
     assert action is not None
     assert action["newer_active"] is False
     assert action["active_ban"] is False
@@ -421,7 +424,7 @@ async def test_review_card_outbox_round_trip(run_db: str) -> None:
 async def test_a_kick_can_queue_its_unban_repair(run_db: str) -> None:
     kick_id = await kicks_db.log_kick(44, -1001, "spam", 7)
 
-    run_id = await enforcement_ledger.queue_kick_unban_repair(kick_id, -1001, 7)
+    run_id = await moderation_delivery.queue_kick_unban_repair(kick_id, -1001, 7)
 
     assert run_id is not None
     run = await engine_module.fetch_one(
@@ -467,24 +470,25 @@ async def test_an_exhausted_failed_target_can_be_re_driven(run_db: str) -> None:
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
 
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    targets = await enforcement_ledger.claim_targets(run_id)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    targets = await moderation_delivery.claim_targets(run_id)
     assert len(targets) == 1
-    await enforcement_ledger.complete_target(
+    await moderation_delivery.complete_target(
         as_int(targets[0]["id"]),
+        expected_attempt=as_int(targets[0]["attempt_count"]),
         status="failed",
         outcome="failed",
         error_kind="Forbidden",
         error_detail="not enough rights",
     )
 
-    report = await enforcement_ledger.run_report(run_id)
+    report = await moderation_delivery.run_report(run_id)
     assert report is not None
     assert report["status"] == "failed"
-    listed = await enforcement_ledger.list_unsettled_runs()
+    listed = await moderation_delivery.list_unsettled_runs()
     assert any(as_int(row.get("id")) == run_id for row in listed)
 
-    repaired = await enforcement_ledger.redrive_run(run_id)
+    repaired = await moderation_delivery.redrive_run(run_id)
     assert repaired.state == "queued"
     assert repaired.targets == 1
     run = await engine_module.fetch_one(
@@ -494,8 +498,8 @@ async def test_an_exhausted_failed_target_can_be_re_driven(run_db: str) -> None:
     )
     assert run == {"status": "queued"}
 
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    retried = await enforcement_ledger.claim_targets(run_id)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    retried = await moderation_delivery.claim_targets(run_id)
     assert len(retried) == 1
     assert as_int(retried[0]["attempt_count"]) == 2
 
@@ -517,19 +521,20 @@ async def test_a_repair_can_target_one_group(run_db: str) -> None:
     )
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    targets = await enforcement_ledger.claim_targets(run_id)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    targets = await moderation_delivery.claim_targets(run_id)
     assert len(targets) == 2
     for target in targets:
-        await enforcement_ledger.complete_target(
+        await moderation_delivery.complete_target(
             as_int(target["id"]),
+            expected_attempt=as_int(target["attempt_count"]),
             status="failed",
             outcome="failed",
             error_kind="Forbidden",
             error_detail="not enough rights",
         )
 
-    repaired = await enforcement_ledger.redrive_run(run_id, chat_id=-1001)
+    repaired = await moderation_delivery.redrive_run(run_id, chat_id=-1001)
     assert repaired.state == "queued"
     assert repaired.targets == 1
 
@@ -560,8 +565,8 @@ async def test_a_cancelled_run_is_not_re_driven(run_db: str) -> None:
     )
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    await enforcement_ledger.cancel_run(
+    assert await moderation_delivery.claim_run(run_id) is not None
+    await moderation_delivery.cancel_run(
         run_id, error_detail="superseded", expected=True
     )
     metadata = await engine_module.fetch_value(
@@ -571,8 +576,8 @@ async def test_a_cancelled_run_is_not_re_driven(run_db: str) -> None:
     )
     assert metadata == {"cancel_reason": "superseded"}
 
-    assert (await enforcement_ledger.redrive_run(run_id)).state == "cancelled"
-    assert (await enforcement_ledger.redrive_run(999_999)).state == "missing"
+    assert (await moderation_delivery.redrive_run(run_id)).state == "cancelled"
+    assert (await moderation_delivery.redrive_run(999_999)).state == "missing"
 
 
 async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
@@ -591,9 +596,9 @@ async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
     )
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
-    assert await enforcement_ledger.claim_run(run_id) is not None
+    assert await moderation_delivery.claim_run(run_id) is not None
 
-    await enforcement_ledger.cancel_run(
+    await moderation_delivery.cancel_run(
         run_id, error_detail="unaddressable target", expected=True
     )
 
@@ -616,7 +621,7 @@ async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
     assert target["last_error_kind"] == "expected_cancel"
     assert target["last_error_detail"] == "unaddressable target"
     assert target["next_retry_at"] is None
-    assert await enforcement_ledger.claim_targets(run_id) == []
+    assert await moderation_delivery.claim_targets(run_id) == []
 
 
 async def test_bulk_redrive_skips_a_permanent_target(run_db: str) -> None:
@@ -635,20 +640,21 @@ async def test_bulk_redrive_skips_a_permanent_target(run_db: str) -> None:
     )
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    targets = await enforcement_ledger.claim_targets(run_id)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    targets = await moderation_delivery.claim_targets(run_id)
     assert len(targets) == 2
     for target in targets:
         permanent = as_int(target["chat_id"]) == -1001
-        await enforcement_ledger.complete_target(
+        await moderation_delivery.complete_target(
             as_int(target["id"]),
+            expected_attempt=as_int(target["attempt_count"]),
             status="failed",
             outcome="failed",
             error_kind="permanent" if permanent else "Forbidden",
             error_detail="no address" if permanent else "temporary",
         )
 
-    repaired = await enforcement_ledger.redrive_run(run_id)
+    repaired = await moderation_delivery.redrive_run(run_id)
     assert repaired.state == "queued"
     assert repaired.targets == 1
     rows = await engine_module.fetch_all(
@@ -678,21 +684,22 @@ async def test_single_chat_redrive_overrides_the_permanent_guard(run_db: str) ->
     )
     run_id = ban.get("enforcement_run_id")
     assert isinstance(run_id, int)
-    assert await enforcement_ledger.claim_run(run_id) is not None
-    targets = await enforcement_ledger.claim_targets(run_id)
-    await enforcement_ledger.complete_target(
+    assert await moderation_delivery.claim_run(run_id) is not None
+    targets = await moderation_delivery.claim_targets(run_id)
+    await moderation_delivery.complete_target(
         as_int(targets[0]["id"]),
+        expected_attempt=as_int(targets[0]["attempt_count"]),
         status="failed",
         outcome="failed",
         error_kind="permanent",
         error_detail="no rights",
     )
 
-    skipped = await enforcement_ledger.redrive_run(run_id)
+    skipped = await moderation_delivery.redrive_run(run_id)
     assert skipped.state == "permanent_only"
     assert skipped.targets == 1
 
-    retried = await enforcement_ledger.redrive_run(
+    retried = await moderation_delivery.redrive_run(
         run_id, chat_id=-1001, include_permanent=True
     )
     assert retried.state == "queued"
@@ -729,11 +736,11 @@ async def test_defer_runs_returns_only_untouched_claims(run_db: str) -> None:
     second_id = second["enforcement_run_id"]
     assert isinstance(first_id, int)
     assert isinstance(second_id, int)
-    assert await enforcement_ledger.claim_run(first_id) is not None
-    assert await enforcement_ledger.claim_run(second_id) is not None
-    assert await enforcement_ledger.claim_targets(second_id)
+    assert await moderation_delivery.claim_run(first_id) is not None
+    assert await moderation_delivery.claim_run(second_id) is not None
+    assert await moderation_delivery.claim_targets(second_id)
 
-    assert await enforcement_ledger.defer_runs([first_id, second_id]) == 1
+    assert await moderation_delivery.defer_runs([first_id, second_id]) == 1
 
     statuses = {
         row["id"]: row["status"]
@@ -745,6 +752,248 @@ async def test_defer_runs_returns_only_untouched_claims(run_db: str) -> None:
         )
     }
     assert statuses == {first_id: "queued", second_id: "running"}
+
+
+async def test_a_stale_attempt_cannot_settle_a_newer_claim(run_db: str) -> None:
+    """A worker whose lease was replaced must not record the new attempt."""
+    ban = await bans_db.create_ban(
+        48,
+        "spam",
+        7,
+        501,
+        0,
+        "liferunstale1",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    first = (await moderation_delivery.claim_targets(run_id))[0]
+    first_id = as_int(first["id"])
+    first_attempt = as_int(first["attempt_count"])
+    assert await moderation_delivery.complete_target(
+        first_id,
+        expected_attempt=first_attempt,
+        status="failed",
+        outcome="failed",
+        error_kind="TimedOut",
+        error_detail="network down",
+        retry_after=timedelta(seconds=0),
+    )
+    await moderation_delivery.requeue_stale_runs(timedelta(seconds=0))
+    assert await moderation_delivery.claim_run(run_id) is not None
+    second = (await moderation_delivery.claim_targets(run_id))[0]
+    second_attempt = as_int(second["attempt_count"])
+    assert second_attempt == first_attempt + 1
+
+    settled = await moderation_delivery.complete_target(
+        first_id,
+        expected_attempt=first_attempt,
+        status="succeeded",
+        outcome="succeeded",
+    )
+
+    assert settled is False
+    row = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_targets.c.status,
+            moderation_enforcement_targets.c.attempt_count,
+        ).where(moderation_enforcement_targets.c.id == first_id)
+    )
+    assert row == {"status": "in_progress", "attempt_count": second_attempt}
+    assert await moderation_delivery.complete_target(
+        first_id,
+        expected_attempt=second_attempt,
+        status="succeeded",
+        outcome="succeeded",
+    )
+
+
+async def test_cancelling_a_run_keeps_another_workers_claim(run_db: str) -> None:
+    """A cancellation must not terminalise a delivery that is in flight."""
+    ban = await bans_db.create_ban(
+        49,
+        "spam",
+        7,
+        501,
+        0,
+        "liferuncancel1",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    target = (await moderation_delivery.claim_targets(run_id))[0]
+    target_id = as_int(target["id"])
+    attempt = as_int(target["attempt_count"])
+
+    outcome = await moderation_delivery.cancel_run(
+        run_id, error_detail="superseded while delivering"
+    )
+
+    assert outcome == "in_progress"
+    row = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_runs.c.status,
+            moderation_enforcement_runs.c.metadata,
+        ).where(moderation_enforcement_runs.c.id == run_id)
+    )
+    assert row is not None
+    assert row["status"] == "running"
+    assert row["metadata"]["cancel_reason"] == "superseded while delivering"
+    target_row = await engine_module.fetch_one(
+        select(moderation_enforcement_targets.c.status).where(
+            moderation_enforcement_targets.c.id == target_id
+        )
+    )
+    assert target_row == {"status": "in_progress"}
+    assert await moderation_delivery.complete_target(
+        target_id,
+        expected_attempt=attempt,
+        status="succeeded",
+        outcome="succeeded",
+    )
+
+
+async def test_a_cancel_reason_survives_an_already_completed_run(run_db: str) -> None:
+    """A late cancellation annotates the run without rewriting its verdict."""
+    ban = await bans_db.create_ban(
+        50,
+        "spam",
+        7,
+        501,
+        0,
+        "liferuncancel2",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    target = (await moderation_delivery.claim_targets(run_id))[0]
+    assert await moderation_delivery.complete_target(
+        as_int(target["id"]),
+        expected_attempt=as_int(target["attempt_count"]),
+        status="succeeded",
+        outcome="succeeded",
+    )
+
+    outcome = await moderation_delivery.cancel_run(
+        run_id, error_detail="a concurrent expiry asked first"
+    )
+
+    assert outcome == "terminal"
+    row = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_runs.c.status,
+            moderation_enforcement_runs.c.metadata,
+        ).where(moderation_enforcement_runs.c.id == run_id)
+    )
+    assert row is not None
+    assert row["status"] == "completed"
+    assert row["metadata"]["cancel_reason"] == "a concurrent expiry asked first"
+
+
+async def test_a_terminal_join_repair_does_not_block_the_next_episode(
+    run_db: str,
+) -> None:
+    """A later join gets a new repair after the previous one finished."""
+    ban = await bans_db.create_ban(
+        51,
+        "spam",
+        7,
+        501,
+        0,
+        "liferunjoin1",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    action_id = as_int(ban.get("id"))
+    assert action_id > 0
+
+    first = await moderation_delivery.queue_join_enforcement(action_id, -1001)
+    assert first is not None
+    assert await moderation_delivery.claim_run(first) is not None
+    target = (await moderation_delivery.claim_targets(first))[0]
+    assert await moderation_delivery.complete_target(
+        as_int(target["id"]),
+        expected_attempt=as_int(target["attempt_count"]),
+        status="succeeded",
+        outcome="succeeded",
+    )
+
+    second = await moderation_delivery.queue_join_enforcement(action_id, -1001)
+
+    assert second is not None
+    assert second != first
+    second_target = await engine_module.fetch_one(
+        select(moderation_enforcement_targets.c.chat_id).where(
+            moderation_enforcement_targets.c.run_id == second
+        )
+    )
+    assert second_target == {"chat_id": -1001}
+
+
+async def test_a_claim_release_touches_only_the_owned_targets(run_db: str) -> None:
+    """A release is target-scoped: the sibling claim stays in progress."""
+    await seed_chats(-1002)
+    ban = await bans_db.create_ban(
+        52,
+        "spam",
+        7,
+        501,
+        0,
+        "liferunrelease1",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001, -1002],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    targets = await moderation_delivery.claim_targets(run_id)
+    assert len(targets) == 2
+    released_target, kept_target = targets
+    released_id = as_int(released_target["id"])
+    kept_id = as_int(kept_target["id"])
+
+    assert (
+        await moderation_delivery.release_claimed_targets(
+            [(released_id, as_int(released_target["attempt_count"]))]
+        )
+        == 1
+    )
+
+    row = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_targets.c.status,
+            moderation_enforcement_targets.c.last_error_kind,
+        ).where(moderation_enforcement_targets.c.id == released_id)
+    )
+    assert row == {"status": "failed", "last_error_kind": "worker_cancelled"}
+    kept = await engine_module.fetch_one(
+        select(moderation_enforcement_targets.c.status).where(
+            moderation_enforcement_targets.c.id == kept_id
+        )
+    )
+    assert kept == {"status": "in_progress"}
+    assert await moderation_delivery.complete_target(
+        kept_id,
+        expected_attempt=as_int(kept_target["attempt_count"]),
+        status="succeeded",
+        outcome="succeeded",
+    )
 
 
 async def test_a_destination_is_registered_without_rewriting_a_group(

@@ -15,7 +15,7 @@ from pyrogram import raw
 from pyrogram.errors import PeerIdInvalid
 from pyrogram.raw.types import RpcError
 
-from tcbot.modules.helper.pipelines import telegram_actions
+from tcbot import telegram_actions
 from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 
 

@@ -207,29 +207,13 @@ BEGIN
         RETURNING id
     LOOP
         v_action_count := v_action_count + 1;
-        INSERT INTO %SCHEMA%.moderation_enforcement_runs
-            (action_id, operation, idempotency_key, requested_by_user_id, status)
-        VALUES
-            (v_action_id, 'revoke',
-             format('moderation:%s:revoke:erasure:v1', v_action_id),
-             v_req.processed_by_user_id, 'queued')
-        ON CONFLICT (idempotency_key) DO NOTHING;
-
-        INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
-        SELECT r.id, cc.chat_id
-        FROM %SCHEMA%.moderation_enforcement_runs AS r
-        -- * The inactive main group is still an enforcement destination; it
-        -- * must receive the erasure revoke like every active connected chat.
-        JOIN %SCHEMA%.connected_chats AS cc ON (
-            cc.is_active
-            OR cc.chat_id = coalesce(
-                nullif(current_setting('tcbot.primary_chat_id', true), '')::bigint,
-                (SELECT cs.primary_chat_id FROM %SCHEMA%.community_settings AS cs
-                  WHERE cs.singleton_key = 'global')
-            )
-        )
-        WHERE r.idempotency_key = format('moderation:%s:revoke:erasure:v1', v_action_id)
-        ON CONFLICT (run_id, chat_id) DO NOTHING;
+        -- * The expiry sweep and the erasure sweep share this queue writer, so
+        -- * the primary-group carve-out and the duplicate guard live once.
+        PERFORM %SCHEMA%.queue_revoke_enforcement(
+            v_action_id,
+            format('moderation:%s:revoke:erasure:v1', v_action_id),
+            v_req.processed_by_user_id
+        );
     END LOOP;
 
     v_affected := jsonb_set(

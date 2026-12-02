@@ -136,10 +136,8 @@ def _wire_approve(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.users_cache, "get_first_name", _fname)
     monkeypatch.setattr(db.bans_db, "approve_appeal_and_queue_unban", _approve)
-    monkeypatch.setattr(
-        appeal_review.moderation_enforcement, "deliver_queued_run", _deliver
-    )
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
+    monkeypatch.setattr(appeal_review, "deliver_queued_run", _deliver)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     monkeypatch.setattr(appeal_review, "locale_for_update", _locale_update)
     monkeypatch.setattr(appeal_review, "locale_for_user", _locale_user)
     return record
@@ -439,9 +437,9 @@ def test_approve_partial_delivery_reports_the_stored_refusal(
 
     monkeypatch.setattr(demote.Demote, "execute", staticmethod(_fake_demote))
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     monkeypatch.setattr(
-        appeal_review.moderation_enforcement,
+        appeal_review,
         "report_partial_failure",
         lambda **kwargs: reports.append(kwargs),
     )

@@ -93,11 +93,14 @@ The database records decisions and per-group delivery work in three tables:
 `moderation_enforcement_runs` (one action, one `apply`, `revoke`, or `reconcile`
 operation, an idempotency key, a status), `moderation_enforcement_targets` (one
 chat per run), and `moderation_enforcement_attempts` (one row per delivery
-attempt). `MAX_ATTEMPTS` is 3, shared by the worker and the stale-run requeue.
+attempt). `MAX_ATTEMPTS` is 3 and `STALE_AFTER` is 30 minutes; both are declared
+once in `moderation_delivery.py`, passed to the SQL recovery function, and pinned
+by a parity test. The primary chat id is read from `community_settings`, not from
+a session GUC, so a pooled connection cannot carry a stale id.
 
 ```mermaid
 flowchart TD
-    T[Scheduled tick] --> R[requeue_stale_runs after 30 minutes]
+    T[Scheduled tick] --> R[requeue_stale_runs calls the shared SQL recovery]
     R --> C{Telegram circuit}
     C -->|OPEN| SKIP[Skip tick and keep runs queued]
     C -->|HALF_OPEN| PROBE[Claim one run and one target probe]
@@ -122,10 +125,16 @@ sized by the breaker's `admission_headroom`, so a circuit that opens mid-batch
 cannot leave later claimed targets skipped without a call. A claimed run that
 ends up with no in-flight target is returned to `queued` at the end of the tick,
 so the next five-minute tick can deliver it instead of waiting for the 30-minute
-stale sweeper. If the worker is cancelled after targets were claimed, their
-in-progress rows are terminalised as failed attempts with a due retry and the
-runs are deferred immediately; the compensating write owns its own task so a
-second cancellation cannot interrupt it.
+stale sweeper. If the worker is cancelled after targets were claimed, it
+releases only the target claims it still owns, fenced by the attempt count it
+observed, and then defers the runs without an in-flight target. A cancellation
+never terminalises another worker's valid claim. The compensating write owns its
+own task so a second cancellation cannot interrupt it.
+
+A target settlement is also fenced: `complete_target` locks the target and
+updates only while its attempt count still matches the claim. A stale worker
+therefore cannot record an outcome against a newer attempt or move a newer
+delivery to a terminal state.
 
 ```mermaid
 stateDiagram-v2
@@ -167,7 +176,7 @@ stateDiagram-v2
 | Target status | Meaning |
 |---|---|
 | `pending` | Not yet claimed. |
-| `in_progress` | Delivery in flight; a cancelled worker releases it at once, a stale one after 30 minutes. |
+| `in_progress` | Delivery in flight; a cancelled worker releases only its own claim, a stale one after 30 minutes. |
 | `succeeded` | Telegram accepted the ban, restriction, or unban. |
 | `skipped` | Benign refusal, such as a user who is not in the group. |
 | `failed` | Delivery refused; carries `error_kind`, `last_error_detail`, and an optional `next_retry_at`. |
@@ -177,6 +186,12 @@ The target trigger only accepts `in_progress` to `succeeded`, `skipped`, or
 `pending`. A target stranded past the stale window becomes `failed` with a due
 retry, or terminal with `attempts_exhausted` when its budget is spent, so a
 Telegram outage cannot grant a fourth delivery.
+
+A run carries a unique idempotency key. There is deliberately no unique
+constraint on `(action_id, operation)`: one action can have several legitimate
+`apply` runs for different chats or repair episodes (join repair, connect
+replay), so such a constraint would reject valid work. Duplicate prevention
+stays on the idempotency key, which encodes the action, operation, and episode.
 
 `load_run_action` evaluates conflict guards in the same query: a `revoke` is
 cancelled when a newer active decision of the same type is in force, a kick
@@ -192,7 +207,22 @@ A target with `error_kind = 'permanent'` stays terminal on bulk re-drive because
 no retry can fix a missing right or an unaddressable target; an explicit single
 chat retry is the override after the operator restores access. The original
 decision and run are kept, so a repair never files a second verdict. `/tcrepair`
-exposes the unsettled runs and this retry. See also [Unbanning](unbanning.md).
+exposes the unsettled runs and this retry. A join repair adds an episode version
+to its idempotency key, so a later join can create a new repair after the
+previous one became terminal; while a repair is queued or running, another join
+reuses it. See also [Unbanning](unbanning.md).
+
+### Connect replay ownership
+
+A connect replay is a bounded eager pass over active bans and mutes, followed by
+a durable queue write for every decision it could not apply within the time
+budget. The eager pass is the only owner of immediate restriction on a newly
+connected group; the queue owns every unapplied remainder and all retries. The
+eager pass never claims or settles an enforcement target, so it cannot race the
+worker's claim state. The decision store is authoritative: a replayed decision
+is idempotent, and the replay idempotency key includes the decision, the new
+chat, and one connect-invocation token. A later reconnect starts a new repair
+episode instead of colliding with a terminal one.
 
 ## Notification worker outbox
 
@@ -225,7 +255,8 @@ The worker pauses on an OPEN Telegram circuit and admits one probe in HALF_OPEN.
 update only while the exact claim is still the current pending row, so a
 re-queued task with a newer card cannot be overwritten by a previous worker
 result. A card that is still the live review with a pending appeal is skipped
-instead of closed. See [Appeals](appeals.md).
+instead of closed. The worker lives in `tcbot/workers/review_cards.py` and keeps
+its own retry and status model. See [Appeals](appeals.md).
 
 ## Scheduler and pg_cron ownership
 
@@ -240,20 +271,21 @@ storage layer never imports Telegram delivery modules.
 |---|---|---|
 | `tcbot.expiry_daily` | 24 h | Expire decisions and queue revokes; removed when pg_cron owns this. |
 | `tcbot.promotion_expiry_hourly` | 1 h | Mark stale promotion requests `expired`. |
-| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. The ID is stable for persisted schedules; the callable lives in `moderation_enforcement.py` and is registered directly. |
-| `tcbot.notification_worker` | 5 min | Retry due review-card edits once. |
+| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. The ID is stable for persisted schedules; the callable lives in `tcbot/workers/enforcement.py`. |
+| `tcbot.notification_worker` | 5 min | Retry due review-card edits once. The callable lives in `tcbot/workers/review_cards.py`. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.retention_daily` | 24 h | Apply schema retention policies. |
 | `tcbot.stale_cleanup_daily` | 24 h | Drain erasures; table retention is owned by `tcbot.retention_daily`. |
 
 Retired schedule IDs removed on every startup are `tcbot.warn_expiry_daily`,
-`tcbot.db_cleanup_weekly`, and `tcbot.enforcement_sync`. A persisted row whose
-callable path no longer imports is dropped by APScheduler before reconciliation.
-After registration a second bulk read removes every stored id outside the known
-catalogue, so a resolvable legacy job cannot keep firing forever, and a transient
-removal refusal is retried before the boot reports ready. Upgrading an old job
-store therefore recreates the enforcement schedule with the current reference,
-and its fire time restarts from that boot.
+`tcbot.db_cleanup_weekly`, and `tcbot.enforcement_sync`. Before the scheduler
+loads the table, persisted rows whose pickled callable still names a retired
+module are purged; the two stable worker ids are then re-registered with the
+current callables. After registration a second bulk read removes every stored id
+outside the known catalogue, so a resolvable legacy job cannot keep firing
+forever, and a transient removal refusal is retried before the boot reports
+ready. Upgrading an old job store therefore recreates the enforcement schedule
+with the current reference, and its fire time restarts from that boot.
 
 pg_cron is opt-in through `PG_CRON_ENABLED` and only used when the extension
 exists. Its job names match the `scheduled_jobs` registry keys.
@@ -293,14 +325,16 @@ flowchart TD
 ```
 
 The APScheduler expiry transaction holds a cross-instance advisory lock, so two
-schedulers cannot expire the same rows or queue duplicate revokes. When pg_cron
-owns the expiry work, the scheduled-job registry claim is the duplicate guard
-instead: the hand-off removes the APScheduler job, and the SQL sweep is
-idempotent. A failed removal leaves both owners firing, but the claim and the
-idempotent status updates still prevent a duplicate revoke. Warning expiry needs
-no row rewrite because warn counters read the deadline at query time. A timeout
-fails the run loudly instead of reporting a completed expiry. Erasure and
-membership cleanup are separate transactions; their cache invalidation runs
-before the failure verdict so an erased name cannot be served from either cache
-layer for the whole TTL. The retention sweep uses a day-scoped run key, so two
-instances firing minutes apart still produce one sweep for the day.
+schedulers cannot expire the same rows or queue duplicate revokes. The expiry
+sweep and the erasure sweep both call `queue_revoke_enforcement`, so the target
+scope and duplicate guard live once. When pg_cron owns the expiry work, the
+scheduled-job registry claim is the duplicate guard instead: the hand-off removes
+the APScheduler job, and the SQL sweep is idempotent. A failed removal leaves both
+owners firing, but the claim and the idempotent status updates still prevent a
+duplicate revoke. Warning expiry needs no row rewrite because warn counters read
+the deadline at query time. A timeout fails the run loudly instead of reporting a
+completed expiry. Erasure and membership cleanup are separate transactions; their
+cache invalidation runs before the failure verdict so an erased name cannot be
+served from either cache layer for the whole TTL. The retention sweep uses a
+day-scoped run key, so two instances firing minutes apart still produce one sweep
+for the day.

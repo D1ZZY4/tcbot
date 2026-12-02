@@ -12,10 +12,12 @@ edit cannot silently drop locking, idempotency, or scoped targeting.
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
-from tcbot.database import enforcement_ledger as ledger
+from tcbot.database import moderation_delivery as ledger
 from tests.postgres_support import compile_sql
 
 
@@ -38,6 +40,48 @@ def test_run_queue_is_idempotent() -> None:
     assert "ON CONFLICT (idempotency_key) DO NOTHING" in sql
 
 
+def test_deliverable_target_counts_a_live_claim() -> None:
+    """An in-progress target is owned work, not an absent target."""
+    sql = compile_sql(ledger._HAS_DELIVERABLE_TARGET)
+    assert "t.status IN ('pending', 'in_progress')" in sql
+
+
+def test_cancellation_never_terminalises_another_workers_claim() -> None:
+    """Cancel only terminalises the pending targets it started itself."""
+    sql = compile_sql(ledger._CANCEL_TARGETS_END)
+    assert "id = ANY(:target_ids)" in sql
+    assert "status = 'in_progress'" in sql
+    run_sql = compile_sql(ledger._CANCEL_RUN)
+    assert "t.status = 'in_progress'" in run_sql
+    assert "metadata ? 'cancel_reason'" in run_sql
+
+
+def test_python_and_sql_delivery_limits_agree() -> None:
+    """The attempt ceiling and stale window cannot drift between layers."""
+    sql = (
+        Path(__file__).resolve().parents[1]
+        / "tcbot"
+        / "database"
+        / "schema"
+        / "functions"
+        / "moderation.sql"
+    ).read_text(encoding="utf-8")
+    assert f"p_max_attempts integer DEFAULT {ledger.MAX_ATTEMPTS}" in sql
+    assert (
+        f"p_stale_after interval DEFAULT "
+        f"'{_interval_literal(ledger.STALE_AFTER)}'::interval"
+    ) in sql
+
+
+def _interval_literal(value: object) -> str:
+    """Render a timedelta in the canonical ``HH:MM:SS`` interval form."""
+    assert isinstance(value, timedelta)
+    total = int(value.total_seconds())
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
 def test_target_queue_scopes_to_primary_or_active_chats() -> None:
     sql = compile_sql(ledger._QUEUE_TARGETS)
     assert "cc.chat_id = ANY(:chat_ids)" in sql
@@ -46,10 +90,25 @@ def test_target_queue_scopes_to_primary_or_active_chats() -> None:
 
 
 def test_exhausted_targets_are_never_requeued() -> None:
-    sql = compile_sql(ledger._REQUEUE_TARGETS)
-    assert "t.attempt_count < :max_attempts THEN now() ELSE NULL" in sql
-    assert "'worker_timeout'" in sql
-    assert "'attempts_exhausted'" in sql
+    """The SQL recovery keeps an exhausted target terminal.
+
+    The canonical schema body owns the attempt ceiling and the
+    ``attempts_exhausted`` outcome; it is shared with pg_cron.
+    """
+    sql = (
+        Path(__file__).resolve().parents[1]
+        / "tcbot"
+        / "database"
+        / "schema"
+        / "functions"
+        / "moderation.sql"
+    ).read_text(encoding="utf-8")
+    start = sql.index("reconcile_stuck_enforcement_targets")
+    body = " ".join(sql[start : sql.index("$$;", start)].split())
+    assert "t.attempt_count < p_max_attempts THEN now() ELSE NULL" in body
+    assert "'worker_timeout'" in body
+    assert "'attempts_exhausted'" in body
+    assert "DEFAULT '00:30:00'" in body
 
 
 def test_bulk_redrive_skips_permanent_failures() -> None:
@@ -66,10 +125,18 @@ def test_retry_deadline_uses_the_database_clock() -> None:
 def test_complete_target_rejects_a_non_terminal_status() -> None:
     """Completion only accepts outcomes the target state machine permits."""
     with pytest.raises(ValueError, match="unknown enforcement target status"):
-        asyncio.run(ledger.complete_target(1, status="pending", outcome="succeeded"))
+        asyncio.run(
+            ledger.complete_target(
+                1, expected_attempt=1, status="pending", outcome="succeeded"
+            )
+        )
 
 
 def test_complete_target_rejects_a_non_terminal_outcome() -> None:
     """An attempt outcome must be terminal even when the target status is valid."""
     with pytest.raises(ValueError, match="unknown enforcement outcome"):
-        asyncio.run(ledger.complete_target(1, status="succeeded", outcome="pending"))
+        asyncio.run(
+            ledger.complete_target(
+                1, expected_attempt=1, status="succeeded", outcome="pending"
+            )
+        )

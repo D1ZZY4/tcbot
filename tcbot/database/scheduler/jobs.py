@@ -162,18 +162,6 @@ def _invalidate_expired_roles(user_ids: list[int]) -> None:
         effective_role_cache.invalidate(user_id)
 
 
-async def expire_old_warns(warn_expiry_days: int) -> None:
-    """Retired name of :func:`expire_due_decisions`.
-
-    The sweep used to patch the warnings that had no deadline, which the
-    community schema forbids: the expiry of a decision is a fact of it.
-    The warnings now carry their deadline from the moment they are filed,
-    so the sweep only expires the records that ran out. The old name
-    stays importable because a persisted job record still points at it.
-    """
-    await expire_due_decisions()
-
-
 async def expire_stale_records() -> None:
     """Process the erasure queue and leave other retention to its policy.
 
@@ -385,20 +373,3 @@ async def sweep_retention() -> None:
         if isinstance(value, int):
             removed = value
     log.info("Retention sweep removed %d row(s).", removed)
-
-
-async def _cleanup_old_records() -> None:
-    """No-op shim for the retired weekly membership-cache cleanup job.
-
-    The cleanup of the stale memberships is now handled by the daily
-    :func:`expire_stale_records` job, because PostgreSQL has no TTL index.
-    The legacy schedule is removed on startup in ``_reconcile_schedules``;
-    this function stays importable so that the job store can still
-    deserialize a record that points at it. Without the symbol, loading
-    such a record raises ``AttributeError`` and the whole reconciliation
-    fails, leaving the new schedule unregistered.
-    """
-    log.info(
-        "DB cleanup job called but is now a no-op; "
-        "cleanup is handled by the daily expire_stale_records job."
-    )

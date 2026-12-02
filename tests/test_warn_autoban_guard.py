@@ -101,7 +101,6 @@ def test_threshold_ban_stores_warn_proof_on_ban_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created: list[dict[str, Any]] = []
-    cleared: list[int] = []
 
     async def _locale(_update: Any) -> str:
         return "en-US"
@@ -144,10 +143,6 @@ def test_threshold_ban_stores_warn_proof_on_ban_record(
     async def _set_log(ban_id: str, log_msg_id: int) -> None:
         return None
 
-    async def _clear_all(user_id: int) -> int:
-        cleared.append(user_id)
-        return 1
-
     monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
     monkeypatch.setattr(warn_executor, "upload_proof_for_action", _upload)
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
@@ -156,7 +151,6 @@ def test_threshold_ban_stores_warn_proof_on_ban_record(
     monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
     monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
     monkeypatch.setattr(db.bans_db, "set_log_message_id", _set_log)
-    monkeypatch.setattr(db.warns_db, "clear_all_warns", _clear_all)
 
     msg = _FakeMsg()
     _update = SimpleNamespace(
@@ -190,7 +184,6 @@ def test_threshold_ban_stores_warn_proof_on_ban_record(
             "origin_chat_id": 22,
         }
     ]
-    assert cleared == [42]
     assert len(msg.replies) == 1
 
 
@@ -328,7 +321,6 @@ def test_threshold_ban_demotes_at_enforcement_time(
     monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
     monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
     monkeypatch.setattr(db.bans_db, "set_log_message_id", _set_log)
-    monkeypatch.setattr(db.warns_db, "clear_all_warns", _clear_all)
     monkeypatch.setattr(warn_executor, "demote_before_enforcement", _demote)
 
     msg = _FakeMsg()

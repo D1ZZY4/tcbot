@@ -15,10 +15,10 @@ from pyrogram.errors import FloodWait
 from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import database as db
-from tcbot import notification_worker
 from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.time_and_date import monotonic
+from tcbot.workers import review_cards
 
 
 class _Bot:
@@ -76,7 +76,7 @@ def _wire(
 
     monkeypatch.setattr(db.notifications_db, "claim_due_tasks", _claim)
     monkeypatch.setattr(db.notifications_db, "load_task_action", _load)
-    monkeypatch.setattr(notification_worker, "_group_locale", _locale)
+    monkeypatch.setattr(review_cards, "_group_locale", _locale)
     monkeypatch.setattr(db.notifications_db, "complete_task", _complete)
     return completed
 
@@ -85,7 +85,7 @@ def test_a_failed_card_edit_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     completed = _wire(monkeypatch)
     bot = _Bot(RuntimeError("telegram down"))
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
     assert completed[0]["state"] == "pending"
@@ -99,7 +99,7 @@ def test_a_permission_denial_terminalizes_without_five_edits(
     completed = _wire(monkeypatch)
     bot = _Bot(BadRequest("Telegram says: [400 CHAT_ADMIN_REQUIRED] - not an admin"))
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
     assert completed[0]["state"] == "failed"
@@ -113,7 +113,7 @@ def test_a_long_flood_wait_sets_a_long_retry_deadline(
     completed = _wire(monkeypatch)
     bot = _Bot(FloodWait(900))
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert completed[0]["state"] == "pending"
     assert completed[0]["retry_after"] == timedelta(seconds=900)
@@ -128,7 +128,7 @@ def test_a_rate_limit_reply_does_not_trip_the_shared_circuit(
 
     _cb.telegram.reset()
     try:
-        asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
         assert _cb.telegram.state is _cb.CircuitState.CLOSED
     finally:
         _cb.telegram.reset()
@@ -152,7 +152,7 @@ def test_an_open_circuit_claims_no_card(
     # * A freshly opened circuit must not age into HALF_OPEN during the tick.
     _cb.telegram._opened_at = monotonic()
     try:
-        asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -174,7 +174,7 @@ def test_a_half_open_circuit_claims_one_probe(
     _cb.telegram.reset()
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
     try:
-        asyncio.run(notification_worker.run_once(_Bot()))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(_Bot()))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -192,7 +192,7 @@ def test_a_reserved_half_open_probe_is_not_bypassed(
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
     try:
         assert _cb.telegram.try_acquire() is True
-        asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -205,7 +205,7 @@ def test_a_held_probe_claims_no_card_and_spends_no_attempt(
     """Probe contention must not consume the retry budget of a decided card."""
     claimed: list[int] = []
     completed: list[dict[str, Any]] = []
-    task = {**_task(), "attempts": notification_worker._MAX_ATTEMPTS}
+    task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
     async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
@@ -223,7 +223,7 @@ def test_a_held_probe_claims_no_card_and_spends_no_attempt(
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
     try:
         assert _cb.telegram.try_acquire() is True
-        asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
         assert _cb.telegram._half_open_probe_in_flight is True
     finally:
         _cb.telegram.reset()
@@ -244,7 +244,7 @@ def test_cancelling_a_card_edit_releases_the_half_open_probe(
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
     try:
         with pytest.raises(asyncio.CancelledError):
-            asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+            asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
         assert _cb.telegram._half_open_probe_in_flight is False
     finally:
         _cb.telegram.reset()
@@ -266,7 +266,7 @@ def test_cancelling_an_edit_returns_the_claim(
     _cb.telegram.reset()
     try:
         with pytest.raises(asyncio.CancelledError):
-            asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+            asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -286,7 +286,7 @@ def test_cancellation_after_a_landed_edit_keeps_the_claim(
     """A cancelled settlement must not grant a sixth attempt or re-edit a card."""
     released: list[dict[str, Any]] = []
     completed: list[dict[str, Any]] = []
-    task = {**_task(), "attempts": notification_worker._MAX_ATTEMPTS}
+    task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
     started = asyncio.Event()
 
@@ -307,7 +307,7 @@ def test_cancellation_after_a_landed_edit_keeps_the_claim(
 
     async def _scenario() -> None:
         running = asyncio.create_task(
-            notification_worker.run_once(_Bot())  # type: ignore[arg-type]
+            review_cards.run_once(_Bot())  # type: ignore[arg-type]
         )
         await asyncio.wait_for(started.wait(), timeout=1)
         running.cancel()
@@ -341,7 +341,7 @@ def test_cancellation_during_the_action_read_returns_the_claim(
 
     async def _scenario() -> None:
         running = asyncio.create_task(
-            notification_worker.run_once(_Bot())  # type: ignore[arg-type]
+            review_cards.run_once(_Bot())  # type: ignore[arg-type]
         )
         await asyncio.wait_for(started.wait(), timeout=1)
         running.cancel()
@@ -387,7 +387,7 @@ def test_an_unadmitted_claim_gives_back_its_attempt(
 
     _cb.telegram.reset()
     try:
-        asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+        asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
     finally:
         _cb.telegram.reset()
 
@@ -407,7 +407,7 @@ def test_a_worker_error_at_the_attempt_ceiling_is_terminal(
 ) -> None:
     """A task that fails before the retry decision must not retry forever."""
     completed: list[dict[str, Any]] = []
-    task = {**_task(), "attempts": notification_worker._MAX_ATTEMPTS}
+    task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
 
     async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
         return [task]
@@ -422,7 +422,7 @@ def test_a_worker_error_at_the_attempt_ceiling_is_terminal(
     monkeypatch.setattr(db.notifications_db, "load_task_action", _load)
     monkeypatch.setattr(db.notifications_db, "complete_task", _complete)
 
-    asyncio.run(notification_worker.run_once(_Bot()))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(_Bot()))  # type: ignore[arg-type]
 
     assert completed[0]["state"] == "failed"
 
@@ -436,7 +436,7 @@ def test_an_invalid_profile_button_is_settled_without_retry(
         BadRequest("Telegram says: [400 BUTTON_USER_INVALID] - the user_id is invalid!")
     )
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert completed[0]["state"] == "skipped"
     assert completed[0].get("retry_after") is None
@@ -447,7 +447,7 @@ def test_a_deleted_card_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     completed = _wire(monkeypatch)
     bot = _Bot(BadRequest("Message to edit not found"))
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert completed[0]["state"] == "skipped"
 
@@ -463,7 +463,7 @@ def test_a_live_review_leaves_the_card_alone(
     )
     bot = _Bot()
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert bot.edits == []
     assert completed[0]["state"] == "skipped"
@@ -476,7 +476,7 @@ def test_a_rejected_appeal_closes_its_still_active_ban_card(
     completed = _wire(monkeypatch, action_status="active", has_pending_appeal=False)
     bot = _Bot()
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
     markup = bot.edits[0]["kwargs"]["reply_markup"]
@@ -490,7 +490,7 @@ def test_a_failed_sent_settlement_does_not_record_a_failed_card(
 ) -> None:
     """A landed edit must not be reported as failed when only its write fails."""
     completed: list[dict[str, Any]] = []
-    task = {**_task(), "attempts": notification_worker._MAX_ATTEMPTS}
+    task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
     async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
@@ -506,7 +506,7 @@ def test_a_failed_sent_settlement_does_not_record_a_failed_card(
 
     bot = _Bot()
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
     assert [entry["state"] for entry in completed] == ["sent"]
@@ -517,7 +517,7 @@ def test_a_not_modified_settlement_failure_does_not_mark_a_closed_card_failed(
 ) -> None:
     """A card Telegram confirms as current must not be settled as failed."""
     completed: list[dict[str, Any]] = []
-    task = {**_task(), "attempts": notification_worker._MAX_ATTEMPTS}
+    task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
     async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
@@ -533,7 +533,7 @@ def test_a_not_modified_settlement_failure_does_not_mark_a_closed_card_failed(
 
     bot = _Bot(BadRequest("Message is not modified"))
 
-    asyncio.run(notification_worker.run_once(bot))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
     assert [entry["state"] for entry in completed] == ["sent"]
@@ -559,7 +559,7 @@ def test_an_invalid_task_is_settled_instead_of_retried(
     monkeypatch.setattr(db.notifications_db, "claim_due_tasks", _claim)
     monkeypatch.setattr(db.notifications_db, "complete_task", _complete)
 
-    asyncio.run(notification_worker.run_once(_Bot()))  # type: ignore[arg-type]
+    asyncio.run(review_cards.run_once(_Bot()))  # type: ignore[arg-type]
 
     assert completed[0]["state"] == "failed"
 
@@ -606,13 +606,13 @@ def test_cancelling_a_batch_returns_unprocessed_claims(
 
     monkeypatch.setattr(db.notifications_db, "claim_due_tasks", _claim)
     monkeypatch.setattr(db.notifications_db, "load_task_action", _load)
-    monkeypatch.setattr(notification_worker, "_group_locale", _locale)
+    monkeypatch.setattr(review_cards, "_group_locale", _locale)
     monkeypatch.setattr(db.notifications_db, "complete_task", _complete)
     monkeypatch.setattr(db.notifications_db, "release_claim", _release)
 
     async def _scenario() -> None:
         running = asyncio.create_task(
-            notification_worker.run_once(_Bot())  # type: ignore[arg-type]
+            review_cards.run_once(_Bot())  # type: ignore[arg-type]
         )
         await asyncio.wait_for(started.wait(), timeout=1)
         running.cancel()
@@ -656,7 +656,7 @@ def test_a_second_cancellation_still_returns_the_claim(
 
     async def _scenario() -> None:
         running = asyncio.create_task(
-            notification_worker.run_once(_Bot())  # type: ignore[arg-type]
+            review_cards.run_once(_Bot())  # type: ignore[arg-type]
         )
         await asyncio.wait_for(load_started.wait(), timeout=1)
         running.cancel()

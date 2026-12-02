@@ -208,12 +208,17 @@ Current stack:
 │   ├── __init__.py           Config loader, env parsing, immutable Configs model
 │   ├── __main__.py           App lifecycle, error reporting, and main startup
 │   ├── alive.py              Flask keep-alive and health/metrics endpoints
-│   ├── notification_worker.py Retry the review-card edits through the durable outbox
+│   ├── telegram_actions.py   Sole owner of member-restriction Telegram primitives
+│   ├── workers/              Standalone background delivery workers
+│   │   ├── enforcement.py    Durable delivery of queued moderation runs
+│   │   └── review_cards.py   Retry the review-card edits through the durable outbox
 │   ├── database/             PostgreSQL helpers, one package per table/domain
 │   │   ├── users_cache.py    Member profile cache operations
 │   │   ├── users_roles.py    Role system: owners/admins/roles
 │   │   ├── bans_db/          Federation ban decisions and their appeal lifecycle
 │   │   ├── moderation_db.py  Shared moderation write path: case, proof, closing
+│   │   ├── moderation_delivery.py  Run, target, attempt, queue, claim, and repair
+│   │   ├── moderation_delivery_sql.py  Raw SQL owned by moderation delivery
 │   │   ├── groups_db.py      Connected and pending groups
 │   │   ├── warns_db.py       Warnings
 │   │   ├── kicks_db.py       Kicks
@@ -228,8 +233,6 @@ Current stack:
 │   │   ├── base/             Table, column, constraint, and index definitions
 │   │   ├── schema/           SQL views, functions, triggers, and seed data
 │   │   ├── migrations.py     Alembic wiring: applies the pending revisions at startup
-│   │   ├── enforcement_ledger.py Claim and record the queued enforcement runs
-│   │   ├── enforcement_recovery.py Release claims left behind by a cancelled worker
 │   │   ├── notifications_db.py Durable review-card edit outbox
 │   │   ├── erasure_db.py     Queue a Telegram-account erasure
 │   │   ├── documents.py      Typed document shapes
@@ -239,9 +242,7 @@ Current stack:
 │   │   └── mtproto_store.py  PostgreSQL-backed Kurigram storage
 │   ├── modules/              Telegram command modules and handlers
 │   │   ├── helper/           Shared helper code and conversation flows
-│   │   │   ├── pipelines/    Conversation steps, executors, and shared enforcement infrastructure
-│   │   │   │   ├── telegram_actions.py  Sole owner of member-restriction Telegram primitives
-│   │   │   │   ├── moderation_enforcement.py  Durable delivery of queued runs
+│   │   │   ├── pipelines/    Conversation steps, executors, and shared flow helpers
 │   │   │   │   └── errors/   Error pipeline: classify, exceptions, redaction, report
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
 │   │   │   │   └── nav.py     Previous/next row for paged views
@@ -330,6 +331,9 @@ Core ownership rules:
 
 - Command handlers live in `tcbot/modules/`. See [`docs/architecture/overview.md`](docs/architecture/overview.md) for module boundaries.
 - Shared handler helpers live in `tcbot/modules/helper/`. See [`docs/architecture/overview.md`](docs/architecture/overview.md#helper-package) for helper docs.
+- Background delivery and recovery live in `tcbot/workers/`; the database layer never imports them. See [`docs/architecture/overview.md`](docs/architecture/overview.md#worker-package).
+- Durable moderation delivery persistence lives in `tcbot/database/moderation_delivery.py`; its raw SQL lives in `moderation_delivery_sql.py`. The review-card outbox stays independent in `notifications_db.py` and `workers/review_cards.py`.
+- Shared member-restriction primitives live in `tcbot/telegram_actions.py` and are used by join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery.
 - Conversation logic lives in `tcbot/modules/helper/pipelines/` as domain-named modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_actions.py`, `*_panels.py`), split into a same-named package only when a module outgrows the file budget. See [`docs/flows/README.md`](docs/flows/README.md) for the flow index, [`docs/flows/system.md`](docs/flows/system.md) for the system spine, and the per-domain pages such as [`docs/flows/banning.md`](docs/flows/banning.md) for each full flow.
 - Database access lives in `tcbot/database/`; keep new database helpers in `*_db.py` files, or `*_db/` packages once split under the file budget. See [`docs/architecture/database.md`](docs/architecture/database.md) for database layer notes.
 - Runtime utilities live in `tcbot/utils/`. See [`docs/architecture/runtime.md`](docs/architecture/runtime.md) for utility docs.

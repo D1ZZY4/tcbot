@@ -160,10 +160,8 @@ def _install(
     monkeypatch.setattr(
         unban_executor.guards, "enforcement_refusal", _allow_enforcement
     )
-    monkeypatch.setattr(
-        unban_executor.moderation_enforcement, "deliver_queued_run", _deliver
-    )
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
+    monkeypatch.setattr(unban_executor, "deliver_queued_run", _deliver)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     return calls
 
 
@@ -335,10 +333,8 @@ def test_a_run_another_worker_owns_is_reported_as_queued(
             "targets": [{"chat_id": 1, "title": "Only", "status": "in_progress"}],
         }
 
-    monkeypatch.setattr(
-        unban_executor.moderation_enforcement, "deliver_queued_run", _not_claimed
-    )
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _pending)
+    monkeypatch.setattr(unban_executor, "deliver_queued_run", _not_claimed)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _pending)
 
     msg, bot = _FakeMsg(), _FakeBot()
     asyncio.run(
@@ -371,7 +367,7 @@ def test_a_settled_run_with_a_missing_group_is_reported_as_queued(
             "targets": [{"chat_id": 1, "title": "A", "status": "succeeded"}],
         }
 
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _short_report)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _short_report)
 
     msg, bot = _FakeMsg(), _FakeBot()
     asyncio.run(

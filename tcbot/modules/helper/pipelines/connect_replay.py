@@ -15,9 +15,9 @@ from pyrogram import Client
 from pyrogram.enums import ChatMembersFilter
 
 from tcbot import database as db
+from tcbot import telegram_actions
 from tcbot.modules.helper import messages
 from tcbot.modules.helper.messages import send_log
-from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.connect_common import (
     harvest_admin_identities,
     harvest_tasks,
@@ -318,7 +318,7 @@ class ConnectionReplayMixin:
             queued = 0
             for attempt in range(_REPLAY_QUEUE_ATTEMPTS):
                 try:
-                    queued = await db.enforcement_ledger.queue_connect_replay(
+                    queued = await db.moderation_delivery.queue_connect_replay(
                         chat_id, pending_user_ids, owner_id, replay_token=replay_token
                     )
                     break

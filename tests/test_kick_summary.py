@@ -189,7 +189,7 @@ def test_a_stranded_kick_queues_its_unban_repair(
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(db.kicks_db, "log_kick", _logged)
     monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_kick_unban_repair", _repair)
+    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _repair)
 
     bot = _run(_FailUnbanBot(), prompt_chat=22, prompt_id=44)
 
@@ -234,7 +234,7 @@ def test_a_benign_retry_after_a_real_refusal_still_queues_repair(
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(db.kicks_db, "log_kick", _logged)
     monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_kick_unban_repair", _repair)
+    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _repair)
 
     _run(_FlakyUnbanBot(), prompt_chat=22, prompt_id=44)
 
@@ -266,7 +266,7 @@ def test_an_ambiguous_ban_timeout_queues_a_defensive_unban_repair(
 
     monkeypatch.setattr(db.kicks_db, "log_kick", _logged)
     monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_kick_unban_repair", _repair)
+    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _repair)
 
     _run(_TimeoutBanBot())
 
@@ -303,7 +303,7 @@ def test_a_failed_ban_marks_the_kick_failed(
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(db.kicks_db, "log_kick", _logged)
     monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
-    monkeypatch.setattr(db.enforcement_ledger, "queue_kick_unban_repair", _repair)
+    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _repair)
 
     bot = _run(_FailBanBot())
 

@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-from tcbot.database import scheduler
 from tcbot.database.scheduler import jobs as scheduler_jobs
 
 
@@ -34,9 +33,9 @@ def test_the_expiry_sweep_carries_its_own_budget(
 
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
-    asyncio.run(scheduler.expire_due_decisions())
+    asyncio.run(scheduler_jobs.expire_due_decisions())
 
-    assert seen["timeout"] == scheduler._EXPIRE_OP_TIMEOUT_S
+    assert seen["timeout"] == scheduler_jobs._EXPIRE_OP_TIMEOUT_S
 
 
 def test_a_failed_sweep_does_not_report_success(
@@ -50,7 +49,7 @@ def test_a_failed_sweep_does_not_report_success(
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
     with pytest.raises(RuntimeError, match="rolled back"):
-        asyncio.run(scheduler.expire_due_decisions())
+        asyncio.run(scheduler_jobs.expire_due_decisions())
 
 
 def test_expiry_invalidates_the_cached_roles_of_expired_users(
@@ -104,7 +103,7 @@ def test_expiry_invalidates_the_cached_roles_of_expired_users(
         lambda _self, key: invalidated.append(key),
     )
 
-    asyncio.run(scheduler.expire_due_decisions())
+    asyncio.run(scheduler_jobs.expire_due_decisions())
 
     assert invalidated == [42, 43]
 
@@ -126,7 +125,7 @@ def test_the_retention_sweep_runs_the_registry_job(
 
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
-    asyncio.run(scheduler.sweep_retention())
+    asyncio.run(scheduler_jobs.sweep_retention())
 
     assert "run_scheduled_job" in seen["sql"]
     assert "retention.sweep" in seen["sql"]
@@ -146,7 +145,7 @@ def test_a_failed_retention_sweep_raises(
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
     with pytest.raises(RuntimeError, match="db blip"):
-        asyncio.run(scheduler.sweep_retention())
+        asyncio.run(scheduler_jobs.sweep_retention())
 
 
 def test_a_retention_job_failure_is_committed_before_the_caller_raises(
@@ -165,7 +164,7 @@ def test_a_retention_job_failure_is_committed_before_the_caller_raises(
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
     with pytest.raises(RuntimeError, match="policy blocked"):
-        asyncio.run(scheduler.sweep_retention())
+        asyncio.run(scheduler_jobs.sweep_retention())
 
 
 def test_the_erasure_sweep_invalidates_the_processed_accounts(
@@ -193,7 +192,7 @@ def test_the_erasure_sweep_invalidates_the_processed_accounts(
     monkeypatch.setattr(scheduler_jobs, "user_mention_cache", _Cache("profile"))
     monkeypatch.setattr(scheduler_jobs, "effective_role_cache", _Cache("role"))
 
-    asyncio.run(scheduler.process_erasure_queue())
+    asyncio.run(scheduler_jobs.process_erasure_queue())
 
     assert invalidated == [
         ("profile", 7),

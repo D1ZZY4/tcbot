@@ -99,11 +99,14 @@ retried by the enforcement worker.
 ## Ownership rules
 
 - Commands and callbacks live in `tcbot/modules/`; shared helpers in `tcbot/modules/helper/`.
-- Conversation factories and shared enforcement infrastructure live in
+- Conversation factories and flow helpers live in
   `tcbot/modules/helper/pipelines/` as domain-named `*_executor.py`,
-  `*_conversation.py`, `*_actions.py`, `*_steps.py`, `*_panels.py`, plain modules,
-  and the owning `telegram_actions.py` primitive module.
-- Database reads and writes live in `tcbot/database/*_db.py` helpers.
+  `*_conversation.py`, `*_actions.py`, `*_steps.py`, `*_panels.py`, and plain modules.
+- Background delivery and recovery live in `tcbot/workers/`; the shared
+  member-restriction primitives live in `tcbot/telegram_actions.py`.
+- Database reads and writes live in `tcbot/database/` helpers; moderation
+  delivery persistence is owned by `moderation_delivery.py` and its SQL by
+  `moderation_delivery_sql.py`.
 - Runtime utilities live in `tcbot/utils/`; configuration in `tcbot/__init__.py`.
 - User-facing wording lives in `i18n/<locale>/*.toml`, never hardcoded in Python
   outside sanctioned audit, staff, and infrastructure messages.

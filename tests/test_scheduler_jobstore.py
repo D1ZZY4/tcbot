@@ -14,6 +14,15 @@ from typing import Any, cast
 import pytest
 from apscheduler.jobstores.base import BaseJobStore, JobLookupError
 from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import (
+    Column,
+    LargeBinary,
+    MetaData,
+    Table,
+    Text,
+    create_engine,
+    select,
+)
 
 from tcbot.database import scheduler as sched_mod
 
@@ -80,6 +89,40 @@ def _reset_scheduler() -> None:
     if sched_mod._sched_task is None:
         return
     asyncio.run(sched_mod.stop())
+
+
+def test_persisted_jobs_with_retired_callables_are_purged() -> None:
+    """A stored callable that names a removed module is deleted before load."""
+    engine = create_engine("sqlite://")
+    metadata = MetaData()
+    table = Table(
+        "apscheduler_jobs",
+        metadata,
+        Column("id", Text, primary_key=True),
+        Column("job_state", LargeBinary, nullable=False),
+    )
+    table.create(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            table.insert(),
+            [
+                {
+                    "id": "tcbot.enforcement_worker",
+                    "job_state": b"tcbot.modules.helper.pipelines.moderation_enforcement:run",
+                },
+                {
+                    "id": "tcbot.notification_worker",
+                    "job_state": b"tcbot.workers.review_cards:run",
+                },
+            ],
+        )
+
+    store = SimpleNamespace(engine=engine, jobs_t=table)
+    sched_mod._purge_legacy_jobs(store)  # type: ignore[arg-type]
+
+    with engine.connect() as conn:
+        ids = set(conn.execute(select(table.c.id)).scalars())
+    assert ids == {"tcbot.notification_worker"}
 
 
 def _run_scheduler() -> None:
@@ -381,6 +424,8 @@ def test_the_job_store_uses_the_application_schema(
 
     monkeypatch.setattr(sched_mod, "create_engine", _fake_create_engine)
     monkeypatch.setattr(sched_mod, "_PreparedJobStore", _FakeStore)
+    purged: list[object] = []
+    monkeypatch.setattr(sched_mod, "_purge_legacy_jobs", purged.append)
     monkeypatch.setattr(
         sched_mod, "cfg", dataclasses.replace(sched_mod.cfg, db_schema="development")
     )
@@ -388,6 +433,7 @@ def test_the_job_store_uses_the_application_schema(
     store = sched_mod._build_job_store(_TEST_URL)
 
     assert store.engine is captured["created_on"]
+    assert purged == [store]
     assert captured["tablename"] == sched_mod._JOBSTORE_TABLE
     options = captured["kwargs"]["connect_args"]["options"]
     assert "search_path=development" in options
@@ -399,7 +445,7 @@ def test_an_unknown_persisted_schedule_is_removed_on_boot(
 ) -> None:
     """A resolvable job outside the catalogue must not keep firing forever."""
     store.jobs["tcbot.unknown_legacy"] = SimpleNamespace(
-        id="tcbot.unknown_legacy", func=sched_mod.expire_due_decisions
+        id="tcbot.unknown_legacy", func=sched_mod.jobs.expire_due_decisions
     )
 
     _run_scheduler()
@@ -412,7 +458,7 @@ def test_a_failed_fresh_read_still_sweeps_stale_ids(
 ) -> None:
     """The second job-store read can fail without disabling the sweep."""
     store.jobs["tcbot.unknown_legacy"] = SimpleNamespace(
-        id="tcbot.unknown_legacy", func=sched_mod.expire_due_decisions
+        id="tcbot.unknown_legacy", func=sched_mod.jobs.expire_due_decisions
     )
     original = sched_mod._stored_jobs
     calls = 0

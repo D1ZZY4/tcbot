@@ -16,14 +16,16 @@ path now does the same.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 from tcbot import cfg
-from tcbot.modules.helper.pipelines import ban_executor
+from tcbot import database as db
 
 
 def _scope(groups: list[dict[str, Any]], origin_chat_id: int) -> list[int]:
-    scope = ban_executor._enforcement_scope(cast("Any", groups), origin_chat_id)
+    scope = db.groups_db.with_primary_groups(
+        groups, (cfg.main_group,), origin_chat_id if origin_chat_id < 0 else 0
+    )
     return [int(g["chat_id"]) for g in scope]
 
 

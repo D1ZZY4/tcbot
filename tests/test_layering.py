@@ -9,6 +9,7 @@ handlers:
 
     tcbot/modules/*.py        command handlers
     tcbot/modules/helper/     domain: roles, targets, buttons, flows
+    tcbot/workers/            background delivery and recovery
     tcbot/database/           storage
     tcbot/utils/              shared foundation used by both of the above
 
@@ -47,8 +48,7 @@ _FORBIDDEN_IN_UTILS = (
 # * Telegram delivery stack through the database package.
 _FORBIDDEN_IN_DATABASE = (
     "tcbot.modules",
-    "tcbot.moderation_enforcement",
-    "tcbot.notification_worker",
+    "tcbot.workers",
     "tcbot.alive",
     "tcbot.modules.helper.pipelines.errors",
 )
@@ -282,6 +282,20 @@ def test_database_stays_below_the_runtime_workers() -> None:
     assert not offenders, "database must not import runtime workers:" + _report(
         offenders
     )
+
+
+def test_workers_do_not_import_command_modules_or_conversation_flows() -> None:
+    """A worker owns background delivery, not a command or a conversation."""
+    offenders = _command_import_offenders(_TCBOT_ROOT / "workers")
+    assert not offenders, "workers must not import a command module:" + _report(
+        offenders
+    )
+
+
+def test_telegram_primitives_do_not_import_worker_orchestration() -> None:
+    """The shared member primitives stay below the worker that orchestrates them."""
+    names = _imported_names(_TCBOT_ROOT / "telegram_actions.py")
+    assert not any(name.startswith("tcbot.workers") for name in names)
 
 
 def test_a_command_module_does_not_import_another() -> None:

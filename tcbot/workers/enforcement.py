@@ -2,14 +2,14 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Shared moderation enforcement executor: deliver queued runs to Telegram.
+"""Moderation enforcement worker: deliver queued runs to Telegram.
 
-The database records a decision and queues one run per managed group.
-This module applies or lifts the decision for each target, records the
-per-group outcome, and retries a transient failure. Every moderation
-executor imports its immediate-delivery entry point from here; the
-scheduler imports the tick entry point. The work is idempotent: a ban,
-mute, unban, or restore can be delivered more than once without harm.
+The database records a decision and queues one run per managed group. This
+worker applies or lifts the decision for each target, records the per-group
+outcome, and retries a transient failure. Executors import the immediate
+delivery entry point from here; the scheduler imports the tick entry point.
+The work is idempotent: a ban, mute, unban, or restore can be delivered more
+than once without harm.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING
 from pyrogram import Client
 
 from tcbot import database as db
-from tcbot.database.enforcement_recovery import release_claimed_targets
+from tcbot import telegram_actions
+from tcbot.database import moderation_delivery
 from tcbot.database.types import as_int
-from tcbot.modules.helper.pipelines import telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     UnresolvableTarget,
@@ -48,12 +48,15 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+# * run_id, target_id, attempt_count observed at claim time.
+Claim = tuple[int, int, int]
+
 _BOT: Client | None = None
 _MAX_RUNS_PER_TICK: int = 10
 _MAX_TARGETS_PER_RUN: int = 100
 # * Upper bound on one delivery chunk; the breaker headroom tightens it further.
 _DELIVERY_CHUNK: int = 10
-_MAX_ATTEMPTS: int = db.enforcement_ledger.MAX_ATTEMPTS
+_MAX_ATTEMPTS: int = moderation_delivery.MAX_ATTEMPTS
 _RETRY_DELAY = timedelta(minutes=5)
 
 
@@ -66,17 +69,20 @@ def _observe_release(task: asyncio.Task[None]) -> None:
         log.error("Enforcement claim release failed: %s", exc, exc_info=exc)
 
 
-async def _release_and_defer(run_ids: list[int]) -> None:
-    """Return claimed targets and their runs to the queue after a stop."""
-    # * The ledger will not defer a run that still owns an in_progress target,
-    # * so the targets must be terminalised first.
-    await release_claimed_targets(run_ids)
-    await db.enforcement_ledger.defer_runs(run_ids)
+async def _release_and_defer(claims: Sequence[Claim], run_ids: Sequence[int]) -> None:
+    """Return the claims this worker still owns, then defer their runs."""
+    # * The target release is fenced by the attempt claimed here; a run-scoped
+    # * write could terminalise another worker's delivery.
+    pairs = [(target_id, attempt) for _run_id, target_id, attempt in claims]
+    await moderation_delivery.release_claimed_targets(pairs)
+    await moderation_delivery.defer_runs(run_ids)
 
 
-def _start_claim_release(run_ids: list[int]) -> asyncio.Task[None]:
+def _start_claim_release(
+    claims: Sequence[Claim], run_ids: Sequence[int]
+) -> asyncio.Task[None]:
     """Own a shielded release so a second cancellation cannot strand it."""
-    task = asyncio.create_task(_release_and_defer(run_ids))
+    task = asyncio.create_task(_release_and_defer(claims, run_ids))
     task.add_done_callback(_observe_release)
     return task
 
@@ -107,7 +113,7 @@ async def run_once(bot: Client) -> None:
     remaining claimed runs still execute, so one bad decision cannot
     starve every other expiry in the same tick.
     """
-    await db.enforcement_ledger.requeue_stale_runs()
+    await moderation_delivery.requeue_stale_runs()
     # * Claiming a target consumes one of its three attempts even when the
     # * Telegram circuit is open and the call is skipped before it leaves the
     # * process. Leave the work queued while the circuit is OPEN so an outage
@@ -135,8 +141,9 @@ async def run_once(bot: Client) -> None:
         log.debug("Enforcement worker deferred: the recovery probe is in use.")
         return
     claimed_ids: list[int] = []
+    in_flight: dict[int, Claim] = {}
     try:
-        runs = await db.enforcement_ledger.claim_runs(
+        runs = await moderation_delivery.claim_runs(
             1 if probe_only else _MAX_RUNS_PER_TICK
         )
         claimed_ids = [as_int(run.get("id")) for run in runs]
@@ -147,6 +154,7 @@ async def run_once(bot: Client) -> None:
                     run,
                     max_targets=1 if probe_only else _MAX_TARGETS_PER_RUN,
                     probe_reserved=probe_only,
+                    in_flight=in_flight,
                 )
             except asyncio.CancelledError:
                 raise
@@ -162,12 +170,12 @@ async def run_once(bot: Client) -> None:
             _cb.telegram.release_probe()
         if claimed_ids:
             # * Cancellation after a target claim used to leave it in_progress
-            # * until the stale sweep, delaying a federation ban by 15 to 35
-            # * minutes. Release the targets before deferring the runs, and
-            # * keep the compensating write owned so a second cancellation
-            # * cannot abort it mid-await.
+            # * until the stale sweep, delaying a federation ban by half an
+            # * hour. Release the claims this worker still owns, then defer the
+            # * runs that have no in-flight target left.
+            claims = list(in_flight.values())
             try:
-                await asyncio.shield(_start_claim_release(claimed_ids))
+                await asyncio.shield(_start_claim_release(claims, claimed_ids))
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -205,16 +213,18 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
         )
         return False
     claimed_id: int | None = None
+    in_flight: dict[int, Claim] = {}
     try:
-        run = await db.enforcement_ledger.claim_run(run_id)
+        run = await moderation_delivery.claim_run(run_id)
         if run is None:
             return False
-        claimed_id = int(str(run.get("id", 0)))
+        claimed_id = as_int(run.get("id"))
         await _process_run(
             bot,
             run,
             max_targets=1 if probe_reserved else _MAX_TARGETS_PER_RUN,
             probe_reserved=probe_reserved,
+            in_flight=in_flight,
         )
         return True
     finally:
@@ -224,7 +234,9 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
             # * The same release covers an OPEN-circuit stop before the first
             # * claim and a cancellation after targets were claimed.
             try:
-                await asyncio.shield(_start_claim_release([claimed_id]))
+                await asyncio.shield(
+                    _start_claim_release(list(in_flight.values()), [claimed_id])
+                )
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -237,14 +249,17 @@ async def _process_run(
     *,
     max_targets: int = _MAX_TARGETS_PER_RUN,
     probe_reserved: bool = False,
+    in_flight: dict[int, Claim] | None = None,
 ) -> None:
     """Process one claimed run, up to *max_targets* targets at a time."""
+    if in_flight is None:
+        in_flight = {}
     run_id = as_int(run.get("id"))
     if run_id <= 0:
         return
-    action = await db.enforcement_ledger.load_run_action(run_id)
+    action = await moderation_delivery.load_run_action(run_id)
     if action is None:
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id, error_detail="the action of the run no longer exists"
         )
         return
@@ -269,7 +284,7 @@ async def _process_run(
         )
     )
     if not supported:
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id,
             error_detail=(
                 f"unsupported {operation!r} run for "
@@ -281,7 +296,7 @@ async def _process_run(
         # * A later decision of the same type is in force. Lifting the
         # * restriction here would undo the newer ban or mute, which is
         # * exactly what a retried revoke after a re-ban must not do.
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id,
             error_detail=(
                 "a newer active decision of the same type supersedes this revoke"
@@ -292,7 +307,7 @@ async def _process_run(
     if operation == "reconcile" and bool(action.get("active_ban")):
         # * A kick converts a ban into a rejoin, but a federation ban now
         # * holds the target. The repair unban would lift that ban.
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id,
             error_detail="an active federation ban supersedes the kick repair",
             expected=True,
@@ -309,13 +324,13 @@ async def _process_run(
         # * A run without that clock cannot prove the deadline has not passed.
         server_now = action.get("server_now")
         if not isinstance(server_now, datetime):
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id, error_detail="the run carries no server clock"
             )
             return
         remaining = to_utc(expiry) - to_utc(server_now)
         if remaining <= timedelta(0):
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id,
                 error_detail="the decision expired before its delivery",
                 expected=True,
@@ -325,7 +340,7 @@ async def _process_run(
         # * Applying a nearly expired mute would leave the user restricted
         # * indefinitely while the database says it already ended.
         if action_type == "mute" and remaining < timedelta(seconds=30):
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id,
                 error_detail="the mute would reach Telegram with under 30s left",
                 expected=True,
@@ -333,7 +348,7 @@ async def _process_run(
             return
     target_user_id = as_int(action.get("target_user_id"))
     if target_user_id <= 0:
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id, error_detail="the action carries no target"
         )
         return
@@ -348,7 +363,7 @@ async def _process_run(
         raise
     except UnresolvableTarget as exc:
         log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
-        await db.enforcement_ledger.cancel_run(
+        await moderation_delivery.cancel_run(
             run_id, error_detail=str(exc), expected=True
         )
         return
@@ -358,7 +373,7 @@ async def _process_run(
         # * the run queued for another attempt every tick with no target.
         if is_permanent_telegram_error(exc):
             log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id, error_detail=str(exc), expected=True
             )
             return
@@ -381,7 +396,7 @@ async def _process_run(
                 run_id,
                 target_user_id,
             )
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id, error_detail="protected-role lookup failed before enforcement"
             )
             return
@@ -391,7 +406,7 @@ async def _process_run(
                 run_id,
                 target_user_id,
             )
-            await db.enforcement_ledger.cancel_run(
+            await moderation_delivery.cancel_run(
                 run_id,
                 error_detail="the target holds the protected Owner role",
                 expected=True,
@@ -415,7 +430,7 @@ async def _process_run(
                 trigger=action_type,
             )
             if demoted_role == "owner":
-                await db.enforcement_ledger.cancel_run(
+                await moderation_delivery.cancel_run(
                     run_id,
                     error_detail="the target holds the protected Owner role",
                     expected=True,
@@ -478,18 +493,18 @@ async def _process_run(
             break
         # * An empty claim settles the reservation through the caller's
         # * defer path; it never reaches a fan-out slot that could settle it.
-        targets = await db.enforcement_ledger.claim_targets(run_id, chunk_size)
+        targets = await moderation_delivery.claim_targets(run_id, chunk_size)
         if not targets:
             if not results:
                 # * A repair with no claimable target is not a successful
                 # * unban: the chat may be disconnected, so the record stays
                 # * failed and visible.
-                await db.enforcement_ledger.complete_empty_run(run_id)
+                await moderation_delivery.complete_empty_run(run_id)
                 # * A run with rows but no deliverable target would be
                 # * claimed and deferred on every tick forever. Close it once
                 # * with an explicit reason instead.
-                if not await db.enforcement_ledger.has_deliverable_target(run_id):
-                    await db.enforcement_ledger.cancel_run(
+                if not await moderation_delivery.has_deliverable_target(run_id):
+                    await moderation_delivery.cancel_run(
                         run_id,
                         error_detail=(
                             "no target of the run is deliverable: every "
@@ -498,6 +513,14 @@ async def _process_run(
                         expected=True,
                     )
             break
+        for target in targets:
+            target_id = as_int(target.get("id"))
+            if target_id > 0:
+                in_flight[target_id] = (
+                    run_id,
+                    target_id,
+                    as_int(target.get("attempt_count")),
+                )
         coros = [
             _deliver(
                 bot,
@@ -524,10 +547,13 @@ async def _process_run(
             for target, result in zip(targets, chunk_results, strict=True)
         ]
         settled = await gather_bounded(updates, max_concurrent=10)
-        for result in settled:
+        for target, result in zip(targets, settled, strict=True):
             if isinstance(result, BaseException):
                 update_failed = True
                 log.error("Enforcement target ctx failed: %s", result, exc_info=result)
+                continue
+            # * A settled or ownership-lost target no longer needs a release.
+            in_flight.pop(as_int(target.get("id")), None)
         if warn_clear_user:
             landed = [
                 as_int(target.get("chat_id"))
@@ -708,38 +734,45 @@ async def _close_repaired_kick(action_id: int) -> None:
         log.exception("Kick status restore failed for action=%s", action_id)
 
 
-async def _record_target(target: dict[str, object], result: object) -> None:
-    """Persist one target result and schedule a bounded retry on failure."""
+async def _record_target(target: dict[str, object], result: object) -> bool:
+    """Persist one target result and schedule a bounded retry on failure.
+
+    Returns ``True`` when the outcome was recorded for this claim. A stale
+    worker whose attempt was replaced gets ``False`` and must not treat the
+    target as delivered.
+    """
     target_id = as_int(target.get("id"))
     attempts = as_int(target.get("attempt_count"))
     if target_id <= 0:
-        return
+        return False
     if result is None:
-        await db.enforcement_ledger.complete_target(
-            target_id, status="succeeded", outcome="succeeded"
+        return await moderation_delivery.complete_target(
+            target_id,
+            expected_attempt=attempts,
+            status="succeeded",
+            outcome="succeeded",
         )
-        return
     if isinstance(result, BaseException) and is_permanent_telegram_error(result):
         # * A missing right or a lost membership cannot recover on its own.
         # * The target is terminal so the failure stays visible to an
         # * operator; retrying it would only repeat the same refusal.
-        await db.enforcement_ledger.complete_target(
+        return await moderation_delivery.complete_target(
             target_id,
+            expected_attempt=attempts,
             status="failed",
             outcome="failed",
             error_kind="permanent",
             error_detail=str(result),
         )
-        return
     if isinstance(result, BaseException) and is_benign_telegram_error(result):
-        await db.enforcement_ledger.complete_target(
+        return await moderation_delivery.complete_target(
             target_id,
+            expected_attempt=attempts,
             status="skipped",
             outcome="skipped",
             error_kind=type(result).__name__,
             error_detail=str(result),
         )
-        return
     detail = str(result)
     retry = attempts < _MAX_ATTEMPTS
     # * Retry at the deadline Telegram asked for. A fixed five-minute wait can
@@ -751,11 +784,22 @@ async def _record_target(target: dict[str, object], result: object) -> None:
     # * A retry is a failed attempt with a due deadline, not a return to
     # * pending; writing pending here aborts the attempt insert and strands
     # * the target in_progress, which keeps its run running forever.
-    await db.enforcement_ledger.complete_target(
+    return await moderation_delivery.complete_target(
         target_id,
+        expected_attempt=attempts,
         status="failed",
         outcome="failed",
         error_kind=type(result).__name__ if isinstance(result, BaseException) else None,
         error_detail=detail,
         retry_after=delay if retry else None,
     )
+
+
+__all__ = [
+    "configure",
+    "deliver_queued_run",
+    "report_join_enforcement_failure",
+    "report_partial_failure",
+    "run",
+    "run_once",
+]

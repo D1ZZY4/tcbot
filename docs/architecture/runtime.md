@@ -94,16 +94,20 @@ coroutines.
 
 ## Workers
 
-The enforcement worker claims queued runs, delivers each target through
+`tcbot/workers/enforcement.py` claims queued runs, delivers each target through
 `fan_out()` with a 20-second per-action timeout, and records an attempt row.
 Each target has three attempts with a five-minute retry deadline. Claims are
 sized by the breaker's admission headroom and delivered in bounded chunks, so a
 circuit that opens mid-batch cannot leave later targets skipped without a call.
-The immediate delivery path leaves a run queued while the circuit is open.
+The immediate delivery path leaves a run queued while the circuit is open. A
+claimed target is settled only with the attempt count observed at claim time, so
+a worker whose lease was replaced cannot record a newer attempt. Cancellation
+releases only the claims that worker still owns, then defers the runs without an
+in-flight target.
 
-The notification worker claims due review-card edits, reserves a breaker slot
-before each edit, and completes only the claim it observed, including the card
-message id, so a re-queued card cannot be settled by an older worker. Both
+`tcbot/workers/review_cards.py` claims due review-card edits, reserves a breaker
+slot before each edit, and completes only the claim it observed, including the
+card message id, so a re-queued card cannot be settled by an older worker. Both
 workers pause on an open circuit and admit one probe in half-open state.
 
 ## Scheduler and pg_cron
@@ -111,14 +115,16 @@ workers pause on an open circuit and admit one probe in half-open state.
 APScheduler 3.11.3 runs an `AsyncIOScheduler` with a `SQLAlchemyJobStore` table
 `apscheduler_jobs` in the configured schema. Schedules are reconciled on startup
 by reading stored jobs in bulk and sweeping unknown ids with a second read, and
-UTC is explicit.
+UTC is explicit. Before the scheduler loads the table, a purge removes rows whose
+pickled callable still names a retired module; the two stable worker job ids are
+then re-registered with the current callables.
 
 | Job ID | Cadence | Purpose |
 |---|---|---|
 | `tcbot.expiry_daily` | 24 h | Expire decisions and queue revokes; removed when pg_cron owns this. |
 | `tcbot.promotion_expiry_hourly` | 1 h | Mark stale promotion requests `expired`. |
-| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. Stable persisted ID; the callable is registered directly from `moderation_enforcement.py`. |
-| `tcbot.notification_worker` | 5 min | Retry due review-card edits once. |
+| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. Stable persisted ID; the callable lives in `tcbot/workers/enforcement.py`. |
+| `tcbot.notification_worker` | 5 min | Retry due review-card edits once. The callable lives in `tcbot/workers/review_cards.py`. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.retention_daily` | 24 h | Apply schema retention policies. |
 | `tcbot.stale_cleanup_daily` | 24 h | Drain erasures; table retention is owned by `tcbot.retention_daily`. |

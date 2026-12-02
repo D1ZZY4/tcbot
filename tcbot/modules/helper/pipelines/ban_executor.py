@@ -23,30 +23,21 @@ from tcbot.modules.helper.messages import (
     replies,
     safe_edit_message,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    UnresolvableTarget,
-    is_user_unreachable,
-)
+from tcbot.modules.helper.pipelines.errors.exceptions import is_user_unreachable
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
 from tcbot.modules.helper.rich.edit_msg import clear_markup
-from tcbot.utils.dispatch import (
-    fan_out,
-    is_permanent_telegram_error,
-    summarize_fanout,
-    throw_if_cancelled,
-    with_telegram_deadline,
-)
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
+from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
-    from tcbot.database.documents import BanDoc, EvidenceItemDoc, GroupDoc
+    from tcbot.database.documents import BanDoc, EvidenceItemDoc
 
 log = get_logger(__name__)
 
@@ -191,21 +182,6 @@ async def _execute_ban_record(
     return log_msg_id, True, canonical_ban_id, enforcement_run_id
 
 
-def _enforcement_scope(
-    groups: Sequence[GroupDoc], origin_chat_id: int
-) -> list[dict[str, Any]]:
-    """Return the chats a ban is applied in.
-
-    The scope is the connected groups plus the federation primary group.
-    The origin group joins it: when the connected-group list cannot be
-    read, the ban must still land where the moderator issued it. A ban
-    issued from the bot PM has no group origin, so it never joins and the
-    scope stays the primary group alone.
-    """
-    origin = origin_chat_id if origin_chat_id < 0 else 0
-    return db.groups_db.with_primary_groups(groups, (cfg.main_group,), origin)
-
-
 async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) -> None:
     """Enforce a federation ban from a collected proof batch and flow scope."""
     target_id: int = meta.get("ban_target_id") or 0
@@ -335,7 +311,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         # * must not leave the ban unenforced where the moderator issued it.
         # * A ban issued from the bot PM has no group origin, so it never
         # * joins and the scope stays the primary group alone.
-        groups = _enforcement_scope(groups, prompt_chat_id)
+        groups = db.groups_db.with_primary_groups(
+            groups, (cfg.main_group,), prompt_chat_id
+        )
         # * The proof upload can outlive a demotion or a target promotion.
         # * Re-run the same fresh executor-versus-target gate immediately
         # * before the decision is written; a refused action leaves no ban
@@ -484,7 +462,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     transient: list[tuple[dict[str, Any], BaseException]] = []
     if enforcement_run_id is not None:
         try:
-            await moderation_enforcement.deliver_queued_run(bot, enforcement_run_id)
+            await deliver_queued_run(bot, enforcement_run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -492,14 +470,14 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 "Ban delivery failed for run %s; it stays queued", enforcement_run_id
             )
         try:
-            report = await db.enforcement_ledger.run_report(enforcement_run_id)
+            report = await db.moderation_delivery.run_report(enforcement_run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Ban run report failed for run %s", enforcement_run_id)
             report = None
-        failed_targets = db.enforcement_ledger.failed_report_targets(report)
-        delivery = db.enforcement_ledger.delivery_outcome(report, len(groups))
+        failed_targets = db.moderation_delivery.failed_report_targets(report)
+        delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
         total = delivery.total
         applied = delivery.applied
         failed = delivery.failed
@@ -523,9 +501,8 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 error,
             )
         # * Stored target outcomes feed the shared reporter: permanent
-        # * refusals are a WARNING, unexpected ones an ERROR. The legacy
-        # * fan-out below reports through summarize_fanout().
-        moderation_enforcement.report_partial_failure(
+        # * refusals are a WARNING, unexpected ones an ERROR.
+        report_partial_failure(
             action="Ban",
             target_id=target_id,
             failed=failed,
@@ -534,43 +511,18 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             failed_targets=failed_targets,
         )
     else:
-        # * Legacy callers without a queued run keep the direct fan-out, but
-        # * an unaddressable target is still one terminal decision, not one
-        # * failed RPC in every group.
-        try:
-            await telegram_actions.resolve_target(bot, target_id)
-        except asyncio.CancelledError:
-            raise
-        except UnresolvableTarget as exc:
-            log.warning("Ban not delivered: %s", exc)
-            applied = 0
-            total = len(groups)
-            failed = total
-            transient = [(grp, exc) for grp in groups]
-        except Exception as exc:
-            if not is_permanent_telegram_error(exc):
-                raise
-            log.warning("Ban not delivered: %s", exc)
-            applied = 0
-            total = len(groups)
-            failed = total
-            transient = [(grp, exc) for grp in groups]
-        else:
-            results = await fan_out(
-                [
-                    with_telegram_deadline(
-                        telegram_actions.ban_member, bot, grp["chat_id"], target_id
-                    )
-                    for grp in groups
-                ]
-            )
-            outcome = summarize_fanout(
-                groups, results, action="Ban", target_id=target_id
-            )
-            applied = outcome.applied
-            total = outcome.total
-            failed = outcome.failed
-            transient = list(outcome.transient)
+        # * A decision committed without its run is a programming defect: the
+        # * durable delivery model is the only owner of queued enforcement.
+        # * The scope stays pending so the summary does not claim a delivery
+        # * that no worker was ever asked to make.
+        log.error(
+            "Ban decision for target=%d has no durable delivery run; "
+            "%d group(s) stay pending",
+            target_id,
+            len(groups),
+        )
+        total = len(groups)
+        pending = total
     log.info(
         "Ban enforced: target=%d applied=%d/%d pending=%d",
         target_id,
@@ -664,4 +616,4 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         log.warning("Failed to send ban PM to user %d: %s", target_id, pm_result)
 
 
-__all__ = ["_enforcement_scope", "_execute_ban_record", "execute_ban"]
+__all__ = ["_execute_ban_record", "execute_ban"]

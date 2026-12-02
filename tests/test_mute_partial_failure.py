@@ -255,10 +255,8 @@ def test_unmute_total_failure_keeps_its_delivery_run(
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _active_mute)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _report)
-    monkeypatch.setattr(
-        mute_executor.moderation_enforcement, "deliver_queued_run", _deliver
-    )
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
 
     msg = _UnmuteMsg()
     asyncio.run(

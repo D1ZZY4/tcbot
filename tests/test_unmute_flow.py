@@ -14,7 +14,7 @@ import pytest
 
 from tcbot import database as db
 from tcbot.modules.helper.messages import replies
-from tcbot.modules.helper.pipelines import moderation_enforcement, mute_executor
+from tcbot.modules.helper.pipelines import mute_executor
 from tcbot.utils.i18n import Safe, t, user_ref
 
 
@@ -119,8 +119,8 @@ def _install(
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _get_active_mute)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
     monkeypatch.setattr(db.groups_db, "active_groups", _active_groups)
-    monkeypatch.setattr(moderation_enforcement, "deliver_queued_run", _deliver)
-    monkeypatch.setattr(db.enforcement_ledger, "run_report", _run_report)
+    monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
+    monkeypatch.setattr(db.moderation_delivery, "run_report", _run_report)
     return calls
 
 

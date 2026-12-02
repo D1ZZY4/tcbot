@@ -154,7 +154,7 @@ is one terminal outcome, not one failed request per replayed decision.
 
 Whatever the budget, cap, or a stopped replay leaves unapplied is still an active
 decision, and a failed decision-store read stops the connect before activation.
-`enforcement_ledger.queue_connect_replay()` writes one `apply` run per still
+`moderation_delivery.queue_connect_replay()` writes one `apply` run per still
 in-force decision against the one new chat, and skips a timed decision whose
 deadline has passed even before the daily sweep marks it expired. Idempotency
 is scoped to one connect invocation by a per-invocation token, so its retries
@@ -164,6 +164,12 @@ raises, because the group is already active and a lost queue write would leave
 active decisions unenforced with no durable record. A connection whose replay
 was truncated, timed out, or partly failed returns a "blind" flag and shows a
 warning instead of a clean success.
+
+The eager pass is the only owner of immediate restriction on the newly connected
+chat. It never claims, settles, or retries a moderation enforcement target; those
+responsibilities stay with `workers/enforcement.py` and the durable queue. The
+decision store remains authoritative, so a replayed decision is idempotent for
+the new chat and a later reconnect starts a fresh repair episode.
 
 ## Join-time enforcement in `greeting.py`
 
@@ -252,7 +258,7 @@ rich transport so its Connect/Cancel buttons render as rich buttons.
 | `cmd_tcconnect` | `connect.py` | Manual group entry. |
 | `on_bot_added` | `connect_added.py` | `MY_CHAT_MEMBER` event owner; registered in `connect.py`. |
 | `complete_join` | `connect_added.py` | Shared connector and replay. |
-| `queue_connect_replay` | `enforcement_ledger.py` | Durable remainder queue. |
+| `queue_connect_replay` | `moderation_delivery.py` | Durable remainder queue. |
 | `on_new_member`, `on_join_request`, `on_join_request_approved` | `greeting.py` | Join-time enforcement. |
 
 ```bash

@@ -45,21 +45,17 @@ from tcbot.modules.helper.pipelines import connect_common
 from tcbot.modules.helper.pipelines.ban_session import drain_proof_sessions
 from tcbot.modules.helper.pipelines.errors import classify, report
 from tcbot.modules.helper.pipelines.errors.exceptions import PollingConflictError
-from tcbot.modules.helper.pipelines.moderation_enforcement import (
-    configure as configure_moderation_enforcement,
-)
-from tcbot.modules.helper.pipelines.moderation_enforcement import (
-    run as run_moderation_enforcement,
-)
 from tcbot.modules.helper.rich.edit_msg import answer_ack
-from tcbot.notification_worker import configure as configure_notification_worker
-from tcbot.notification_worker import run as run_notification_worker
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import _ensure_loaded
 from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
+from tcbot.workers.enforcement import configure as configure_enforcement
+from tcbot.workers.enforcement import run as run_enforcement
+from tcbot.workers.review_cards import configure as configure_review_cards
+from tcbot.workers.review_cards import run as run_review_cards
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -457,14 +453,14 @@ async def _run_polling() -> None:
     asyncio.get_running_loop().set_exception_handler(_make_asyncio_exc_handler())
     try:
         await init_shared_subsystems(client)
-        configure_moderation_enforcement(client)
-        configure_notification_worker(client)
+        configure_enforcement(client)
+        configure_review_cards(client)
         pg_cron_active = await pg_cron.sync_schedules()
         await sched_mod.start(
             cfg.database_url,
             database_jobs_in_pg_cron=pg_cron_active,
-            enforcement_job=run_moderation_enforcement,
-            notification_job=run_notification_worker,
+            enforcement_job=run_enforcement,
+            notification_job=run_review_cards,
         )
         _startup_tasks.spawn(_warm_hot_caches())
         # * A dropped connection after init would otherwise skip idle(),

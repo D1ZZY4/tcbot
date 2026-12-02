@@ -113,4 +113,4 @@ def test_the_migration_chain_has_one_head() -> None:
         revisions[revision] = down
     parents = {down for down in revisions.values() if down}
     heads = set(revisions) - parents
-    assert heads == {"0025_expiry_note"}
+    assert heads == {"0026_moderation_delivery"}

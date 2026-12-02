@@ -14,11 +14,10 @@ import pytest
 
 from tcbot import __main__ as main_mod
 from tcbot import alive as alive_mod
-from tcbot import notification_worker
 from tcbot.database import mtproto as mtproto_mod
 from tcbot.database import pg_cron
 from tcbot.database import scheduler as sched_mod
-from tcbot.modules.helper.pipelines import moderation_enforcement
+from tcbot.workers import enforcement, review_cards
 
 
 class _Client:
@@ -53,10 +52,8 @@ def _stub_startup(
     monkeypatch.setattr(mtproto_mod, "client", lambda: client)
     monkeypatch.setattr(main_mod, "register_handlers", lambda _client: None)
     monkeypatch.setattr(main_mod, "init_shared_subsystems", _ready)
-    monkeypatch.setattr(
-        main_mod, "configure_moderation_enforcement", lambda _client: None
-    )
-    monkeypatch.setattr(main_mod, "configure_notification_worker", lambda _client: None)
+    monkeypatch.setattr(main_mod, "configure_enforcement", lambda _client: None)
+    monkeypatch.setattr(main_mod, "configure_review_cards", lambda _client: None)
     monkeypatch.setattr(pg_cron, "sync_schedules", _false)
     monkeypatch.setattr(sched_mod, "start", _start)
     monkeypatch.setattr(main_mod, "_shutdown_subsystems", _shutdown)
@@ -66,8 +63,8 @@ def _stub_startup(
         coro.close()
 
     monkeypatch.setattr(main_mod, "_startup_tasks", SimpleNamespace(spawn=_discard))
-    monkeypatch.setattr(moderation_enforcement, "configure", lambda _bot: None)
-    monkeypatch.setattr(notification_worker, "configure", lambda _bot: None)
+    monkeypatch.setattr(enforcement, "configure", lambda _bot: None)
+    monkeypatch.setattr(review_cards, "configure", lambda _bot: None)
 
 
 def test_a_disconnected_client_fails_the_polling_lifecycle(

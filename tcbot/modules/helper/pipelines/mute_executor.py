@@ -22,24 +22,17 @@ from tcbot.modules.helper.messages import (
     safe_edit_message,
     send_log,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
 from tcbot.modules.helper.scope import flow_scope
-from tcbot.utils.dispatch import (
-    fan_out,
-    is_permanent_telegram_error,
-    summarize_fanout,
-    throw_if_cancelled,
-    with_telegram_deadline,
-)
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_duration, utc_now
+from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -268,20 +261,20 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
     failed_targets: list[dict[str, Any]] = []
     if run_id is not None:
         try:
-            await moderation_enforcement.deliver_queued_run(bot, run_id)
+            await deliver_queued_run(bot, run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Mute delivery failed for run %s; it stays queued", run_id)
         try:
-            report = await db.enforcement_ledger.run_report(run_id)
+            report = await db.moderation_delivery.run_report(run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Mute run report failed for run %s", run_id)
             report = None
-        failed_targets = db.enforcement_ledger.failed_report_targets(report)
-        delivery = db.enforcement_ledger.delivery_outcome(report, len(groups))
+        failed_targets = db.moderation_delivery.failed_report_targets(report)
+        delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
         total = delivery.total
         failed = delivery.failed
         pending = delivery.pending
@@ -292,7 +285,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
                 group.get("title", ""),
                 group.get("chat_id", 0),
             )
-        moderation_enforcement.report_partial_failure(
+        report_partial_failure(
             action="Mute",
             target_id=target_id,
             failed=failed,
@@ -301,40 +294,17 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             failed_targets=failed_targets,
         )
     else:
-        try:
-            await telegram_actions.resolve_target(bot, target_id)
-        except asyncio.CancelledError:
-            raise
-        except UnresolvableTarget as exc:
-            log.warning("Mute not delivered: %s", exc)
-            total = len(groups)
-            failed = total
-            failed_targets = groups
-        except Exception as exc:
-            if not is_permanent_telegram_error(exc):
-                raise
-            log.warning("Mute not delivered: %s", exc)
-            total = len(groups)
-            failed = total
-            failed_targets = groups
-        else:
-            restrict_coros = [
-                with_telegram_deadline(
-                    telegram_actions.mute_member,
-                    bot,
-                    int(grp.get("chat_id", 0)),
-                    target_id,
-                    until_date=until,
-                )
-                for grp in groups
-            ]
-            results = await fan_out(restrict_coros)
-            outcome = summarize_fanout(
-                groups, results, action="Mute", target_id=target_id
-            )
-            total = outcome.total
-            failed = outcome.failed
-            failed_targets = [grp for grp, _exc in outcome.transient]
+        # * The decision must always carry its durable run. Without one no
+        # * worker owns the delivery, so report the scope as pending instead of
+        # * starting a second, competing Telegram fan-out.
+        log.error(
+            "Mute decision for target=%d has no durable delivery run; "
+            "%d group(s) stay pending",
+            target_id,
+            len(groups),
+        )
+        total = len(groups)
+        pending = total
     proof_link: str | None = proof_upload.link if proof_upload else None
     proof_btn = buttons.action_proof_btn(target_id, proof_link, locale)
     transient = [(grp, RuntimeError("delivery failed")) for grp in failed_targets]
@@ -499,21 +469,21 @@ async def execute_unmute(
     # * The decision is committed; deliver now when this process can claim
     # * the run. A claim failure only means the scheduled worker owns it.
     try:
-        await moderation_enforcement.deliver_queued_run(ctx.bot, run_id)
+        await deliver_queued_run(ctx.bot, run_id)
     except asyncio.CancelledError:
         raise
     except Exception:
         log.exception("Unmute delivery failed for run %s; it stays queued", run_id)
     try:
-        report = await db.enforcement_ledger.run_report(run_id)
+        report = await db.moderation_delivery.run_report(run_id)
     except asyncio.CancelledError:
         raise
     except Exception:
         log.exception("Unmute run report failed for run %s", run_id)
         report = None
-    settled = db.enforcement_ledger.report_settled(report)
-    failed_targets = db.enforcement_ledger.failed_report_targets(report)
-    delivery = db.enforcement_ledger.delivery_outcome(report, len(groups))
+    settled = db.moderation_delivery.report_settled(report)
+    failed_targets = db.moderation_delivery.failed_report_targets(report)
+    delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
     total = delivery.total
     failed = delivery.failed
     pending = delivery.pending

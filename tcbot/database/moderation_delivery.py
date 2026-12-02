@@ -1,0 +1,790 @@
+# © Copyright 2024 - 2026 Transsion Core
+# © Copyright 2024 - 2026 Dizzy
+# © Copyright 2026 Ave Labs
+
+"""Durable moderation delivery: queue, claim, settle, recover, and repair.
+
+This module owns the moderation run, target, and attempt tables. Delivery
+orchestration lives in :mod:`tcbot.workers.enforcement`; the raw statements
+live in :mod:`tcbot.database.moderation_delivery_sql`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import TYPE_CHECKING, Literal
+
+from tcbot import cfg
+from tcbot.database.engine import db_call, fetch_value, run_transaction
+from tcbot.database.moderation_delivery_sql import (
+    _ATTEMPT_INSERT,
+    _CANCEL_RUN,
+    _CANCEL_TARGETS_END,
+    _CANCEL_TARGETS_LOCK,
+    _CANCEL_TARGETS_START,
+    _CLAIM_ONE_RUN,
+    _COMPLETE_EMPTY_RUN,
+    _CONNECT_REPLAY_ACTIONS,
+    _DEFER_RUNS,
+    _HAS_DELIVERABLE_TARGET,
+    _JOIN_ACTION_LOCK,
+    _JOIN_REPAIR_LATEST,
+    _JOIN_REPAIR_VERSION,
+    _KICK_ACTION_EXISTS,
+    _QUEUE_RUN,
+    _QUEUE_TARGETS,
+    _REDRIVE_FAILED_COUNTS,
+    _REDRIVE_RUN,
+    _REDRIVE_RUN_LOCK,
+    _REDRIVE_TARGETS,
+    _RELEASE_CLAIMED,
+    _REQUEUE_RUNS,
+    _RUN_ACTION,
+    _RUN_BY_KEY,
+    _RUN_CLAIM,
+    _RUN_REPORT,
+    _STALE_RECOVERY,
+    _TARGET_CLAIM,
+    _TARGET_LOCK,
+    _TARGET_REPORT,
+    _TARGET_UPDATE,
+    _UNSETTLED_RUNS,
+)
+from tcbot.database.types import as_int
+from tcbot.utils.logger import get_logger
+from tcbot.utils.time_and_date import utc_now
+
+# * One delivery budget so stale recovery cannot add an extra attempt. The
+# * SQL recovery function declares the same default; a contract test keeps
+# * the two values from drifting.
+MAX_ATTEMPTS: int = 3
+
+# * The worker and pg_cron share one stale window. A claim older than this
+# * belongs to a dead worker; a younger one still belongs to its claimant.
+STALE_AFTER: timedelta = timedelta(minutes=30)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+log = get_logger(__name__)
+
+RepairState = Literal[
+    "queued",
+    "permanent_only",
+    "no_failed_target",
+    "in_progress",
+    "cancelled",
+    "missing",
+]
+
+CancelOutcome = Literal["cancelled", "in_progress", "terminal", "missing"]
+
+
+@dataclass(frozen=True)
+class RepairResult:
+    """The outcome of one operator re-drive request."""
+
+    state: RepairState
+    targets: int = 0
+
+
+@dataclass(frozen=True)
+class DeliveryOutcome:
+    """The per-group delivery counts of one enforcement run."""
+
+    total: int
+    applied: int
+    failed: int
+    pending: int
+
+
+# ───────────────────────────── Claims ───────────────────────────── #
+
+
+async def claim_runs(limit: int = 10) -> list[dict[str, object]]:
+    """Claim queued enforcement runs for one worker."""
+
+    async def _work(sess: AsyncSession) -> list[dict[str, object]]:
+        result = await sess.execute(_RUN_CLAIM, {"limit": limit})
+        return [dict(row) for row in result.mappings()]
+
+    return await run_transaction(_work)
+
+
+async def claim_run(run_id: int) -> dict[str, object] | None:
+    """Claim one specific queued run for immediate delivery."""
+
+    async def _work(sess: AsyncSession) -> dict[str, object] | None:
+        result = await sess.execute(_CLAIM_ONE_RUN, {"run_id": run_id})
+        row = result.mappings().first()
+        return dict(row) if row is not None else None
+
+    return await run_transaction(_work)
+
+
+async def claim_targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+    """Claim the pending targets of one run."""
+
+    async def _work(sess: AsyncSession) -> list[dict[str, object]]:
+        result = await sess.execute(
+            _TARGET_CLAIM,
+            {
+                "run_id": run_id,
+                "limit": limit,
+                "primary_chat_id": cfg.main_group,
+            },
+        )
+        return [dict(row) for row in result.mappings()]
+
+    return await run_transaction(_work)
+
+
+# ───────────────────────────── Queueing ─────────────────────────── #
+
+
+async def queue_run(
+    sess: AsyncSession,
+    *,
+    action_id: int,
+    operation: str,
+    idempotency_key: str,
+    requested_by_user_id: int | None,
+    chat_ids: Sequence[int],
+) -> int:
+    """Queue one enforcement run and its targets inside the caller's transaction."""
+    result = await sess.execute(
+        _QUEUE_RUN,
+        {
+            "action_id": action_id,
+            "operation": operation,
+            "idempotency_key": idempotency_key,
+            "requested_by_user_id": requested_by_user_id,
+        },
+    )
+    row = result.first()
+    run_id = int(row[0]) if row is not None else None
+    if run_id is None:
+        run_id = await sess.scalar(_RUN_BY_KEY, {"idempotency_key": idempotency_key})
+    if run_id is None:
+        raise RuntimeError(f"the enforcement run {idempotency_key!r} was not written")
+    targets = [chat_id for chat_id in dict.fromkeys(chat_ids) if chat_id]
+    if targets:
+        await sess.execute(
+            _QUEUE_TARGETS,
+            {
+                "run_id": int(run_id),
+                "chat_ids": targets,
+                "primary_chat_id": cfg.main_group,
+            },
+        )
+    return int(run_id)
+
+
+async def queue_join_enforcement(
+    action_id: int,
+    chat_id: int,
+    requested_by_user_id: int | None = None,
+) -> int | None:
+    """Queue a durable apply for a decision that could not be replayed on join.
+
+    Each repair episode gets its own idempotency version: a second join while
+    the first repair is still queued or running returns that run, while a
+    join after the previous repair became terminal creates a new one. Without
+    the episode suffix a terminal key would turn every later join into a
+    no-op and leave the member unrestricted.
+    """
+    if action_id <= 0 or chat_id == 0:
+        return None
+
+    prefix = f"moderation:{action_id}:join-apply:{chat_id}:"
+
+    async def _work(sess: AsyncSession) -> int | None:
+        status = await sess.scalar(_JOIN_ACTION_LOCK, {"action_id": action_id})
+        if status != "active":
+            return None
+        latest = (
+            (
+                await sess.execute(
+                    _JOIN_REPAIR_LATEST,
+                    {"action_id": action_id, "prefix": f"{prefix}%"},
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if latest is not None and str(latest["status"]) in ("queued", "running"):
+            return int(latest["id"])
+        previous = int(
+            await sess.scalar(
+                _JOIN_REPAIR_VERSION,
+                {"action_id": action_id, "prefix": f"{prefix}%"},
+            )
+            or 0
+        )
+        return await queue_run(
+            sess,
+            action_id=action_id,
+            operation="apply",
+            idempotency_key=f"{prefix}v{previous + 1}",
+            requested_by_user_id=requested_by_user_id,
+            chat_ids=(chat_id,),
+        )
+
+    return await run_transaction(_work)
+
+
+async def queue_kick_unban_repair(
+    action_id: int, chat_id: int, requested_by_user_id: int | None
+) -> int | None:
+    """Queue a durable unban for a kick whose second step failed.
+
+    The kick decision is marked ``failed`` because the rejoin did not land.
+    The reconcile run is the repair task: the worker unbans the one chat,
+    keeps retrying until Telegram accepts it, and moves the record back to
+    ``completed`` only when the repair succeeds.
+    """
+    if action_id <= 0 or chat_id == 0:
+        return None
+
+    async def _work(sess: AsyncSession) -> int | None:
+        exists = await sess.scalar(
+            _KICK_ACTION_EXISTS, {"action_id": action_id, "chat_id": chat_id}
+        )
+        if exists is None:
+            return None
+        return await queue_run(
+            sess,
+            action_id=action_id,
+            operation="reconcile",
+            idempotency_key=f"moderation:{action_id}:kick-unban:v1",
+            requested_by_user_id=requested_by_user_id,
+            chat_ids=(chat_id,),
+        )
+
+    return await run_transaction(_work)
+
+
+async def queue_connect_replay(
+    chat_id: int,
+    user_ids: Sequence[int],
+    requested_by_user_id: int | None,
+    *,
+    replay_token: str | None = None,
+) -> int:
+    """Queue one apply run per active ban or mute for a newly connected group.
+
+    The connect replay is bounded by a time budget and a list cap, so a
+    large federation can leave part of the list unenforced. The remainder
+    becomes durable work here instead of disappearing with the connect
+    handler: the worker retries each decision against the one new chat.
+    Returns the number of queued decisions.
+    """
+    targets = [user_id for user_id in dict.fromkeys(user_ids) if user_id > 0]
+    if chat_id == 0 or not targets:
+        return 0
+
+    async def _work(sess: AsyncSession) -> int:
+        rows = (
+            (await sess.execute(_CONNECT_REPLAY_ACTIONS, {"user_ids": targets}))
+            .mappings()
+            .all()
+        )
+        # * One token per invocation deduplicates retries; reconnect gets fresh work.
+        event = replay_token or utc_now().strftime("%Y%m%dT%H%M%S")
+        queued = 0
+        for row in rows:
+            action_id = int(row["id"])
+            action_type = str(row["action_type"])
+            await queue_run(
+                sess,
+                action_id=action_id,
+                operation="apply",
+                idempotency_key=(
+                    f"moderation:{action_id}:connect-replay:"
+                    f"{chat_id}:{event}:{action_type}:v1"
+                ),
+                requested_by_user_id=requested_by_user_id,
+                chat_ids=(chat_id,),
+            )
+            queued += 1
+        return queued
+
+    return await run_transaction(_work)
+
+
+# ───────────────────────────── Settlement ───────────────────────── #
+
+
+async def complete_target(
+    target_id: int,
+    *,
+    expected_attempt: int,
+    status: str,
+    outcome: str,
+    error_kind: str | None = None,
+    error_code: str | None = None,
+    error_detail: str | None = None,
+    retry_after: timedelta | None = None,
+) -> bool:
+    """Record one target outcome, its attempt row, and any retry deadline.
+
+    ``expected_attempt`` is the attempt count observed at claim time. The
+    target row is locked and the update is fenced by it, so a worker whose
+    lease was replaced cannot settle a newer delivery attempt. ``False`` means
+    the claim was lost; the caller must not treat the target as delivered.
+    """
+    if status not in ("succeeded", "skipped", "failed"):
+        raise ValueError(f"Refusing unknown enforcement target status {status!r}")
+    if outcome not in ("succeeded", "skipped", "failed"):
+        raise ValueError(f"Refusing unknown enforcement outcome {outcome!r}")
+    # * Claim, report and requeue compare with now(); compute the deadline on
+    # * the server so host skew cannot move a retry.
+    retry_after_seconds = (
+        retry_after.total_seconds() if retry_after is not None else None
+    )
+
+    async def _work(sess: AsyncSession) -> bool:
+        current = (
+            (await sess.execute(_TARGET_LOCK, {"target_id": target_id}))
+            .mappings()
+            .first()
+        )
+        if (
+            current is None
+            or str(current["status"]) != "in_progress"
+            or int(current["attempt_count"]) != expected_attempt
+        ):
+            log.warning(
+                "Enforcement target %s lost its claim (status %s, attempt %s, "
+                "expected %s); the outcome is not recorded.",
+                target_id,
+                current.get("status") if current is not None else None,
+                current.get("attempt_count") if current is not None else None,
+                expected_attempt,
+            )
+            return False
+        await sess.execute(
+            _ATTEMPT_INSERT,
+            {
+                "target_id": target_id,
+                "attempt_number": expected_attempt,
+                "outcome": outcome,
+                "error_kind": error_kind,
+                "error_code": error_code,
+                "error_detail": error_detail,
+            },
+        )
+        result = await sess.execute(
+            _TARGET_UPDATE,
+            {
+                "target_id": target_id,
+                "expected_attempt": expected_attempt,
+                "status": status,
+                "error_kind": error_kind,
+                "error_code": error_code,
+                "error_detail": error_detail,
+                "retry_after_seconds": retry_after_seconds,
+            },
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            raise RuntimeError(
+                f"enforcement target {target_id} changed while its claim was locked"
+            )
+        return True
+
+    return await run_transaction(_work)
+
+
+async def complete_empty_run(run_id: int) -> None:
+    """Close a run that has no target to enforce."""
+
+    async def _work(sess: AsyncSession) -> None:
+        await sess.execute(_COMPLETE_EMPTY_RUN, {"run_id": run_id})
+
+    await run_transaction(_work)
+
+
+async def has_deliverable_target(run_id: int) -> bool:
+    """Return True when any target of the run can still reach Telegram.
+
+    Pending targets, targets owned by a live worker, and due retries in a
+    connected chat are deliverable. A run with target rows but none of those
+    used to be claimed and deferred forever, consuming a claim slot and one
+    preflight lookup per tick.
+    """
+    statement = _HAS_DELIVERABLE_TARGET.bindparams(
+        run_id=run_id, primary_chat_id=cfg.main_group
+    )
+    value = await db_call(lambda: fetch_value(statement))
+    return bool(value)
+
+
+async def defer_runs(run_ids: Sequence[int]) -> int:
+    """Return claimed runs with no in-flight target to the queue.
+
+    A tick that stops because the Telegram circuit opened must not leave the
+    runs it already claimed in ``running`` until the stale window expires.
+    Runs that own an in-flight target are deliberately excluded: their worker
+    or the stale recovery pass owns them.
+    """
+    ids = [int(run_id) for run_id in run_ids if int(run_id) > 0]
+    if not ids:
+        return 0
+
+    async def _work(sess: AsyncSession) -> int:
+        result = await sess.execute(_DEFER_RUNS, {"run_ids": ids})
+        return len(result.mappings().all())
+
+    return await run_transaction(_work)
+
+
+async def release_claimed_targets(
+    claims: Sequence[tuple[int, int]],
+) -> int:
+    """Terminalise unexecuted target claims so their runs can requeue.
+
+    Each claim is ``(target_id, attempt_count)`` as observed at claim time.
+    The attempt fence keeps a delayed release from touching a newer claim of
+    the same target, and the target scope keeps it from touching another
+    worker's delivery in the same run.
+    """
+    pairs = [(int(target_id), int(attempt)) for target_id, attempt in claims]
+    pairs = [(target_id, attempt) for target_id, attempt in pairs if target_id > 0]
+    if not pairs:
+        return 0
+    target_ids = [target_id for target_id, _attempt in pairs]
+    attempts = [attempt for _target_id, attempt in pairs]
+
+    async def _work(sess: AsyncSession) -> int:
+        result = await sess.execute(
+            _RELEASE_CLAIMED,
+            {
+                "target_ids": target_ids,
+                "attempts": attempts,
+                "max_attempts": MAX_ATTEMPTS,
+            },
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    return await run_transaction(_work)
+
+
+async def cancel_run(
+    run_id: int, *, error_detail: str, expected: bool = False
+) -> CancelOutcome:
+    """Cancel a run whose action is no longer expirable.
+
+    The run's targets are locked first. If any target is in progress, another
+    worker owns that delivery and the run keeps its status; its pending targets
+    are left untouched. Otherwise the pending targets are terminalised and the
+    run is cancelled. The requested reason is recorded even when a trigger
+    already moved the run to a terminal status.
+    """
+
+    async def _work(sess: AsyncSession) -> CancelOutcome:
+        # * Lock every target first: a worker that claims one after this read
+        # * must wait until this transaction decides whether it owns the run.
+        targets = (
+            (await sess.execute(_CANCEL_TARGETS_LOCK, {"run_id": run_id}))
+            .mappings()
+            .all()
+        )
+        if any(str(target["status"]) == "in_progress" for target in targets):
+            # * Another worker owns an in-flight delivery. Annotate the run but
+            # * leave its status and every target untouched.
+            status = await sess.scalar(
+                _CANCEL_RUN, {"run_id": run_id, "error_detail": error_detail}
+            )
+            if status is None:
+                return "missing"
+            return "in_progress" if status in ("queued", "running") else "terminal"
+        started = list(
+            (await sess.execute(_CANCEL_TARGETS_START, {"run_id": run_id})).scalars()
+        )
+        if started:
+            kind = "expected_cancel" if expected else "cancelled"
+            await sess.execute(
+                _CANCEL_TARGETS_END,
+                {
+                    "target_ids": started,
+                    "error_detail": error_detail,
+                    "error_kind": kind,
+                },
+            )
+        status = await sess.scalar(
+            _CANCEL_RUN, {"run_id": run_id, "error_detail": error_detail}
+        )
+        if status is None:
+            return "missing"
+        if status == "cancelled":
+            return "cancelled"
+        if status in ("queued", "running"):
+            return "in_progress"
+        return "terminal"
+
+    return await run_transaction(_work)
+
+
+# ─────────────────────── Recovery and requeueing ────────────────── #
+
+
+async def requeue_stale_runs(stale_after: timedelta = STALE_AFTER) -> None:
+    """Return abandoned runs and in-flight targets to the queue.
+
+    The stale-target transition is owned by the SQL recovery function shared
+    with pg_cron; this transaction then reopens a run whose retry is due or
+    whose worker vanished.
+    """
+
+    async def _work(sess: AsyncSession) -> None:
+        params = {
+            "stale_seconds": int(stale_after.total_seconds()),
+            "max_attempts": MAX_ATTEMPTS,
+            "primary_chat_id": cfg.main_group,
+        }
+        await sess.execute(_STALE_RECOVERY, params)
+        await sess.execute(_REQUEUE_RUNS, params)
+
+    await run_transaction(_work)
+
+
+async def load_run_action(run_id: int) -> dict[str, object] | None:
+    """Return the action of a claimed run, with its conflicting decisions.
+
+    ``newer_active`` is true when a later decision of the same type and
+    target is in force; a revoke run must not lift a restriction that a
+    newer decision reinstated after this run was queued. ``active_ban`` is
+    true when any ban on the target is in force; a kick repair must not
+    unban a target that a federation ban now holds. ``has_claimable_target``
+    reports whether any target of the run can actually be delivered, so a
+    queued demote is not applied when every group has disconnected.
+    """
+
+    async def _work(sess: AsyncSession) -> dict[str, object] | None:
+        result = await sess.execute(
+            _RUN_ACTION, {"run_id": run_id, "primary_chat_id": cfg.main_group}
+        )
+        row = result.mappings().first()
+        return dict(row) if row is not None else None
+
+    return await run_transaction(_work)
+
+
+# ───────────────────────────── Reporting ────────────────────────── #
+
+
+async def run_report(run_id: int) -> dict[str, object] | None:
+    """Return one run with its per-group targets for an operator summary."""
+
+    async def _work(sess: AsyncSession) -> dict[str, object] | None:
+        run_row = (
+            (await sess.execute(_RUN_REPORT, {"run_id": run_id})).mappings().first()
+        )
+        if run_row is None:
+            return None
+        target_rows = (
+            (await sess.execute(_TARGET_REPORT, {"run_id": run_id})).mappings().all()
+        )
+        report = dict(run_row)
+        report["targets"] = [dict(row) for row in target_rows]
+        return report
+
+    return await run_transaction(_work)
+
+
+async def list_unsettled_runs(limit: int = 10) -> list[dict[str, object]]:
+    """Return the runs an operator may still have to repair.
+
+    A run is unsettled while it is queued, running, partial, or failed.
+    The rows carry the counters of the run plus the number of failed
+    targets and the number of those whose retry budget is exhausted, so
+    the operator view can separate "the worker will retry this" from
+    "nothing will move until a person re-drives it".
+
+    The limit is clamped: the command renders the rows in one message, and
+    an unbounded read would let a backlog grow the reply without bound.
+    """
+
+    async def _work(sess: AsyncSession) -> list[dict[str, object]]:
+        rows = (
+            (await sess.execute(_UNSETTLED_RUNS, {"limit": max(1, min(limit, 50))}))
+            .mappings()
+            .all()
+        )
+        return [dict(row) for row in rows]
+
+    return await run_transaction(_work)
+
+
+async def redrive_run(
+    run_id: int,
+    *,
+    chat_id: int | None = None,
+    include_permanent: bool = False,
+) -> RepairResult:
+    """Bring retryable failed targets of one run forward for another attempt.
+
+    A permanent refusal cannot recover until the bot's access is restored, so
+    bulk re-drive leaves it terminal. An explicit single-group re-drive is the
+    deliberate override after the operator has fixed that condition.
+    """
+
+    async def _work(sess: AsyncSession) -> RepairResult:
+        status = await sess.scalar(_REDRIVE_RUN_LOCK, {"run_id": run_id})
+        if status is None:
+            return RepairResult("missing")
+        if status == "cancelled":
+            return RepairResult("cancelled")
+        if status in ("queued", "running"):
+            return RepairResult("in_progress")
+        params = {
+            "run_id": run_id,
+            "chat_id": chat_id,
+            "include_permanent": include_permanent,
+        }
+        rows = (await sess.execute(_REDRIVE_TARGETS, params)).mappings().all()
+        if not rows:
+            counts = (
+                (await sess.execute(_REDRIVE_FAILED_COUNTS, params)).mappings().first()
+            )
+            permanent = int(dict(counts or {}).get("permanent") or 0)
+            if permanent:
+                return RepairResult("permanent_only", permanent)
+            return RepairResult("no_failed_target")
+        await sess.execute(_REDRIVE_RUN, {"run_id": run_id})
+        return RepairResult("queued", len(rows))
+
+    return await run_transaction(_work)
+
+
+def report_count(report: dict[str, object] | None, key: str, default: int = 0) -> int:
+    """Read one integer counter from a run report."""
+    return as_int((report or {}).get(key), default)
+
+
+def report_targets(report: dict[str, object] | None) -> list[dict[str, object]]:
+    """Return the target rows of a run report."""
+    raw = (report or {}).get("targets")
+    if not isinstance(raw, list):
+        return []
+    return [row for row in raw if isinstance(row, dict)]
+
+
+def failed_report_targets(
+    report: dict[str, object] | None,
+) -> list[dict[str, object]]:
+    """Return the targets whose delivery ended in failure."""
+    return [
+        target
+        for target in report_targets(report)
+        if str(target.get("status")) == "failed"
+    ]
+
+
+def landed_report_chat_ids(report: dict[str, object] | None) -> list[int]:
+    """Return the chats where the run did not fail."""
+    landed: list[int] = []
+    for target in report_targets(report):
+        if str(target.get("status")) not in ("succeeded", "skipped"):
+            continue
+        chat_id = target.get("chat_id")
+        if isinstance(chat_id, int):
+            landed.append(chat_id)
+    return landed
+
+
+def report_landed_count(report: dict[str, object] | None) -> int:
+    """Return the targets Telegram accepted or had nothing to do for."""
+    return report_count(report, "succeeded_count") + report_count(
+        report, "skipped_count"
+    )
+
+
+def delivery_outcome(
+    report: dict[str, object] | None, fallback_total: int = 0
+) -> DeliveryOutcome:
+    """Summarise from target rows, falling back to run counters.
+
+    *fallback_total* is the requested scope: a group disconnected during the
+    proof window has no target row and counts as pending. Run counters are
+    used only when the report could not be read at all.
+    """
+    targets = report_targets(report)
+    if targets:
+        statuses = [str(target.get("status") or "") for target in targets]
+        total = max(len(statuses), fallback_total)
+        applied = sum(status in ("succeeded", "skipped") for status in statuses)
+        failed = sum(status == "failed" for status in statuses)
+    else:
+        total = report_count(report, "target_count") or fallback_total
+        applied = report_landed_count(report)
+        failed = report_count(report, "failed_count")
+    return DeliveryOutcome(
+        total=total,
+        applied=applied,
+        failed=failed,
+        pending=max(0, total - applied - failed),
+    )
+
+
+def report_settled(report: dict[str, object] | None) -> bool:
+    """Return True when a run reached a terminal delivery status.
+
+    ``failed`` and ``partial`` are terminal for the current attempt: a
+    target that still has a retry deadline reopens the run as ``queued``
+    through the requeue pass, so those two states only describe a run with
+    no in-flight target. A report without a run status is settled only when
+    every target row it carries is terminal.
+    """
+    if report is None:
+        return False
+    if str(report.get("status") or "") in (
+        "completed",
+        "partial",
+        "failed",
+        "cancelled",
+    ):
+        return True
+    targets = report_targets(report)
+    return bool(targets) and all(
+        str(target.get("status") or "") in ("succeeded", "skipped", "failed")
+        for target in targets
+    )
+
+
+__all__ = [
+    "MAX_ATTEMPTS",
+    "STALE_AFTER",
+    "CancelOutcome",
+    "DeliveryOutcome",
+    "RepairResult",
+    "RepairState",
+    "cancel_run",
+    "claim_run",
+    "claim_runs",
+    "claim_targets",
+    "complete_empty_run",
+    "complete_target",
+    "defer_runs",
+    "delivery_outcome",
+    "failed_report_targets",
+    "has_deliverable_target",
+    "landed_report_chat_ids",
+    "list_unsettled_runs",
+    "load_run_action",
+    "queue_connect_replay",
+    "queue_join_enforcement",
+    "queue_kick_unban_repair",
+    "queue_run",
+    "redrive_run",
+    "release_claimed_targets",
+    "report_count",
+    "report_landed_count",
+    "report_settled",
+    "report_targets",
+    "requeue_stale_runs",
+    "run_report",
+]

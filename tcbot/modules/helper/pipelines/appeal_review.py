@@ -27,13 +27,13 @@ from tcbot.modules.helper.messages import (
     send_log,
     send_text,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.rich.edit_msg import callback_text_of
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, esc, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
+from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 if TYPE_CHECKING:
     from tcbot.database.documents import BanDoc
@@ -350,7 +350,7 @@ class ApproveMixin:
         # * notification fan-out, none of which answers the query again.
         await answer_ack(q)
         try:
-            await moderation_enforcement.deliver_queued_run(bot, run_id)
+            await deliver_queued_run(bot, run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -359,19 +359,19 @@ class ApproveMixin:
                 run_id,
             )
         try:
-            report = await db.enforcement_ledger.run_report(run_id)
+            report = await db.moderation_delivery.run_report(run_id)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("approve_appeal: run report failed for run %s", run_id)
             report = None
-        failed = db.enforcement_ledger.report_count(report, "failed_count")
+        failed = db.moderation_delivery.report_count(report, "failed_count")
         if failed:
             # * Reuse the single owner of partial-delivery reporting so the
             # * stored Telegram refusal becomes the attached exception. Logging
             # * the count alone produced an "Unknown / no exception" report.
-            failed_targets = db.enforcement_ledger.failed_report_targets(report)
-            moderation_enforcement.report_partial_failure(
+            failed_targets = db.moderation_delivery.failed_report_targets(report)
+            report_partial_failure(
                 action="Appeal approve",
                 target_id=target_id,
                 failed=failed,

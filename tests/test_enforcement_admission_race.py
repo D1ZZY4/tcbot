@@ -12,9 +12,9 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import moderation_enforcement as enforcement
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.dispatch import count_transient_errors, summarize_fanout
+from tcbot.workers import enforcement
 
 
 class _Bot:
@@ -57,11 +57,11 @@ def test_a_circuit_opening_during_the_claim_still_delivers(
     async def _complete(_target_id: int, **kwargs: Any) -> None:
         completed.append(kwargs)
 
-    monkeypatch.setattr(db.enforcement_ledger, "requeue_stale_runs", _noop)
-    monkeypatch.setattr(db.enforcement_ledger, "claim_runs", _claim_runs)
-    monkeypatch.setattr(db.enforcement_ledger, "load_run_action", _load)
-    monkeypatch.setattr(db.enforcement_ledger, "claim_targets", _claim_targets)
-    monkeypatch.setattr(db.enforcement_ledger, "complete_target", _complete)
+    monkeypatch.setattr(db.moderation_delivery, "requeue_stale_runs", _noop)
+    monkeypatch.setattr(db.moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(db.moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(db.moderation_delivery, "claim_targets", _claim_targets)
+    monkeypatch.setattr(db.moderation_delivery, "complete_target", _complete)
     monkeypatch.setattr(db.users_roles, "is_owner", _is_not_owner)
     monkeypatch.setattr(enforcement, "demote_before_enforcement", _no_demote)
 
@@ -73,7 +73,9 @@ def test_a_circuit_opening_during_the_claim_still_delivers(
         _cb.telegram.reset()
 
     assert bot.unbanned == [(-100, 9)]
-    assert completed == [{"status": "succeeded", "outcome": "succeeded"}]
+    assert completed == [
+        {"expected_attempt": 0, "status": "succeeded", "outcome": "succeeded"}
+    ]
 
 
 async def _is_not_owner(_user_id: int, *, fresh: bool = False) -> bool:

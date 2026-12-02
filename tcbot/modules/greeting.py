@@ -14,7 +14,7 @@ from pyrogram import Client, ContinuePropagation, filters
 from pyrogram.enums import ChatMemberStatus
 from pyrogram.types import Chat, Message, User
 
-from tcbot import cfg
+from tcbot import cfg, telegram_actions
 from tcbot import database as db
 from tcbot.database.types import as_int
 from tcbot.modules.helper import buttons, decorators
@@ -36,7 +36,6 @@ from tcbot.modules.helper.messages import (
     reply_rich_result,
     send_text,
 )
-from tcbot.modules.helper.pipelines import moderation_enforcement, telegram_actions
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,
@@ -46,6 +45,7 @@ from tcbot.utils.dispatch import (
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
+from tcbot.workers.enforcement import report_join_enforcement_failure
 
 if TYPE_CHECKING:
     from tcbot.database.documents import ActiveMuteDoc, BanDoc
@@ -78,7 +78,7 @@ async def _queue_join_repair(
     """
     action_id = as_int(decision.get("id"))
     try:
-        run_id = await db.enforcement_ledger.queue_join_enforcement(
+        run_id = await db.moderation_delivery.queue_join_enforcement(
             action_id, chat_id, user_id
         )
     except asyncio.CancelledError:
@@ -267,7 +267,7 @@ async def _repair_failed_removal(chat_id: int, user_id: int, source: str) -> Non
         action_id = await db.kicks_db.log_repair_kick(
             user_id, chat_id, cfg.initial_owner_id, _REPAIR_REASON
         )
-        await db.enforcement_ledger.queue_kick_unban_repair(
+        await db.moderation_delivery.queue_kick_unban_repair(
             action_id, chat_id, cfg.initial_owner_id
         )
     except asyncio.CancelledError:
@@ -315,7 +315,7 @@ async def _fail_closed_join(
     except Exception as exc:
         # * A definite refusal means nothing landed; a permanent rights loss
         # * still needs a durable, visible record.
-        if moderation_enforcement.report_join_enforcement_failure(
+        if report_join_enforcement_failure(
             action=f"Fail-closed removal ({source})",
             user_id=user_id,
             chat_id=chat_id,
@@ -475,7 +475,7 @@ async def _handle_member(
             await _queue_join_repair(ban, chat_id_of(chat), member.id)
             raise
         except Exception as exc:
-            if moderation_enforcement.report_join_enforcement_failure(
+            if report_join_enforcement_failure(
                 action="Ban on join",
                 user_id=member.id,
                 chat_id=chat_id_of(chat),
@@ -534,7 +534,7 @@ async def _handle_member(
                     await _queue_join_repair(mute, chat_id_of(chat), member.id)
                     raise
                 except Exception as exc:
-                    if moderation_enforcement.report_join_enforcement_failure(
+                    if report_join_enforcement_failure(
                         action="Mute re-apply on join",
                         user_id=member.id,
                         chat_id=chat_id_of(chat),
@@ -697,7 +697,7 @@ async def on_join_request_approved(ctx: Ctx) -> None:
             await _queue_join_repair(ban, chat_id_of(chat), user.id)
             raise
         except Exception as exc:
-            if moderation_enforcement.report_join_enforcement_failure(
+            if report_join_enforcement_failure(
                 action="Ban on join_request_approved",
                 user_id=user.id,
                 chat_id=chat_id_of(chat),
@@ -777,7 +777,7 @@ async def on_join_request_approved(ctx: Ctx) -> None:
         await _queue_join_repair(mute, chat_id_of(chat), user.id)
         raise
     except Exception as exc:
-        if moderation_enforcement.report_join_enforcement_failure(
+        if report_join_enforcement_failure(
             action="Mute re-apply on join_request_approved",
             user_id=user.id,
             chat_id=chat_id_of(chat),

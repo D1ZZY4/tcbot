@@ -165,7 +165,7 @@ a right the acting bot was not granted. This bot does not call
 `channels.editAdmin`: federation roles are database roles, not Telegram
 administrator grants.
 
-The layers stay separate in code: `modules/helper/pipelines/telegram_actions.py`
+The layers stay separate in code: `tcbot/telegram_actions.py`
 is the single owner of member-restriction primitives. It calls the `Client`
 wrappers (`ban_chat_member`, `unban_chat_member`, `restrict_chat_member`) and
 resolves a numeric target once before federation fan-out. A local peer miss
