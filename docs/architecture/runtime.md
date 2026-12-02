@@ -116,11 +116,13 @@ workers pause on an open circuit and admit one probe in half-open state.
 APScheduler 3.11.3 runs an `AsyncIOScheduler` with a `SQLAlchemyJobStore` table
 `apscheduler_jobs` in the configured schema. Schedules are reconciled on startup
 by reading stored jobs in bulk and sweeping unknown ids with a second read, and
-UTC is explicit. Before the scheduler loads the table, a purge removes rows whose
-pickled callable reference (`module:function`) still names a retired module; the
-marker deliberately excludes the job id, so the live `tcbot.notification_worker`
-row is never mistaken for the retired module of the same name. The two stable
-worker job ids are then re-registered with the current callables.
+UTC is explicit. Before the scheduler loads the table, a purge reads the
+callable reference (`module:function`) from each pickled job state and removes
+the row when that reference no longer resolves. The state is walked with
+`pickletools`, never unpickled, so a corrupt or foreign row cannot execute code
+while it is inspected, and the live worker rows are kept because their callables
+still import. The known worker job ids are then re-registered with the current
+callables.
 
 | Job ID | Cadence | Purpose |
 |---|---|---|

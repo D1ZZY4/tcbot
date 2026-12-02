@@ -25,7 +25,7 @@ role assignments, moderation history, enforcement ledger tables, and
 (`apscheduler_jobs`) is also in the schema; restoring it is optional, because
 the bot reconciles schedules at startup. A restored row is reusable only while
 its stored callable reference still imports; an obsolete reference is purged by
-`_purge_legacy_jobs` before the scheduler loads the table, and the current
+`_purge_unusable_jobs` before the scheduler loads the table, and the current
 schedule is then registered.
 
 Redis is a cache with no authoritative data. Do not back it up. After a Redis

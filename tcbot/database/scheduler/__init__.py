@@ -16,6 +16,9 @@ import asyncio
 import concurrent.futures
 import contextlib
 import functools
+import importlib.util
+import pickletools
+import sys
 import time
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
@@ -166,33 +169,81 @@ class _PreparedJobStore(SQLAlchemyJobStore):
         BaseJobStore.start(self, scheduler, alias)
 
 
-# * Dotted import paths retired by the moderation delivery consolidation.
-# * A persisted row is a pickle of the callable reference, so the purge scans
-# * the stored state instead of guessing from a job id. A callable reference is
-# * ``module:function``; the trailing colon matters because the live job id
-# * ``tcbot.notification_worker`` also appears inside the pickle. Without it,
-# * the marker would delete the healthy review-card schedule on every boot.
-_LEGACY_JOB_REFERENCES: tuple[bytes, ...] = (
-    b"tcbot.modules.helper.pipelines.moderation_enforcement",
-    b"tcbot.notification_worker:",
-    b"tcbot.enforcement_worker:",
-    b"tcbot.modules.helper.pipelines.telegram_actions",
-    b"tcbot.database.enforcement_ledger",
-    b"tcbot.database.enforcement_sql",
-    b"tcbot.database.enforcement_recovery",
-    b"expire_old_warns",
-    b"_cleanup_old_records",
-)
+# * A persisted row is a pickle of the callable reference. The purge reads the
+# * reference from the opcode stream and removes the row when it no longer
+# * resolves. A hand-maintained retirement list missed the module move that
+# * left `tcbot.database.scheduler:<job>` rows behind, so the job store logged
+# * one restore failure per row and dropped their schedules. Resolvability is
+# * the actual contract: only a callable Telegram can import may stay stored.
+#
+# * The state is never unpickled during the purge: `pickletools` walks the
+# * opcode stream and yields the string constants, so a corrupt or foreign row
+# * cannot execute code while the scheduler inspects it. APScheduler itself
+# * refuses and deletes any row it cannot restore, so a row that reaches the
+# * store is already trusted to be its own pickle.
+def _stored_callable_references(job_state: bytes) -> tuple[str, ...]:
+    """Return the ``module:function`` references stored in one job pickle.
+
+    Only ``tcbot.*`` callables are considered: the scheduler persists nothing
+    else, and restricting the match keeps an unrelated colon-shaped string in
+    the row from being read as a callable reference. An unreadable payload
+    yields no references, which leaves the row to the library and to the
+    known-schedule sweep instead of guessing it is stale.
+    """
+    references: list[str] = []
+    try:
+        for opcode, argument, _position in pickletools.genops(job_state):
+            if opcode.name not in ("SHORT_BINUNICODE", "BINUNICODE", "UNICODE"):
+                continue
+            if not isinstance(argument, str) or ":" not in argument:
+                continue
+            module_name = argument.partition(":")[0]
+            if module_name == "tcbot" or module_name.startswith("tcbot."):
+                references.append(argument)
+    except Exception as exc:
+        log.debug("Persisted job state could not be read: %s", exc)
+        return ()
+    return tuple(references)
 
 
-def _purge_legacy_jobs(store: SQLAlchemyJobStore) -> None:
-    """Delete persisted jobs that still point at a retired callable.
+def _callable_resolves(reference: str) -> bool:
+    """Return True when a stored ``module:function`` reference still imports.
+
+    A module that is not imported yet is checked for importability instead of
+    being imported here: the purge runs on the job-store worker thread before
+    the scheduler loads anything, and a live module must not be pulled in just
+    to prove it exists. A module that is already imported has its attribute
+    path checked, which is the case that matters after a function moves or is
+    renamed inside the same module.
+    """
+    module_name, _, attribute = reference.partition(":")
+    if not module_name or not attribute:
+        return False
+    module = sys.modules.get(module_name)
+    if module is None:
+        try:
+            return importlib.util.find_spec(module_name) is not None
+        except ImportError:
+            return False
+        except ValueError:
+            return False
+    target: object = module
+    for name in attribute.split("."):
+        try:
+            target = getattr(target, name)
+        except AttributeError:
+            return False
+    return callable(target)
+
+
+def _purge_unusable_jobs(store: SQLAlchemyJobStore) -> None:
+    """Delete persisted jobs whose callable reference no longer resolves.
 
     The cleanup runs on the job-store worker thread before the scheduler reads
-    the table, so a row whose module no longer exists can neither fail the
-    load nor leave a schedule that the reconciliation cannot see. A failed
-    purge is logged and does not block boot: the known-schedule reconciliation
-    and the fresh-read sweep still run.
+    the table, so a row whose module moved or whose function was renamed can
+    neither fail the load nor leave a schedule the reconciliation cannot see.
+    A failed purge is logged and does not block boot: the known-schedule
+    reconciliation and the fresh-read sweep still run.
     """
     try:
         table = store.jobs_t
@@ -201,9 +252,11 @@ def _purge_legacy_jobs(store: SQLAlchemyJobStore) -> None:
             stale = [
                 row.id
                 for row in rows
-                if any(
-                    marker in bytes(row.job_state or b"")
-                    for marker in _LEGACY_JOB_REFERENCES
+                if not all(
+                    _callable_resolves(reference)
+                    for reference in _stored_callable_references(
+                        bytes(row.job_state or b"")
+                    )
                 )
             ]
             if not stale:
@@ -215,7 +268,10 @@ def _purge_legacy_jobs(store: SQLAlchemyJobStore) -> None:
             "replace the known worker schedules."
         )
         return
-    log.info("Removed %d persisted job(s) that named a retired callable.", len(stale))
+    log.info(
+        "Removed %d persisted job(s) whose callable no longer resolves.",
+        len(stale),
+    )
 
 
 def _build_job_store(database_url: str) -> SQLAlchemyJobStore:
@@ -253,7 +309,7 @@ def _build_job_store(database_url: str) -> SQLAlchemyJobStore:
         # * here rather than in start(): the statement is idempotent and the
         # * check keeps the store usable on a database that already has it.
         store.jobs_t.create(store.engine, checkfirst=True)
-        _purge_legacy_jobs(store)
+        _purge_unusable_jobs(store)
     except BaseException:
         # * The caller never receives a store on a construction or DDL
         # * failure, so its finally block cannot dispose this engine.

@@ -118,13 +118,17 @@ def _persisted_job_state(job_id: str, func_ref: str) -> bytes:
     return pickle.dumps(job)
 
 
-def test_persisted_jobs_purge_retired_callables_without_touching_live_workers() -> None:
-    """Only a retired callable reference is removed, never a live job id.
+def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_workers() -> (
+    None
+):
+    """Only a callable that no longer resolves is removed, never a live row.
 
-    APScheduler stores the job id inside the pickled state, so a marker for
-    ``tcbot.notification_worker`` also matched the live ``tcbot.notification_worker``
-    row and deleted the healthy review-card schedule on every boot. The marker
-    now includes the ``:`` of the ``module:function`` reference.
+    A row written before the job functions moved into ``scheduler.jobs`` still
+    names ``tcbot.database.scheduler:<job>``. APScheduler cannot restore it and
+    deletes it with an error report during the first boot, so the purge must
+    remove it before the library reads the table. The live notification state
+    also contains its own job id inside the pickle, which a marker-based purge
+    once mistook for a retired callable.
     """
     engine = create_engine("sqlite://")
     metadata = MetaData()
@@ -141,7 +145,7 @@ def test_persisted_jobs_purge_retired_callables_without_touching_live_workers() 
     live_notification = _persisted_job_state(
         "tcbot.notification_worker", "tcbot.workers.review_cards:run"
     )
-    # * The live notification state really does contain the old marker bytes.
+    # * The live notification state really does contain its own job id bytes.
     assert b"tcbot.notification_worker" in live_notification
     with engine.begin() as conn:
         conn.execute(
@@ -176,15 +180,47 @@ def test_persisted_jobs_purge_retired_callables_without_touching_live_workers() 
                         "tcbot.modules.helper.pipelines.telegram_actions:ban_member",
                     ),
                 },
+                {
+                    "id": sched_mod._CLEANUP_SCHEDULE_ID,
+                    "job_state": _persisted_job_state(
+                        sched_mod._CLEANUP_SCHEDULE_ID,
+                        "tcbot.database.scheduler:expire_stale_records",
+                    ),
+                },
+                {
+                    "id": sched_mod._RETENTION_SCHEDULE_ID,
+                    "job_state": _persisted_job_state(
+                        sched_mod._RETENTION_SCHEDULE_ID,
+                        "tcbot.database.scheduler:sweep_retention",
+                    ),
+                },
+                {
+                    "id": sched_mod._PROMOTION_EXPIRY_SCHEDULE_ID,
+                    "job_state": _persisted_job_state(
+                        sched_mod._PROMOTION_EXPIRY_SCHEDULE_ID,
+                        "tcbot.database.scheduler:expire_promotion_requests",
+                    ),
+                },
+                {
+                    "id": "tcbot.live.cleanup",
+                    "job_state": _persisted_job_state(
+                        "tcbot.live.cleanup",
+                        "tcbot.database.scheduler.jobs:expire_stale_records",
+                    ),
+                },
             ],
         )
 
     store = SimpleNamespace(engine=engine, jobs_t=table)
-    sched_mod._purge_legacy_jobs(store)  # type: ignore[arg-type]
+    sched_mod._purge_unusable_jobs(store)  # type: ignore[arg-type]
 
     with engine.connect() as conn:
         ids = set(conn.execute(select(table.c.id)).scalars())
-    assert ids == {"tcbot.enforcement_worker", "tcbot.notification_worker"}
+    assert ids == {
+        "tcbot.enforcement_worker",
+        "tcbot.notification_worker",
+        "tcbot.live.cleanup",
+    }
 
 
 def _run_scheduler() -> None:
@@ -487,7 +523,7 @@ def test_the_job_store_uses_the_application_schema(
     monkeypatch.setattr(sched_mod, "create_engine", _fake_create_engine)
     monkeypatch.setattr(sched_mod, "_PreparedJobStore", _FakeStore)
     purged: list[object] = []
-    monkeypatch.setattr(sched_mod, "_purge_legacy_jobs", purged.append)
+    monkeypatch.setattr(sched_mod, "_purge_unusable_jobs", purged.append)
     monkeypatch.setattr(
         sched_mod, "cfg", dataclasses.replace(sched_mod.cfg, db_schema="development")
     )
