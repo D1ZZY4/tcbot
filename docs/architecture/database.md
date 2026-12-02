@@ -41,7 +41,8 @@ separate disposable schemas (`tcbot_schema_check`, `tcbot_migration_check`,
   failures can still trip it; it admits one half-open probe after 60 seconds.
   Serialization failures, deadlocks, lock refusals, and statement cancellations
   prove the server is healthy and do not count toward the breaker. A saturated
-  pool is a load condition, not a defect.
+  pool counts toward the breaker as a transient load failure; it is not a server
+  defect, but it is not ignored either.
 
 Feature modules must not build SQLAlchemy statements. All table access stays
 in `*_db.py` helpers.

@@ -52,7 +52,7 @@ calls `Demote.execute(trigger="unban")` and returns a `UnbanGate`:
 |---|---|---|
 | `PROCEED` | A role row was removed, or no live staff role remains. | Continue to `execute_unban`. |
 | `DEMOTE_FAILED` | `Demote.execute(trigger="unban")` raised. | Reply `demote.abort.body` and stop. |
-| `ROLE_SURVIVED` | No row was cleared but the target still resolves as staff. | Reply `demote.abort.body` and stop. |
+| `ROLE_SURVIVED` | No row was cleared but the target still resolves as staff or Owner. | Reply `demote.abort.body` and stop. |
 
 Unlike `demote_before_enforcement()` for ban, kick, and mute, this gate fails
 closed. The `may_proceed` property is the single check the caller uses. See
@@ -176,14 +176,17 @@ A failed target is retried by the scheduled worker while it has attempts left
 and its chat is still connected. `requeue_stale_runs()` reopens a run that holds
 a due retry. `list_unsettled_runs()` exposes queued, running, partial, and failed
 runs to operators, separating runs the worker will retry from runs with
-exhausted targets. `redrive_run(run_id, chat_id=None)` brings failed targets
-forward without creating a new decision; a run still owned by a worker or
-already cancelled is left alone.
+exhausted targets. `redrive_run(run_id, *, chat_id=None, include_permanent=False)`
+brings failed targets forward without creating a new decision; a run still owned
+by a worker or already cancelled is left alone. The keyword-only `chat_id`
+targets one group, and `include_permanent=True` is the explicit override for a
+permanent target after the operator restores access.
 
-A group that disconnected during the proof window has no target row. When it
-reconnects, `queue_connect_replay()` queues a fresh `apply` run for every active
-ban or mute in that chat, so the restriction is restored rather than the earlier
-unban being lost. See [Connection](connection.md).
+A group that disconnected before the unban has no target row. The unban run
+cannot reach it, and a later reconnect does not replay a revoked decision:
+connect replay only applies active bans and mutes. The reply reports the
+reachable count and asks the operator to check that group manually instead of
+promising a retry that cannot happen. See [Connection](connection.md).
 
 ## Exact names
 

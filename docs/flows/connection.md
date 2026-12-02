@@ -238,11 +238,13 @@ list that would claim zero groups.
 ## Primary group handling
 
 The primary group (`MAIN_GROUP`) is infrastructure, not a managed group. It is
-always an enforcement destination for ban, unban, mute, warn, and
-federation logs, because every fan-out appends them through
-`with_primary_groups()`. The connect command, the join-decision callback,
-`/tcdisconnect`, and `/rmtc` all refuse them. `ensure_primary_group()` anchors
-the identity row and an INACTIVE connection row so a group that was removed and
+an enforcement destination for ban, unban, mute, and federation logs, because
+those fan-outs append it through `with_primary_groups()`; an automated threshold
+ban also includes it. A plain warning is chat-scoped and is not fanned out, so
+it never reaches the primary group through that helper. The connect command, the
+join-decision callback, `/tcdisconnect`, and `/rmtc` all refuse the primary
+group. `ensure_primary_group()` anchors the identity row and an INACTIVE
+connection row so a group that was removed and
 re-added keeps its ability to hold chat-scoped decisions without ever joining
 the federation connected set; a removed row is never reactivated. Configured
 infrastructure chats (`MAIN_GROUP`, `MAIN_CHANNEL`, `APPEALS`, `LOGS`,

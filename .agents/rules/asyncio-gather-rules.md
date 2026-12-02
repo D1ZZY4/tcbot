@@ -157,7 +157,7 @@ async def resolve_moderation_context(
         )
 
         target_task = group.create_task(
-            extraction.extract_target(update, args, ctx.bot),
+            extraction.extract_target(ctx, args),
             name="resolve-moderation-target",
         )
 
@@ -210,9 +210,9 @@ Avoid excessively detailed names that create high-cardinality observability data
 Use `gather()` for a small collection of independent awaitables when aggregate ordered results are required and its failure behavior is acceptable.
 
 ```python
-role, settings = await asyncio.gather(
+role, user_locale = await asyncio.gather(
     db.users_roles.get_effective_role(executor_id),
-    db.users_settings.get_user_settings(executor_id),
+    db.settings_db.get_user_locale(executor_id),
 )
 ```
 
@@ -323,7 +323,7 @@ Do not replace its project-level guarantees with raw `asyncio.gather()`.
 ### 7.1 Standard Usage
 
 ```python
-from tcbot.modules.helper.pipelines import telegram_actions
+from tcbot import database as db, telegram_actions
 from tcbot.utils.dispatch import count_transient_errors, fan_out
 
 active_groups = await db.groups_db.active_groups()

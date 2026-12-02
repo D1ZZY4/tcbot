@@ -473,8 +473,8 @@ BEGIN
       RAISE EXCEPTION 'Chat-scoped actions must be warn or kick and require a connected chat';
     END IF;
     -- * The primary group is registered inactive on purpose but still hosts
-    -- * chat-scoped decisions. See the enforcement target trigger for the
-    -- * session GUC that names that one chat.
+    -- * chat-scoped decisions. The stored community_settings id is the one
+    -- * inactive chat an enforcement target may name.
     IF NOT EXISTS (
       SELECT 1 FROM %SCHEMA%.connected_chats AS cc
       WHERE cc.chat_id = NEW.chat_id
@@ -570,9 +570,9 @@ BEGIN
     END IF;
 
     -- * The deployment main group is registered as an inactive connected
-    -- * chat, but moderation is deliberately enforced there. The application
-    -- * publishes its id as a session GUC; every other inactive chat stays
-    -- * excluded from durable delivery.
+    -- * chat, but moderation is deliberately enforced there. The stored
+    -- * community_settings id names that one chat; every other inactive chat
+    -- * stays excluded from durable delivery.
     IF NOT EXISTS (
       SELECT 1 FROM %SCHEMA%.connected_chats AS cc
       WHERE cc.chat_id = NEW.chat_id

@@ -193,7 +193,7 @@ Current stack:
 - `apscheduler[sqlalchemy]>=3.11.3,<4` with `AsyncIOScheduler` + `SQLAlchemyJobStore` for persistent scheduled jobs
 - PostgreSQL via SQLAlchemy 2.1 async with Psycopg 3; every call runs through `db_call`
 - Flask keep-alive / health-check server
-- Optional Redis L2 cache (`redis[hiredis]>=8.1,<9`) with in-memory L1 fallback
+- Optional Redis L2 cache (`redis[hiredis]>=8.2,<9`) with in-memory L1 fallback
 - Tagged JSON values for Redis serialization (msgspec codec with a project-local datetime tag, no `cbor2`)
 - `cachetools` for L1 TTLCache
 - `uv` for dependency management and lockfile-based installs

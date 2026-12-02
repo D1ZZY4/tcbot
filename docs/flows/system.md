@@ -23,7 +23,7 @@ flowchart TD
     CMD --> GATE["auth: guards, identity, extraction, targets"]
     GATE --> FLOW["Flow in helper/pipelines"]
     FLOW --> DB[("PostgreSQL via engine.db_call")]
-    FLOW --> CACHE[("Redis L1 memory and optional L2 cache")]
+    FLOW --> CACHE[("Memory L1 and optional Redis L2 cache")]
     FLOW --> RICH["rich send, reply, edit and forward helpers"]
     RICH --> U
     DB --> WK["tcbot/workers/enforcement, tcbot/workers/review_cards, scheduler"]
@@ -58,10 +58,11 @@ sequenceDiagram
 Module discovery and the `MODULES_LOAD` and `MODULES_NO_LOAD` filters are
 centralized in `tcbot/modules/__init__.py`. All deployments use the same
 Kurigram long-polling transport. Shutdown runs `_shutdown_subsystems()`, which
-releases the MTProto lease and disconnects that client first, then stops the
-scheduler and drains error reports, identity refreshes, proof uploads and caches.
-Every step runs even if an earlier one is cancelled; Redis and PostgreSQL close
-last.
+disconnects the Kurigram client and then releases the MTProto lease first,
+because a free lease with a still-connected client lets a rolling-restart peer
+reuse the same auth key. It then stops the scheduler and drains error reports,
+identity refreshes, proof uploads and caches. Every step runs even if an earlier
+one is cancelled; Redis and PostgreSQL close last.
 
 ## Update dispatch layers
 
@@ -85,7 +86,10 @@ flowchart TD
 
 Decorator order is fixed: `ratelimiter()` outermost, the required authorization
 guard second, and `log_execution` innermost. Message-event handlers are exempt
-from per-handler rate limits. Callback queries always call `q.answer()` first.
+from per-handler rate limits. A callback query is answered before visible work; a
+branch that must answer with an alert, such as the appeal decision, answers at
+that branch because Telegram accepts one answer and an early ack would swallow
+the alert.
 
 Rate limiting is applied by the per-handler `ratelimiter()` decorator; there is no
 globally registered flood handler. Flow state is keyed by `(chat, user)` in the
@@ -124,13 +128,14 @@ flowchart TD
     PROTECTED -->|no| ACTION[Continue to flow]
 ```
 
-A ban has three rank gates. The entry gate is `resolve_and_check()` with
+A ban has four rank gates. The entry gate is `resolve_and_check()` with
 `min_role="developer"` plus the `mod_only` decorator. `execute_ban()` then calls
-`guards.enforcement_refusal()` twice more: once before proof upload and the
-decision write, and once after the demote gate immediately before the decision
-is filed. Both re-read the executor's rank, so a moderator demoted or a target
-promoted during the proof and demote windows cannot complete the ban. The full
-authorization contract is in [Security](../architecture/security.md).
+`guards.enforcement_refusal()` three more times: before any proof upload or
+record write, again before the decision write, and a third time after the demote
+gate. Every enforcement-path check re-reads the executor's rank, so a moderator
+demoted or a target promoted during the proof and demote windows cannot complete
+the ban. The full authorization contract is in
+[Security](../architecture/security.md).
 
 ## Persistence and transport boundary
 

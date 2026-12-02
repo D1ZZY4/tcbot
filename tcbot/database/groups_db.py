@@ -170,9 +170,9 @@ async def ensure_primary_group(chat_id: int, title: str | None = None) -> None:
                 index_elements=["chat_id"], set_={"is_active": False}
             )
         )
-        # * The moderation triggers fall back to this stored id when a
-        # * connection does not publish the session GUC. Without it an
-        # * inactive primary chat is rejected by every enforcement insert.
+        # * The moderation triggers read this stored id. There is no session
+        # * GUC; without the row an inactive primary chat is rejected by every
+        # * enforcement insert.
         await sess.execute(
             pg_insert(community_settings)
             .values(singleton_key="global", primary_chat_id=chat_id)

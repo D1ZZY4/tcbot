@@ -136,8 +136,8 @@ Clearing is owned by `workers/enforcement.py`:
 - A failed group keeps its warnings, so its threshold can fire again once the
   delivery succeeds.
 - A disconnected group is not in the run scope; its warnings stay in the
-  history and are replayed on reconnect. A later unban does not delete warning
-  history, and the count shown by `/warns` remains honest.
+  history and are not replayed on reconnect. A later unban does not delete
+  warning history, and the count shown by `/warns` remains honest.
 
 ## Expiry, management, and history
 

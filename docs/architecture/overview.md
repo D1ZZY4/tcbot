@@ -74,11 +74,11 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
 6. Enter the native long-polling idle loop. There is one transport in every
    environment.
 
-Shutdown runs `_shutdown_subsystems()`. It releases the MTProto lease and
-disconnects the client first, because a free lease with a still-connected client
-lets a rolling-restart peer reuse the same auth key. It then stops the scheduler
-and drains proof uploads, identity refreshes and error reports before closing
-Redis and the database.
+Shutdown runs `_shutdown_subsystems()`. It disconnects the Kurigram client and
+then releases the MTProto lease first, because a free lease with a still-connected
+client lets a rolling-restart peer reuse the same auth key. It then stops the
+scheduler and drains proof uploads, identity refreshes and error reports before
+closing Redis and the database.
 
 ## Module discovery and registration
 

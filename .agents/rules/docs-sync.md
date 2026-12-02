@@ -94,7 +94,7 @@ Recent project additions to keep accurate when editing docs:
   the reply. Partial-name search runs only with `prefer_explicit=True`
   (read-only `/check`); moderation paths resolve reply, numeric ID,
   and `@username` only, never fuzzy-match.
-- Username field on `Identity` and `member_cache` indexes on `username` and
+- Username field on `Identity` and `telegram_users` indexes on `username` and
   `first_name`.
 - CI/CD workflows: `.github/workflows/lint-ruff.yml` and
   `.github/workflows/lint-pyright.yml` (format, lint, type checks),

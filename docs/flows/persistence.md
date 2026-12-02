@@ -113,7 +113,7 @@ flowchart TD
     DELIVER --> BENIGN[complete_target skipped]
     DELIVER --> PERM[complete_target failed permanent terminal]
     DELIVER --> TRANS{attempts under 3}
-    TRANS -->|yes| RETRY[complete_target failed with 5 minute retry]
+    TRANS -->|yes| RETRY[complete_target failed with a retry deadline]
     TRANS -->|no| TERM[complete_target failed terminal]
 ```
 
@@ -140,13 +140,14 @@ delivery to a terminal state.
 stateDiagram-v2
     [*] --> queued
     queued --> running : claim_runs or claim_run
-    running --> completed : all targets succeeded or skipped
-    running --> partial : failed targets with no due retry
-    running --> failed : failed targets terminal
+    running --> completed : every target succeeded or was skipped
+    running --> partial : at least one failed and at least one succeeded or skipped
+    running --> failed : every target failed
     running --> cancelled : superseded, expired, missing action, or kick covered by a ban
     running --> queued : stale requeue or a target retry is due
     partial --> queued : requeue_stale_runs sees a due retry
-    failed --> queued : operator redrive_run
+    failed --> queued : requeue_stale_runs sees a due retry, or operator redrive_run
+    completed --> queued : requeue_stale_runs sees a due retry
     completed --> [*]
     cancelled --> [*]
 ```
@@ -155,10 +156,14 @@ stateDiagram-v2
 |---|---|
 | `queued` | Waiting to be claimed by a worker tick. |
 | `running` | Owned by a worker; targets are being delivered. |
-| `completed` | Every target succeeded or was skipped. |
-| `partial` | At least one target failed and no retry is due. |
-| `failed` | Delivery failed with no in-flight target. |
+| `completed` | Every target succeeded or was skipped. A due retry for a target can still requeue it. |
+| `partial` | At least one target failed and at least one succeeded or was skipped. A due retry can requeue it; it does not mean no retry is pending. |
+| `failed` | Every target failed. A due retry requeues it automatically, and an operator can also redrive it. |
 | `cancelled` | Terminal and explained under `metadata.cancel_reason`. |
+
+Run status reflects the current target outcomes, not whether a retry deadline is
+due. `_REQUEUE_RUNS` is the single path that reopens a terminal run when one of
+its failed targets reaches its retry deadline.
 
 ```mermaid
 stateDiagram-v2
@@ -226,7 +231,10 @@ eager pass never claims or settles an enforcement target, so it cannot race the
 worker's claim state. The decision store is authoritative: a replayed decision
 is idempotent, and the replay idempotency key includes the decision, the new
 chat, and one connect-invocation token. A later reconnect starts a new repair
-episode instead of colliding with a terminal one.
+episode instead of colliding with a terminal one. A revoked or expired decision
+is not replayed into a reconnected group: connect replay only applies active
+bans and mutes, so a stale restriction must be lifted manually. See
+[Unbanning](unbanning.md).
 
 ## Notification worker outbox
 

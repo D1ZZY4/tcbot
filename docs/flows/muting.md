@@ -96,8 +96,9 @@ sequenceDiagram
 apply run in one transaction with idempotency key
 `moderation:{action_id}:apply:v1`. A failed write aborts before any group is
 touched. `demote_before_enforcement()` is best effort and runs before that
-write: it must never block enforcement once the decision is committed, and a
-later demote verdict could not retract a queued delivery run.
+write: a lookup or demote failure is logged and the mute proceeds, so a
+transient database problem cannot block enforcement. The executor's later gate
+still re-reads the target at the mutation point.
 
 A later mute supersedes the prior one: a new permanent mute clears the expiry,
 and a new timed mute keeps the later of the new and stored deadlines. The

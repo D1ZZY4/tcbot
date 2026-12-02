@@ -180,7 +180,7 @@ Rules:
 3. `log_execution` is innermost.
 4. Message-event handlers are exempt from per-handler rate-limit decorators.
 5. Use `owner_only` for Owner-only actions, `staff_only` for Owner/Admin actions, `mod_only` for federation moderation, and `basic_mod_only` for kick, mute, and warn.
-6. Always call `await q.answer()` before performing other callback-query work.
+6. Answer a callback query before visible work. A branch that must answer with an alert may answer at that branch, as the appeal decision does; never answer twice.
 7. Never use framework-private client attributes; use `ctx.bot`.
 8. Do not retain `Update`, `Message`, or `CallbackQuery` objects beyond the handler call lifetime.
 9. Wrap repeated Telegram calls so one failure does not stop a multi-target operation.
@@ -270,7 +270,7 @@ The translator contract lives in [`i18n/README.md`](../../i18n/README.md). The u
 - Conversation files use domain names without `flow` in the filename (`*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_actions.py`, `*_panels.py`, or a plain domain name). Moderation flows use the flat `<mod>_executor.py` and `<mod>_conversation.py` pair.
 - Keep flow files within the file budget.
 - Split an oversized conversation module into a same-named package with focused submodules.
-- Preserve existing public import paths through the package's `__init__.py`.
+- A package's own public surface may re-export its focused submodules. Do not add a forwarding layer solely to keep a pre-split dotted path alive; update callers of a moved symbol to import from the focused submodule.
 - Never create `*_conv.py` files.
 - Kick, mute, and warn use `mod_action_steps.build_modaction_conv()`.
 - Ban uses `ban_conversation.ban_conversation()` from the flat `ban_*` pipeline modules.

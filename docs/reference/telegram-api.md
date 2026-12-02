@@ -149,6 +149,18 @@ docstrings. The installed wrapper for `edit_message_reply_markup` and
 in this table implies that Telegram grants a chat right the acting bot was not
 given.
 
+Re-checked on 2026-12-02: Context7 still has no indexed 2.2.28 documentation
+for `/kurigram-org/kurigram`; it served v2.2.27 again. A query for the raw
+`Client.invoke` and bot-authorization path returned only the advanced-methods
+index, so the installed 2.2.28 source remains the deciding evidence. Context7
+`/websites/core_telegram_bots_api` returned changelog fragments for the
+`banChatMember` and `restrictChatMember` query, so the official method pages stay
+the source for rights and errors. The official `channels.editBanned` page still
+marks the method as callable by both users and bots while listing
+`CHAT_ADMIN_REQUIRED` and `USER_ADMIN_INVALID`, which confirms that method
+eligibility and chat-level authorization are separate checks. No live Telegram
+RPC was sent for this re-check.
+
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed
 server response.

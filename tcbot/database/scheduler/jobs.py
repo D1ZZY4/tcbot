@@ -31,8 +31,8 @@ log = get_logger(__name__)
 
 # ────────────────────────────── Jobs ────────────────────────────── #
 
-# * Ceiling for one warn-expiry delete batch: a hung database must fail the
-# * run loudly instead of wedging the scheduler worker forever.
+# * Ceiling for one expiry transaction: a hung database must fail the run
+# * loudly instead of wedging the scheduler worker forever.
 _EXPIRE_OP_TIMEOUT_S: float = 60.0
 # * The registry entry allows 300 s for the retention sweep. The sweep walks
 # * every enabled policy, so the budget has to reach the transaction.
