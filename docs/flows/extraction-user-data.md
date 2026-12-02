@@ -171,15 +171,26 @@ itself stays instant.
 ## Mention formatting
 
 User mentions are owned by `modules/helper/rich/button.py::mention_button`,
-reached through `utils.i18n.user_ref(user_id, name, username=None)`. A
-shape-valid username becomes a `https://t.me/{username}` rich URL button. There
-is deliberately no `tg://user?id=` form: Telegram turns it into a native
-user-profile button and rejects any id without a live account, which fails the
-whole edit with `BUTTON_USER_INVALID`. Because an id alone cannot prove that an
-account still exists, a user without a verified username renders as escaped
-plain text instead of a message-breaking button. Staff rosters still verify ids
-with MTProto `get_users`, and the shared lookup in `extraction/refresh.py` uses
-the same API so restricted and silent accounts keep a usable label.
+reached through `utils.i18n.user_ref(user_id, name, username=None)`. Every
+user reference renders as a real rich button. A shape-valid username becomes a
+`https://t.me/{username}` URL button; any other addressable user id becomes the
+documented `tg://user?id=` mention URL, which Telegram renders as the native
+profile button. The numeric id is the identity, so a mention never depends on
+the user still having a username.
+
+Telegram can refuse a particular profile mention (a deleted account or a
+privacy setting that blocks mentions) with `BUTTON_USER_INVALID`. That is a
+per-message condition the renderer cannot know in advance, so
+`rich.send_msg.deliver_rich` retries the same payload once with the affected
+mention labels kept as plain text. Ids that can never address a user
+(sentinels, chat ids, out-of-range values) render as text because no button
+can name them.
+
+The profile readers return an empty string for an absent or placeholder name;
+callers pass a localized `common.action.unknown_user` label where the message
+has no separate ID field, and audit logs keep the numeric ID in its own row.
+The numeric ID remains the identity key; a username is only the durable link
+when available.
 
 `code()` renders ids inside literal code spans, and `bold()` wraps static
 labels. Do not combine `user_ref(x)` and `code(x)` for the same value. The test

@@ -13,13 +13,12 @@ from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import cfg
 from tcbot.modules.helper.rich.block import (
-    _input_rich,
     _markup_has_buttons,
     _message_with_buttons,
     html_message,
 )
 from tcbot.modules.helper.rich.button import buttons_from_markup
-from tcbot.modules.helper.rich.send_msg import send_rich
+from tcbot.modules.helper.rich.send_msg import deliver_rich, send_rich
 from tcbot.utils.dispatch import (
     is_edit_not_modified_error,
     is_edit_target_gone_error,
@@ -28,10 +27,10 @@ from tcbot.utils.dispatch import (
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable
 
     from pyrogram import Client
-    from pyrogram.types import CallbackQuery, Message
+    from pyrogram.types import CallbackQuery, InputRichMessage, Message
 
 log = get_logger(__name__)
 
@@ -72,11 +71,15 @@ async def edit_rich(
         )
     ):
         extra["reply_markup"] = InlineKeyboardMarkup([])
-    return await bot.edit_message_text(
-        chat_id,
-        message_id,
-        rich_message=_input_rich(payload),
-        **extra,
+    return await deliver_rich(
+        payload,
+        lambda rich: bot.edit_message_text(
+            chat_id,
+            message_id,
+            rich_message=rich,
+            **extra,
+        ),
+        label="edit_rich",
     )
 
 
@@ -89,16 +92,17 @@ def _log_edit_failure(
 
 
 async def _edit_via(
-    do_edit: Awaitable[object],
+    payload: dict[str, Any],
+    do_edit: Callable[[InputRichMessage], Awaitable[object]],
     *,
     log_level: str,
     log_label: str | None,
     catch_all: bool,
     default_msg: str,
 ) -> bool:
-    """Run one edit coroutine with the shared benign-error policy."""
+    """Run one rich edit with the shared benign-error policy."""
     try:
-        await do_edit
+        await deliver_rich(payload, do_edit, label=log_label or "edit")
         return True
     except Exception as exc:
         if is_edit_not_modified_error(exc):
@@ -136,7 +140,8 @@ async def safe_edit(
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     await _edit_via(
-        msg.edit_text(rich_message=_input_rich(payload), **extra),
+        payload,
+        lambda rich: msg.edit_text(rich_message=rich, **extra),
         log_level=log_level,
         log_label=log_label,
         catch_all=catch_all,
@@ -167,7 +172,8 @@ async def safe_edit_cb(
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
-        q.edit_message_text(rich_message=_input_rich(payload), **extra),
+        payload,
+        lambda rich: q.edit_message_text(rich_message=rich, **extra),
         log_level=log_level,
         log_label=log_label,
         catch_all=catch_all,
@@ -202,8 +208,9 @@ async def safe_edit_message(
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
-        bot.edit_message_text(
-            chat_id, message_id, rich_message=_input_rich(payload), **extra
+        payload,
+        lambda rich: bot.edit_message_text(
+            chat_id, message_id, rich_message=rich, **extra
         ),
         log_level=log_level,
         log_label=log_label,

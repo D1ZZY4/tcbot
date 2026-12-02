@@ -5,7 +5,8 @@ All notable changes to this project are documented here. For workflow details, s
 ## [Unreleased]
 
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
-must apply Alembic revision `0026_moderation_delivery` on the next start.
+must apply Alembic revision `0027_placeholder_identity_repair` on the next
+start.
 
 ### Added
 
@@ -45,6 +46,15 @@ must apply Alembic revision `0026_moderation_delivery` on the next start.
 
 ### Fixed
 
+- **A federation ban log names the person instead of the numeric ID** (`tcbot/modules/helper/pipelines/ban_executor.py`, `tcbot/modules/helper/extraction/`, `tcbot/database/users_cache.py`): the resolver now tries the shared MTProto lookup on a cache miss, the executor resolves a live name before the log is written, the write boundary never stores a placeholder as `first_name`, and the profile readers return an empty name instead of the ID. Behavior changes: a target whose name cannot be resolved shows a localized unknown label while the ID keeps its own row.
+- **Stored placeholder names are cleared once** (`alembic/versions/0027_placeholder_identity_repair.py`): a forward migration removes only the exact fallback shapes the application wrote (a value equal to the row's own ID, the legacy `User <id>` form, or an empty name). Usernames, last names, erasure markers, and history are untouched.
+- **Audit logs no longer repeat the Field/Value header** (`tcbot/modules/helper/messages/audit_logs.py`, `tcbot/modules/helper/ban_info.py`, `tcbot/modules/helper/messages/replies.py`): label/value tables are headerless with bold labels, matching the statistics panels. A multi-section log no longer spends three rows on the same header.
+- **Audit timestamps name their event and their timezone** (`tcbot/modules/helper/messages/audit_logs.py`): `Commit date`/`Commit time` and `Approved date`/`Approved time` replace `Commit at` and the second ambiguous `Time`, and the time value is marked UTC.
+- **Moderation and role logs keep the actor's numeric identity** (`tcbot/modules/helper/messages/audit_logs.py`): every actor row is followed by its own ID row, so a missing display name cannot remove the durable identifier from the record.
+- **Every user reference is a rich mention button** (`tcbot/modules/helper/rich/button.py`, `tcbot/modules/helper/rich/send_msg.py`): a known username becomes a `https://t.me/{username}` button and any other addressable user id uses the documented `tg://user?id=` mention URL. Behavior changes: users without a username are now tappable.
+- **A refused profile mention no longer loses the whole message** (`tcbot/modules/helper/rich/block.py`, `send_msg.py`, `reply_msg.py`, `edit_msg.py`): Telegram can refuse one mention for a deleted account or a restrictive privacy setting. The transport retries the same rich payload once with the affected mention labels kept as plain text.
+- **The profile and ban-detail panels never show the ID as the name** (`tcbot/modules/helper/pipelines/check_panels.py`, `tcbot/modules/helper/ban_info.py`, `tcbot/modules/helper/pipelines/stats_panels.py`): an unknown name renders a localized unknown-user label, the ban detail no longer repeats each row label inside its cell, and the date and time share one cell.
+- **Stats record tables are narrower** (`tcbot/modules/helper/pipelines/stats_panels.py`): users render five columns instead of seven, and chats and bans render four and five. A long ban reason is truncated at 60 characters with an explicit ellipsis instead of stretching the table. Behavior changes: the duplicate `Time` column is gone.
 - **A scheduler boot keeps the live review-card job** (`tcbot/database/scheduler/__init__.py`, `tests/test_scheduler_jobstore.py`): the retired-callable marker matched the stable `tcbot.notification_worker` job id inside the pickled job state, so every boot deleted the healthy row and reset its next run. The purge now matches the `module:function` callable reference, and a real-pickle regression test proves the live enforcement and notification schedules survive. Behavior changes: the review-card retry schedule keeps its persisted fire time across restarts.
 - **A proven bot cannot be promoted or moved between staff roles** (`tcbot/modules/admins.py`, `promote_steps.py`, `promote_decision.py`): the role-change branch and the role-change callbacks ran before the bot refusal, so a bot that already held a staff role could be moved up a tier, and an approval could grant the first role. All four entry points now refuse a proven bot before the write.
 - **A no-op demote reports the live role instead of claiming success** (`tcbot/modules/helper/pipelines/demote_actions.py`): a target whose role changed during the proof window kept the new role while the log said it was demoted. The gate now re-reads and returns the live role, a target that became Owner is still refused, and the unban gate treats a surviving Owner as protected.
@@ -86,6 +96,9 @@ must apply Alembic revision `0026_moderation_delivery` on the next start.
 
 ### Documentation
 
+- **The mention guide describes the always-button contract** (`docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): every addressable user id becomes a mention button, a refused mention degrades once at the transport, and profile readers return an empty name instead of the ID.
+- **The statistics and proof guides match the rendered tables** (`docs/flows/statistics.md`, `docs/flows/proof.md`): detail tables are headerless, record tables keep one date-and-time cell, and the proof caption is a label/value table.
+- **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0027_placeholder_identity_repair` clears the stored placeholder names and is the revision a restored database is compared against.
 - **The fan-out guide imports the shared Telegram primitives from their canonical owner** (`.agents/rules/asyncio-gather-rules.md`): the example now uses `tcbot.telegram_actions` instead of the removed pipeline module.
 - **The scheduler guides name the callable-reference purge boundary** (`docs/architecture/runtime.md`, `docs/flows/persistence.md`): both pages explain that the retired-module purge matches the stored `module:function` reference and never the live job id.
 - **The persistence guide records the join-repair target and cancelled-retry contracts** (`docs/flows/persistence.md`): reuse re-runs the idempotent queue write, cancellation clears a retry deadline the terminal run cannot consume, and connect replay does not lift a revoked or expired decision.

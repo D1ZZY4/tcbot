@@ -46,8 +46,6 @@ outranked = "Itu seorang {role} - pangkatnya di atasmu di sini, tidak bisa berti
 text = "Pelan-pelan, coba lagi dalam {wait}s."
 
 [outcome]
-field = "Kolom"
-value = "Nilai"
 result = "Hasil"
 # Sel alasan polos: kartu hasil sudah memberi label barisnya.
 reason = "{reason}"
@@ -56,6 +54,9 @@ reason = "{reason}"
 no_reason = "Tanpa alasan"
 unknown_date = "Tidak diketahui"
 unknown_title = "Grup tanpa nama"
+# * Label untuk orang yang nama tampilannya belum pernah terbaca. ID
+# * numerik tetap di kolomnya sendiri; label ini tidak pernah jadi nama.
+unknown_user = "Pengguna tidak dikenal"
 
 # Help section labels (raw: buttons show them plain, titles escape them
 # via bold()) and scope bodies (rich prose).

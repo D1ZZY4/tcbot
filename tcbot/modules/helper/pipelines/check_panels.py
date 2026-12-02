@@ -72,10 +72,15 @@ async def _resolve_user_info(bot: Client, target_id: int) -> tuple[str, str | No
         log.debug("_resolve_user_info cache read failed for %d: %s", target_id, exc)
         doc = None
     if doc:
-        fname = doc.get("first_name") or str(target_id)
+        fname = doc.get("first_name") or ""
         uname = doc.get("username") or None
     else:
-        fname, uname = str(target_id), None
+        fname, uname = "", None
+    # * A stored numeric fallback is not a name. Clearing it lets the view
+    # * render the localized unknown label while the background refresh
+    # * repairs the profile for the next read.
+    if db.users_cache.is_placeholder_name(fname):
+        fname = ""
     if identity_needs_refresh(doc):
         launch_identity_refresh(bot, target_id)
     return fname, uname
@@ -89,8 +94,8 @@ def _maybe_caveat(text: str, locale: str | None, *, failed: bool) -> str:
 
 
 async def _name(uid: int) -> str:
-    """Fast cache-only name lookup; falls back to numeric ID string."""
-    return await db.users_cache.get_first_name(uid, str(uid))
+    """Fast cache-only name lookup; an unknown name is an empty value."""
+    return await db.users_cache.get_first_name(uid, "")
 
 
 async def _async_const(value: Any) -> Any:
@@ -241,23 +246,30 @@ class CheckProfileMixin:
             )
 
         def label(key: str) -> str:
-            return t(f"checking.profile.table.{key}", locale, plain=True)
+            return bold(t(f"checking.profile.table.{key}", locale, plain=True))
 
         uname_value = (
             t("checking.profile.table.username_value", locale, name=uname)
             if uname
             else t("checking.profile.username_none", locale, plain=True)
         )
+        unknown = t("common.action.unknown_user", locale, plain=True)
         identity_rows: list[list[str]] = [
-            [label("name"), Safe(user_ref(target_id, fname))],
+            [
+                label("name"),
+                Safe(user_ref(target_id, fname or unknown, uname)),
+            ],
             [label("id"), Safe(code(str(target_id)))],
             [label("username"), Safe(uname_value)],
             [label("role"), Safe(bold(role_label))],
         ]
         if role and role != "owner" and role_by_id:
-            by_name = await db.users_cache.get_first_name(role_by_id, str(role_by_id))
+            by_name = await db.users_cache.get_first_name(role_by_id, "")
             identity_rows.append(
-                [label("assigned_by"), Safe(user_ref(role_by_id, by_name))]
+                [
+                    label("assigned_by"),
+                    Safe(user_ref(role_by_id, by_name or unknown)),
+                ]
             )
         if role and role != "owner" and role_at:
             identity_rows.append(
@@ -266,7 +278,6 @@ class CheckProfileMixin:
                     Safe(f"{fmt_date(role_at)} | {fmt_time(role_at)}"),
                 ]
             )
-        headers = [label("field"), label("value")]
         activity_rows: list[list[str]] = [
             [label("active_ban"), Safe(active_part)],
             [label("active_mute"), Safe(active_mute_part)],
@@ -290,10 +301,10 @@ class CheckProfileMixin:
         blocks_out = [
             heading(t("checking.profile.title", locale, plain=True), 2),
             divider(),
-            table(headers, identity_rows, raw_cells=True, compact=True, striped=True),
+            table([], identity_rows, raw_cells=True, compact=True, striped=True),
             heading(t("checking.profile.activity", locale, plain=True), 2),
             divider(),
-            table(headers, activity_rows, raw_cells=True, compact=True, striped=True),
+            table([], activity_rows, raw_cells=True, compact=True, striped=True),
         ]
         if identity_note:
             blocks_out.insert(0, identity_note)
@@ -420,7 +431,7 @@ async def _paged_records(
     )
     throw_if_cancelled((total, display_name))
     if isinstance(display_name, BaseException):
-        display_name = str(target_id)
+        display_name = ""
     if isinstance(total, BaseException) or not isinstance(total, int):
         total = 0
         count_failed = True
@@ -480,7 +491,12 @@ async def _ban_list_render(
         text = t(
             f"checking.{key_prefix}.empty",
             locale,
-            user=Safe(user_ref(target_id, display_name)),
+            user=Safe(
+                user_ref(
+                    target_id,
+                    display_name or t("common.action.unknown_user", locale, plain=True),
+                )
+            ),
         )
         return blocks(
             _maybe_caveat(text, locale, failed=count_failed)
@@ -563,12 +579,18 @@ class CheckEventsMixin:
             text = t("checking.warns.db_fail", locale)
             return blocks(text), check_back_markup(target_id, locale)
         if isinstance(display_name, BaseException):
-            display_name = str(target_id)
+            display_name = ""
         if not groups:
             text = t(
                 "checking.warns.empty",
                 locale,
-                user=Safe(user_ref(target_id, display_name)),
+                user=Safe(
+                    user_ref(
+                        target_id,
+                        display_name
+                        or t("common.action.unknown_user", locale, plain=True),
+                    )
+                ),
             )
             return blocks(text), check_back_markup(target_id, locale)
         try:
@@ -687,11 +709,7 @@ class CheckEventsMixin:
             )
             admin_id = w.get("actor_user_id", 0)
             admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
-            admin_name = (
-                admin_name_map.get(admin_id, admin_fallback)
-                if admin_id
-                else admin_fallback
-            )
+            admin_name = admin_name_map.get(admin_id, "")
             lines.append(
                 t(
                     "checking.warns.in_item",
@@ -700,7 +718,7 @@ class CheckEventsMixin:
                     date=Safe(date_s),
                     time=Safe(time_s),
                     reason=reason_short,
-                    admin=Safe(user_ref(admin_id, admin_name)),
+                    admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
                 )
             )
         nav = nav_row(
@@ -778,7 +796,12 @@ async def _per_chat_event_list(
             locale,
             heading=Safe(bold(t(f"checking.events.{heading_key}", locale, plain=True))),
             lower=Safe(t(f"checking.events.{lower_key}", locale)),
-            user=Safe(user_ref(target_id, display_name)),
+            user=Safe(
+                user_ref(
+                    target_id,
+                    display_name or t("common.action.unknown_user", locale, plain=True),
+                )
+            ),
         )
         return blocks(
             _maybe_caveat(text, locale, failed=count_failed)
@@ -823,9 +846,7 @@ async def _per_chat_event_list(
         title = titles.get(chat_id) or str(chat_id)
         admin_id = rec.get("actor_user_id", 0)
         admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
-        admin_name = (
-            admin_name_map.get(admin_id, admin_fallback) if admin_id else admin_fallback
-        )
+        admin_name = admin_name_map.get(admin_id, "")
         if show_duration:
             requested_secs = rec.get("requested_duration_secs")
             stored_secs = rec.get("duration_secs")
@@ -852,7 +873,7 @@ async def _per_chat_event_list(
                     requested=requested,
                     stored=stored,
                     reason=reason_short,
-                    admin=Safe(user_ref(admin_id, admin_name)),
+                    admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
                 )
             )
         else:
@@ -864,7 +885,7 @@ async def _per_chat_event_list(
                 time=Safe(time_s),
                 title=title,
                 reason=reason_short,
-                admin=Safe(user_ref(admin_id, admin_name)),
+                admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
             )
             if show_status and rec.get("status") == "failed":
                 line += "\n   " + t("checking.events.kick_failed", locale)

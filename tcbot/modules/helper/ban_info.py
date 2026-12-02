@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper.buttons import mention_button
 from tcbot.modules.helper.messages import message_link
 from tcbot.modules.helper.rich.formats import heading
+from tcbot.modules.helper.rich.style import bold as rich_bold
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, divider, t, user_ref
+from tcbot.utils.i18n import Safe, code, divider, esc, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
@@ -75,13 +75,11 @@ async def build_ban_detail(
             return_exceptions=True,
         )
         throw_if_cancelled((r_target, r_admin))
-        target_fname = (
-            r_target[0] if not isinstance(r_target, BaseException) else str(uid)
-        )
+        target_fname = r_target[0] if not isinstance(r_target, BaseException) else ""
         target_uname = r_target[1] if not isinstance(r_target, BaseException) else None
         # * Outage fallback stays locale-neutral: the numeric ID renders
         # * the same in every language instead of a hardcoded word.
-        admin_fname = r_admin[0] if not isinstance(r_admin, BaseException) else str(aid)
+        admin_fname = r_admin[0] if not isinstance(r_admin, BaseException) else ""
         admin_uname = r_admin[1] if not isinstance(r_admin, BaseException) else None
     else:
         target_uname = None
@@ -92,51 +90,44 @@ async def build_ban_detail(
             raise
         except Exception as exc:
             log.debug("Admin mention data lookup failed for %d: %s", aid, exc)
-            admin_fname, admin_uname = str(aid), None
+            admin_fname, admin_uname = "", None
 
     proof_link = ban_proof_link(ban)
     date_str = ban_date_text(ban, locale)
     time_str = ban_time_text(ban, locale)
 
-    # * The table already has a "User" / "Banned by" column, so the value is
-    # * the native mention button itself instead of an inline anchor inside
-    # * a sentence. Button markup passes through the table's raw cells.
+    # * The table already has a "User" / "Banned by" label, so the cell is the
+    # * rich mention button itself and the value never repeats its own label.
+    unknown = t("common.action.unknown_user", locale, plain=True)
     identity_items = [
-        mention_button(uid, target_fname or str(uid), username=target_uname),
-        t("checking.ban_info.user_id", locale, id=Safe(code(str(uid)))),
+        user_ref(uid, target_fname or unknown, target_uname),
+        Safe(code(str(uid))),
     ]
     actor_items = [
-        mention_button(aid, admin_fname or str(aid), username=admin_uname),
-        t("checking.ban_info.admin_id", locale, id=Safe(code(str(aid)))),
+        user_ref(aid, admin_fname or unknown, admin_uname),
+        Safe(code(str(aid))),
     ]
-    # * Moderator reason is free text: pass raw so the engine escapes it at
-    # * render time. The no-reason fallback is trusted catalog markup and is
-    # * wrapped in Safe by the caller.
+    reason = ban.get("reason", None)
     detail_items = [
-        t(
-            "checking.ban_info.reason",
-            locale,
-            reason=ban.get("reason", None)
-            or Safe(t("checking.events.no_reason", locale)),
-        ),
-        t("checking.ban_info.ban_id", locale, id=Safe(code(ban.get("ban_id", "")))),
-        t("checking.ban_info.date", locale, date=Safe(date_str), time=Safe(time_str)),
+        esc(reason) if reason else Safe(t("checking.events.no_reason", locale)),
+        Safe(code(ban.get("ban_id", ""))),
+        Safe(date_str),
+        Safe(time_str),
     ]
-    field = t("checking.ban_info.table.field", locale)
-    value = t("checking.ban_info.table.value", locale)
     rows = [
-        [t("checking.ban_info.table.user", locale), identity_items[0]],
-        [t("checking.ban_info.table.user_id", locale), identity_items[1]],
-        [t("checking.ban_info.table.banned_by", locale), actor_items[0]],
-        [t("checking.ban_info.table.admin_id", locale), actor_items[1]],
-        [t("checking.ban_info.table.reason", locale), detail_items[0]],
-        [t("checking.ban_info.table.ban_id", locale), detail_items[1]],
-        [t("checking.ban_info.table.date", locale), detail_items[2]],
+        [rich_bold(t("checking.ban_info.table.user", locale)), identity_items[0]],
+        [rich_bold(t("checking.ban_info.table.user_id", locale)), identity_items[1]],
+        [rich_bold(t("checking.ban_info.table.banned_by", locale)), actor_items[0]],
+        [rich_bold(t("checking.ban_info.table.admin_id", locale)), actor_items[1]],
+        [rich_bold(t("checking.ban_info.table.reason", locale)), detail_items[0]],
+        [rich_bold(t("checking.ban_info.table.ban_id", locale)), detail_items[1]],
+        [rich_bold(t("checking.ban_info.table.date", locale)), detail_items[2]],
+        [rich_bold(t("checking.ban_info.table.time", locale)), detail_items[3]],
     ]
     text = (
         f"{heading(t('checking.ban_info.heading', locale, plain=True), 3)}\n"
         f"{divider()}\n"
-        f"{table([field, value], rows, raw_cells=True, compact=True, striped=True)}"
+        f"{table([], rows, raw_cells=True, compact=True, striped=True)}"
     )
     return text, proof_link
 
@@ -174,7 +165,9 @@ async def build_ban_summary(
         admin_fname_cached, admin_uname = _admin_r
 
     if admin_fname is None:
-        admin_fname = admin_fname_cached or str(aid)
+        admin_fname = admin_fname_cached or t(
+            "common.action.unknown_user", locale, plain=True
+        )
 
     proof_link = ban_proof_link(ban)
     date_str = ban_date_text(ban, locale)
@@ -184,7 +177,13 @@ async def build_ban_summary(
         "checking.checkme.banned",
         locale,
         community=cfg.community_name,
-        user=Safe(user_ref(user_id, user_fname, user_uname)),
+        user=Safe(
+            user_ref(
+                user_id,
+                user_fname or t("common.action.unknown_user", locale, plain=True),
+                user_uname,
+            )
+        ),
         id=Safe(code(str(user_id))),
         reason=ban.get("reason", None) or Safe(t("checking.events.no_reason", locale)),
         admin=Safe(user_ref(aid, admin_fname, admin_uname)),

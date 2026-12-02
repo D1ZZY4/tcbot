@@ -70,7 +70,9 @@ async def _fetch_mention_triple(user_id: int) -> list[str | None]:
     """Read (first_name, username, last_name) for the mention cache.
 
     Single owner for the projection and the not-found sentinel so the
-    cached mention readers cannot drift apart.
+    cached mention readers cannot drift apart. An absent or placeholder
+    first name reads as an empty string: the numeric ID is an identity,
+    not a display name, and the renderer chooses the localized fallback.
     """
     doc = await db_call(
         lambda: fetch_one(
@@ -82,15 +84,15 @@ async def _fetch_mention_triple(user_id: int) -> list[str | None]:
         )
     )
     if doc:
+        stored = doc.get("first_name") or ""
         return [
-            doc.get("first_name") or str(user_id),
+            "" if is_placeholder_name(stored) else stored,
             doc.get("username"),
             doc.get("last_name"),
         ]
     # * Sentinel: user has no telegram_users row. All-None is used
-    # * (not [str(user_id), None, None]) so the not-found case is unambiguous:
-    # * a real first_name is never None, but str(user_id) could coincide
-    # * with an actual numeric display name and would suppress fallback.
+    # * (not ["", None, None]) so the not-found case is unambiguous:
+    # * a real first_name is never None, but "" is a valid stored value.
     return list(_NOT_FOUND_SENTINEL)
 
 
@@ -128,8 +130,9 @@ async def get_user_mention_data(user_id: int) -> tuple[str, str | None]:
     round-trips on repeated lookups.  Cache is invalidated on every ``upsert_user``.
 
     Cache sentinel: ``[None, None, None]`` is stored when the user has no row in
-    ``telegram_users``.  The consumer converts ``None`` → ``str(user_id)`` so the
-    returned tuple always contains a non-empty string as the first element.
+    ``telegram_users``. An absent or placeholder first name reads as ``""``:
+    the numeric ID is an identity, not a display name, and the renderer picks
+    the localized fallback. A real name is returned verbatim.
     """
 
     async def _fetch() -> list[str | None]:
@@ -137,7 +140,7 @@ async def get_user_mention_data(user_id: int) -> tuple[str, str | None]:
 
     data = await user_mention_cache.get_or_fetch(user_id, _fetch)
     # * data[0] is None when the user has no telegram_users row (sentinel).
-    name = cast("str", data[0]) if data[0] is not None else str(user_id)
+    name = cast("str", data[0]) if data[0] is not None else ""
     return (name, data[1])
 
 
@@ -188,8 +191,10 @@ async def _mention_triples(
     for doc in docs:
         uid = doc["user_id"]
         # * Populate L1 (and fire-and-forget L2 Redis write) for next lookup.
+        # * A placeholder name is stored as an empty value, never as the ID.
+        stored_name = doc.get("first_name") or ""
         triple = [
-            doc.get("first_name") or str(uid),
+            "" if is_placeholder_name(stored_name) else stored_name,
             doc.get("username"),
             doc.get("last_name"),
         ]
@@ -217,8 +222,8 @@ async def get_mention_data_batch(
     triples = await _mention_triples(user_ids)
     result: dict[int, tuple[str, str | None]] = {}
     for uid, data in triples.items():
-        # * data[0] may be None (not-found sentinel); fall back to str(uid).
-        fname = cast("str", data[0]) if data[0] is not None else str(uid)
+        # * data[0] may be None (not-found sentinel) or "" (unknown name).
+        fname = cast("str", data[0]) if data[0] is not None else ""
         result[uid] = (
             fname,
             cast("str | None", data[1] if len(data) > 1 else None),
@@ -239,7 +244,7 @@ async def get_first_names_batch(user_ids: list[int]) -> dict[int, str]:
     """
     triples = await _mention_triples(user_ids)
     return {
-        uid: (cast("str", data[0]) if data[0] is not None else str(uid))
+        uid: (cast("str", data[0]) if data[0] is not None else "")
         for uid, data in triples.items()
     }
 
@@ -437,29 +442,39 @@ async def upsert_user(
     """Update or insert a user's profile information.
 
     Returns True when the database accepted the write, False when the erased-
-    identity guard refused it. Callers must not publish the incoming identity
-    to the mention cache on a refusal: the database stayed erased and a cached
-    triple would hide that fact from every later write check.
+    identity guard refused it or the call carried no real name to store.
+    Callers must not publish the incoming identity to the mention cache on a
+    refusal: the database stayed erased and a cached triple would hide that
+    fact from every later write check.
 
-    ``username`` and ``last_name`` are treated as "unknown, preserve existing":
-    when a caller passes ``None`` for either field, the previous stored value
-    is left intact. This lets moderator-side flows (ban, kick, promote, /check)
-    refresh the displayed name without wiping the username the user may have
-    set later. Pass an explicit empty string only if you intend to clear the
-    field.
+    ``username``, ``last_name``, and a placeholder ``first_name`` are treated
+    as "unknown, preserve existing": when a caller passes ``None`` (or a
+    numeric fallback) the previous stored value is left intact. This lets
+    moderator-side flows (ban, kick, promote, /check) refresh the displayed
+    name without wiping the username the user may have set later, and it keeps
+    a target resolved by numeric ID from storing the ID as their nickname.
     """
     now = utc_now()
+    has_name = not is_placeholder_name(first_name)
+    if not has_name and username is None and last_name is None:
+        # * Nothing real to store. Skipping the statement also keeps the
+        # * erased-identity guard intact: its trigger fires on an update of
+        # * the name columns, so a placeholder-only write must not touch the
+        # * row's timestamps or report success.
+        user_mention_cache.invalidate(user_id)
+        return False
     values: dict[str, object] = {
         "user_id": user_id,
-        "first_name": first_name,
         "updated_at": now,
         "last_seen_at": now,
     }
     updates: dict[str, object] = {
-        "first_name": first_name,
         "updated_at": now,
         "last_seen_at": now,
     }
+    if has_name:
+        values["first_name"] = first_name
+        updates["first_name"] = first_name
     if username is not None:
         values["username"] = username
         updates["username"] = username
@@ -509,7 +524,7 @@ async def upsert_user(
         # * Another mutation landed while the write was in flight. Let it win:
         # * the caller's identity must not repopulate the cache.
         return True
-    if username is not None and last_name is not None:
+    if username is not None and last_name is not None and has_name:
         user_mention_cache.put(user_id, [first_name, username, last_name])
     else:
         user_mention_cache.invalidate(user_id)

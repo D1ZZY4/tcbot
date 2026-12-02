@@ -9,6 +9,7 @@ from __future__ import annotations
 from tcbot.modules.helper.extraction.refresh import (
     identity_needs_refresh,
     launch_identity_refresh,
+    resolve_live_identity,
     sync_user_identity,
 )
 from tcbot.modules.helper.extraction.resolve import (
@@ -28,6 +29,7 @@ __all__ = [
     "launch_identity_refresh",
     "parse_user_id_token",
     "reply_uid",
+    "resolve_live_identity",
     "restates_reply_target",
     "sync_user_identity",
 ]

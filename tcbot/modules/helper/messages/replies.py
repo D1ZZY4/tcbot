@@ -25,14 +25,14 @@ def outcome_card(
 
     Cells are inserted verbatim, so dynamic values must already be escaped
     by ``t()`` or wrapped in ``Safe`` by a rich helper before they arrive.
+    The label/value table is headerless: the bold label is the column
+    heading, matching the statistics panels and the audit logs.
     """
-    field = t("common.outcome.field", locale, plain=True)
-    value = t("common.outcome.value", locale, plain=True)
     rows_text: list[list[str]] = [[str(label), str(cell)] for label, cell in rows]
     return (
         f"{heading(title, 3)}\n"
         f"{divider()}\n"
-        f"{table([field, value], rows_text, raw_cells=True, compact=True, striped=True)}"
+        f"{table([], rows_text, raw_cells=True, compact=True, striped=True)}"
     )
 
 

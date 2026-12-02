@@ -59,13 +59,15 @@ def test_link_escapes_both_parts() -> None:
 
 
 def test_user_ref_prefers_a_verified_username() -> None:
-    assert user_ref(123, "A_B") == "A_B"
+    assert user_ref(123, "A_B") == (
+        '<tg-button type="url" url="tg://user?id=123">A_B</tg-button>'
+    )
     assert user_ref(123, "Ann", "ann_x") == (
         '<tg-button type="url" url="https://t.me/ann_x">Ann</tg-button>'
     )
 
 
-def test_user_ref_without_an_account_renders_plain_text() -> None:
+def test_user_ref_without_an_addressable_account_renders_plain_text() -> None:
     assert user_ref(0, "anonymous admin") == "anonymous admin"
 
 

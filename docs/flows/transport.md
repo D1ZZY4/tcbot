@@ -66,10 +66,10 @@ flowchart TD
 | `blocks_message` | `blocks_message(blocks)` | payload dictionary |
 
 `reply_rich` is the single fire-and-forget reply owner for commands and flows. It
-calls `msg.reply_rich()` with a native `InputRichMessage`, so rich HTML is rendered
-by Kurigram itself. There is no bot lookup, no test-double fallback and no
-capability check. `parse_mode` is accepted for call-site compatibility and
-discarded with `_ = parse_mode`.
+calls `msg.reply_rich()` with a native `InputRichMessage` carrying the HTML, so
+Telegram renders the payload and Kurigram only transports it. There is no bot
+lookup, no test-double fallback and no capability check. `parse_mode` is accepted
+for call-site compatibility and discarded with `_ = parse_mode`.
 
 ## Edits
 

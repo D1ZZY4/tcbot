@@ -14,7 +14,7 @@ from pyrogram.types import Message
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, messages
+from tcbot.modules.helper import buttons, extraction, guards, messages
 from tcbot.modules.helper.context import bot_identity
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.messages import (
@@ -31,6 +31,7 @@ from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
+from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 if TYPE_CHECKING:
@@ -42,6 +43,30 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 # ────────────────────────── Ban executors ───────────────────────── #
+
+
+async def _log_display_name(bot: Client, target_id: int, carried: str) -> str:
+    """Return a real display name for the federation log when one is unknown.
+
+    A ban filed against a numeric ID can arrive with no cached profile, so
+    ``carried`` is the ID itself. The ban log is the permanent federation
+    record, so resolve the live name once here instead of printing the ID as
+    the nickname. The lookup is bounded by the shared transport budget and a
+    failure keeps the carried value: a display name never blocks enforcement.
+    """
+    if not db.users_cache.is_placeholder_name(carried):
+        return carried
+    try:
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            live = await extraction.resolve_live_identity(bot, target_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Live name lookup failed for ban target %d: %s", target_id, exc)
+        return carried
+    if live is None or not live[0]:
+        return carried
+    return live[0]
 
 
 async def _execute_ban_record(
@@ -231,6 +256,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             await asyncio.gather(
                 locale_for_user(target_id),
                 db.bans_db.get_active_ban(target_id),
+                _log_display_name(bot, target_id, target_fname),
                 return_exceptions=True,
             )
         )
@@ -238,7 +264,13 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         for result in results:
             if isinstance(result, BaseException):
                 raise result
-        target_locale, existing = results
+        target_locale, existing, resolved_fname = results
+        if resolved_fname != target_fname:
+            target_fname = resolved_fname
+            # * _execute_ban_record reads the name from the same scope dict;
+            # * writing it back keeps the log, the summary, and the cached
+            # * profile in agreement about who was banned.
+            meta["ban_target_fname"] = target_fname
         is_update = existing is not None
         bot_username = (await bot_identity(bot)).username or ""
         ban_id = (

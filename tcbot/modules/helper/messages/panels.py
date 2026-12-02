@@ -16,8 +16,8 @@ from tcbot.utils.i18n import bullet_list, code, divider, esc, t
 if TYPE_CHECKING:
     from tcbot.database.documents import GroupDoc
 
-# * Telegram caps message text at ~4096 chars; render_groups() truncates to
-# * this budget so large federations get a partial list instead of an error.
+# * The rich-message limit is 32768 characters, but a group list is a menu,
+# * not a report: this budget keeps it scannable and well inside the limit.
 _MAX_RENDER_CHARS: int = 3800
 
 _ABOUT_SECTIONS: tuple[str, ...] = ("federasi", "keanggotaan", "klarifikasi")
@@ -84,9 +84,9 @@ def render_groups(
     Shared with the start-menu groups view: one renderer so truncation
     and item shapes cannot drift between the command and the menu.
 
-    Telegram rejects messages over ~4096 chars; an unbounded render raises
-    BadRequest (swallowed by callers, leaving the user with nothing) on
-    large federations. Cap the body and name the remainder instead.
+    Telegram rejects a rich message past 32768 characters; this renderer caps
+    the body far earlier so a large federation still gets a compact list
+    instead of an oversized one.
     """
     header = t("groups.list.header", locale, n=len(groups))
     rule = divider()

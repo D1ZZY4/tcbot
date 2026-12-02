@@ -366,7 +366,8 @@ def _release_dedupe(record: logging.LogRecord) -> None:
         _recent.pop(fp, None)
 
 
-# * Telegram caps at 4096 chars; budget keeps output safely under it.
+# * A traceback is the largest part of a report. The budget keeps the whole
+# * collapsible card small enough to scan and well inside the rich limit.
 _MAX_TB = 2200
 _MAX_MSG = 250
 _MAX_CTX = 250

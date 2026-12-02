@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Audit logs render their label/value fields as rich Field/Value tables."""
+"""Audit logs render their fields as headerless label/value rich tables."""
 
 from __future__ import annotations
 
@@ -64,11 +64,11 @@ def _samples() -> dict[str, str]:
     }
 
 
-def test_every_audit_log_groups_fields_into_a_rich_table() -> None:
-    """Every log field lives in a two-column table, like the other panels."""
+def test_every_audit_log_groups_fields_into_one_headerless_table_per_section() -> None:
+    """The bold label is the column heading; the header row is never repeated."""
     for name, text in _samples().items():
         assert "<table bordered striped compact>" in text, name
-        assert "<th>Field</th><th>Value</th>" in text, name
+        assert "<th>" not in text, name
         assert "<ul>" not in text, name
         assert "\n<b>" not in text, name
 
@@ -77,30 +77,50 @@ def test_promoted_log_keeps_inline_markup_inside_the_table() -> None:
     """Mentions, code IDs, and the date stay usable inside table cells."""
     text = audit_logs.promoted(42, "tompearlgaming123", "moderator", 7, "Dizzy")
 
-    assert "<td><b>User</b></td><td>tompearlgaming123</td>" in text
+    assert (
+        '<td><b>User</b></td><td><tg-button type="url" url="tg://user?id=42">' in text
+    )
     assert "<td><b>User ID</b></td><td><code>42</code></td>" in text
     assert "<td><b>Role</b></td><td>Moderator</td>" in text
-    assert "<td><b>Promoted by</b></td><td>Dizzy</td>" in text
-    assert "<td><b>ID</b></td><td><code>7</code></td>" in text
+    assert "<td><b>Promoted by</b></td><td><tg-button" in text
+    assert "<td><b>Promoted by ID</b></td><td><code>7</code></td>" in text
     assert "<td><b>Date</b></td><td>" in text
     assert "<hr/>" in text
 
 
-def test_date_and_time_are_separate_fields() -> None:
-    """A log never joins the calendar date and clock time into one value."""
+def test_date_and_time_are_separate_fields_naming_their_event() -> None:
+    """A log never joins the date and clock time, and the pair names its event."""
     text = audit_logs.ban_log(1, "Ann", 2, "Bob", "spam", "ban-1")
-    assert "<td><b>Commit at</b></td><td>" in text
-    assert "<td><b>Time</b></td><td>" in text
+    assert "<td><b>Commit date</b></td><td>" in text
+    assert "<td><b>Commit time</b></td><td>" in text
+    assert "UTC" in text
     assert " | " not in text
 
 
+def test_an_unknown_name_never_becomes_the_nickname() -> None:
+    """The person row shows the fallback; the ID keeps its own row."""
+    text = audit_logs.ban_log(8847027087, "8847027087", 2, "Bob", "spam", "ban-1")
+
+    assert ">Unknown user</tg-button>" in text
+    assert "<td><b>User ID</b></td><td><code>8847027087</code></td>" in text
+    assert ">8847027087</tg-button>" not in text
+
+
+def test_an_actor_row_keeps_the_numeric_identity() -> None:
+    """A placeholder actor name must not lose the moderator's ID."""
+    text = audit_logs.mute_log(1, "Ann", 77, "77", "spam", "1h")
+
+    assert ">Unknown user</tg-button>" in text
+    assert "<td><b>Admin ID</b></td><td><code>77</code></td>" in text
+
+
 def test_proof_metadata_is_a_rich_table_below_the_slideshow() -> None:
-    """Proof metadata is a Field/Value table with separate date and time rows."""
+    """Proof metadata is a label/value table with separate date and time rows."""
     ts = datetime(2026, 11, 22, 15, 27, tzinfo=UTC)
     caption = audit_logs.proof_caption_new(1, 2, "Bob", ts)
     assert caption.startswith("<table bordered striped compact>")
     assert "<td><b>Commit date</b></td><td>22-11-2026</td>" in caption
-    assert "<td><b>Commit time</b></td><td>15:27</td>" in caption
+    assert "<td><b>Commit time</b></td><td>15:27 UTC</td>" in caption
     assert " | " not in caption
     assert "<figcaption>" not in caption
 
@@ -128,7 +148,7 @@ def test_review_card_shows_the_appeal_text_when_the_forward_failed() -> None:
         1, "Ann", "ban-1", "", appeal_excerpt="please reconsider"
     )
 
-    assert "Appeal text" in text
+    assert "Appeal excerpt" in text
     assert "please reconsider" in text
     assert "N/A" not in text
 

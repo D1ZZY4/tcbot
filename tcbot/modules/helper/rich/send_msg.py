@@ -8,20 +8,52 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pyrogram.errors import ButtonUserInvalid
 from pyrogram.types import ReplyParameters
 
 from tcbot.modules.helper.rich.block import (
     _input_rich,
     _message_with_buttons,
+    degrade_mention_buttons,
     html_message,
 )
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from pyrogram import Client
-    from pyrogram.types import Message
+    from pyrogram.types import InputRichMessage, Message
 
 log = get_logger(__name__)
+
+
+async def deliver_rich[T](
+    payload: dict[str, Any],
+    call: Callable[[InputRichMessage], Awaitable[T]],
+    *,
+    label: str,
+) -> T:
+    """Run one rich transport call, degrading refused profile mentions once.
+
+    Telegram refuses a profile mention for a deleted account or a restrictive
+    privacy setting with ``BUTTON_USER_INVALID``, which fails the whole call.
+    The name, the ID field, and every other button are unaffected, so the same
+    payload is retried once with the mention labels kept as plain text. Any
+    other failure propagates unchanged, and a payload with no profile mention
+    is never retried.
+    """
+    try:
+        return await call(_input_rich(payload))
+    except ButtonUserInvalid:
+        degraded = degrade_mention_buttons(payload)
+        if degraded is None:
+            raise
+        log.warning(
+            "%s: Telegram refused a profile mention; resent with plain labels",
+            label,
+        )
+        return await call(_input_rich(degraded))
 
 
 async def send_rich(
@@ -38,16 +70,20 @@ async def send_rich(
     """Send a rich message through Kurigram's native MTProto transport."""
     _ = parse_mode
     payload = _message_with_buttons(message, reply_markup)
-    sent = await bot.send_rich_message(
-        chat_id,
-        _input_rich(payload),
-        message_thread_id=message_thread_id,
-        disable_notification=disable_notification,
-        reply_parameters=(
-            ReplyParameters(message_id=reply_to_message_id)
-            if reply_to_message_id is not None
-            else None
+    sent = await deliver_rich(
+        payload,
+        lambda rich: bot.send_rich_message(
+            chat_id,
+            rich,
+            message_thread_id=message_thread_id,
+            disable_notification=disable_notification,
+            reply_parameters=(
+                ReplyParameters(message_id=reply_to_message_id)
+                if reply_to_message_id is not None
+                else None
+            ),
         ),
+        label="send_rich",
     )
     if sent is None:
         raise RuntimeError("Telegram returned no message for the rich send")
@@ -73,4 +109,4 @@ async def send_text(
     )
 
 
-__all__ = ["send_rich", "send_text"]
+__all__ = ["deliver_rich", "send_rich", "send_text"]

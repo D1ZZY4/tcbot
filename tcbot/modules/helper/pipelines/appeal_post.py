@@ -204,7 +204,7 @@ async def post_appeal(
     instr_mid = scope.get("appeal_instruction_msg_id")
     chat = ctx.effective_chat
     upsert_coro = db.users_cache.upsert_user(
-        uid, user.username, display_name(user), user.last_name
+        uid, user.username, user.first_name or "", user.last_name
     )
     if instr_mid and chat:
         edit_r, upsert_r = await asyncio.gather(

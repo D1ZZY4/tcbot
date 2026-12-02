@@ -28,17 +28,31 @@ _MAX_BROADCAST_PREVIEW_LEN: int = 100
 # * could not be posted to the appeals destination.
 _APPEAL_EXCERPT_MAX: int = 600
 
+
+def _truncated(text: str, limit: int) -> str:
+    """Return ``text`` capped to ``limit`` characters with an explicit ellipsis.
+
+    A silent cut reads as if the stored value were complete. The marker tells
+    the reader that the record holds more.
+    """
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + "..."
+
+
 # ───────────────────────── Audit-log builder ────────────────────────── #
 
 
 class LogBuilder:
     """Fluent builder for audit-log messages rendered as rich tables.
 
-    Every label/value pair is a row in a compact two-column Field/Value table,
-    the same layout used by the profile, statistics, and ban-detail panels.
-    Trusted markup from mention, code, and link helpers stays live in cells;
-    untrusted values are escaped once by the owning helper. Headings, section
-    dividers, and free-form notes render as their own rich blocks.
+    Every label/value pair is a row in a compact two-column table without a
+    header row, the same layout the statistics panels use: the bold label is
+    the column heading, so repeating ``Field | Value`` above each section only
+    adds noise. Trusted markup from mention, code, and link helpers stays live
+    in cells; untrusted values are escaped once by the owning helper.
+    Headings, section dividers, and free-form notes render as their own rich
+    blocks.
     """
 
     __slots__ = ("_items",)
@@ -65,22 +79,37 @@ class LogBuilder:
         *,
         escape: bool = True,
     ) -> LogBuilder:
-        """Append one Field/Value row. The value is escaped by default."""
+        """Append one label/value row. The value is escaped by default."""
         v = esc(str(value)) if escape else str(value)
         return self.detail_field(label, v)
 
     def code_field(self, label: str, value: object) -> LogBuilder:
-        """Append one Field/Value row whose value is an inline code span."""
+        """Append one label/value row whose value is an inline code span."""
         return self.detail_field(label, code(str(value)))
 
     def mention_field(
-        self, label: str, user_id: int, name: str, username: str | None = None
+        self,
+        label: str,
+        user_id: int,
+        name: str,
+        username: str | None = None,
+        *,
+        unknown: str = "Unknown user",
     ) -> LogBuilder:
-        """Append one Field/Value row whose value is a user mention."""
+        """Append one label/value row whose value is a user mention.
+
+        The person row never repeats the numeric ID: the ID already has its own
+        row, and a numeric fallback in the name slot reads as if it were the
+        nickname. A placeholder name renders as ``@username`` when one is
+        known, and as ``unknown`` otherwise.
+        """
+        if db.users_cache.is_placeholder_name(name):
+            fallback = f"@{username}" if username else unknown
+            return self.detail_field(label, user_ref(user_id, fallback, username))
         return self.detail_field(label, user_ref(user_id, name, username))
 
     def link_field(self, label: str, text: str, url: str) -> LogBuilder:
-        """Append one Field/Value row whose value is a hyperlink."""
+        """Append one label/value row whose value is a hyperlink."""
         return self.detail_field(label, link(text, url))
 
     def raw(self, text: str) -> LogBuilder:
@@ -93,15 +122,23 @@ class LogBuilder:
         self._items.append(("divider", divider()))
         return self
 
-    def date(self, ts: datetime | None = None, *, label: str = "Date") -> LogBuilder:
-        """Append separate Date/Time rows. Defaults to utc_now().
+    def date(self, ts: datetime | None = None, *, label: str = "") -> LogBuilder:
+        """Append a date and a time row for one timestamp.
 
         Date and time are never joined into one value: each gets its own row so
-        log readers can scan either independently.
+        log readers can scan either independently. A caller that groups several
+        timestamps passes a short ``label`` (``Commit``, ``Update``,
+        ``Submitted``) so the pair reads as ``Commit date`` / ``Commit time``
+        instead of two ambiguous ``Time`` rows. Without a label the rows are
+        ``Date`` and ``Time``.
         """
         value = ts if ts is not None else utc_now()
-        self.detail_field(label, fmt_date(value))
-        return self.detail_field("Time", fmt_time(value))
+        rendered_time = f"{fmt_time(value)} UTC"
+        if label:
+            self.detail_field(f"{label} date", fmt_date(value))
+            return self.detail_field(f"{label} time", rendered_time)
+        self.detail_field("Date", fmt_date(value))
+        return self.detail_field("Time", rendered_time)
 
     def build(self) -> str:
         """Return the assembled rich message with fields grouped into tables."""
@@ -112,7 +149,7 @@ class LogBuilder:
             if rows:
                 parts.append(
                     table(
-                        ["Field", "Value"],
+                        [],
                         rows,
                         compact=True,
                         striped=True,
@@ -152,13 +189,14 @@ def ban_log(
     return (
         LogBuilder(f"New {cfg.community_name} Ban")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .section()
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
         .field("Reason", reason)
         .section()
-        .date(timestamp, label="Commit at")
+        .date(timestamp, label="Commit")
         .build()
     )
 
@@ -178,27 +216,31 @@ def ban_update_log(
     return (
         LogBuilder(f"Update {cfg.community_name} Ban")
         .mention_field("Admin", new_admin_id, new_admin_fname)
+        .code_field("Admin ID", new_admin_id)
         .mention_field("Previous Admin", old_admin_id, old_admin_fname)
+        .code_field("Previous Admin ID", old_admin_id)
         .section()
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
         .field("Reason", reason)
         .section()
-        .date(original_ts, label="Commit at")
-        .date(label="Update at")
+        .date(original_ts, label="Commit")
+        .date(label="Update")
         .build()
     )
 
 
 def _proof_table(rows: list[list[str]]) -> str:
-    """Render the proof metadata as a compact Field/Value rich table.
+    """Render the proof metadata as a compact label/value rich table.
 
-    A Telegram caption only accepts inline text, so the table is a separate
-    block directly after the slideshow rather than a figcaption child.
+    Headerless like every other label/value table: the bold label is the
+    column heading. A Telegram caption only accepts inline text, so the table
+    is a separate block directly after the slideshow rather than a figcaption
+    child.
     """
     return table(
-        ["Field", "Value"],
+        [],
         rows,
         compact=True,
         striped=True,
@@ -215,11 +257,11 @@ def proof_caption_new(
     """Render the initial proof metadata as a rich table below the slideshow."""
     return _proof_table(
         [
-            [rich_bold("ID"), code(str(target_id))],
+            [rich_bold("User ID"), code(str(target_id))],
             [rich_bold("Admin"), esc(admin_fname)],
             [rich_bold("Admin ID"), code(str(admin_id))],
             [rich_bold("Commit date"), fmt_date(timestamp)],
-            [rich_bold("Commit time"), fmt_time(timestamp)],
+            [rich_bold("Commit time"), f"{fmt_time(timestamp)} UTC"],
         ]
     )
 
@@ -233,19 +275,19 @@ def proof_caption_update(
 ) -> str:
     """Render replacement proof metadata as a rich table."""
     rows = [
-        [rich_bold("ID"), code(str(target_id))],
+        [rich_bold("User ID"), code(str(target_id))],
         [rich_bold("Admin"), esc(admin_fname)],
         [rich_bold("Admin ID"), code(str(admin_id))],
     ]
     if prev_proof_lnk:
-        rows.append([rich_bold("Previous"), link("View", prev_proof_lnk)])
+        rows.append([rich_bold("Previous proof"), link("View", prev_proof_lnk)])
     updated_at = utc_now()
     rows.extend(
         [
             [rich_bold("Commit date"), fmt_date(original_ts)],
-            [rich_bold("Commit time"), fmt_time(original_ts)],
+            [rich_bold("Commit time"), f"{fmt_time(original_ts)} UTC"],
             [rich_bold("Update date"), fmt_date(updated_at)],
-            [rich_bold("Update time"), fmt_time(updated_at)],
+            [rich_bold("Update time"), f"{fmt_time(updated_at)} UTC"],
         ]
     )
     return _proof_table(rows)
@@ -263,6 +305,7 @@ def mute_log(
     return (
         LogBuilder(f"{cfg.community_name} Muted")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .field("Reason", reason)
@@ -283,6 +326,7 @@ def unmute_log(
     return (
         LogBuilder(f"{cfg.community_name} Federation Unmute")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .section()
@@ -304,10 +348,12 @@ def kick_log(
     return (
         LogBuilder(f"{cfg.community_name} Kicked")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .field("Reason", reason)
-        .detail_field("Group", f"{esc(chat_title)} ({code(str(chat_id))})")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
         .section()
         .date()
         .build()
@@ -327,10 +373,12 @@ def resetwarns_log(
     return (
         LogBuilder(f"{cfg.community_name} Reset Warns")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .field("Warnings cleared", str(removed))
-        .detail_field("Group", f"{esc(chat_title)} ({code(str(chat_id))})")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
         .section()
         .date()
         .build()
@@ -352,11 +400,13 @@ def warn_log(
     return (
         LogBuilder(f"{cfg.community_name} Warn")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .field("Reason", reason)
         .field("Warnings", f"{count}/{warn_limit}")
-        .detail_field("Group", f"{esc(chat_title)} ({code(str(chat_id))})")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
         .section()
         .date()
         .build()
@@ -377,10 +427,12 @@ def unwarn_log(
     return (
         LogBuilder(f"{cfg.community_name} Unwarn")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .field("Warnings now", f"{new_count}/{warn_limit}")
-        .detail_field("Group", f"{esc(chat_title)} ({code(str(chat_id))})")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
         .section()
         .date()
         .build()
@@ -399,12 +451,13 @@ def unban_log(
     b = (
         LogBuilder(f"{cfg.community_name} Unban")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
     )
     if reason:
-        b.field("Unban Reason", reason)
+        b.field("Unban reason", reason)
     return b.section().date().build()
 
 
@@ -425,15 +478,19 @@ def appeal_received_log(
     that forward failed, the excerpt keeps the reviewers from deciding a
     request they never saw.
     """
-    b = LogBuilder(f"New {cfg.community_name} Appeal Request").detail_field(
-        "User",
-        f"{user_ref(target_id, target_fname)} (ID: {code(str(target_id))})",
+    b = (
+        LogBuilder(f"New {cfg.community_name} Appeal Request")
+        .mention_field("User", target_id, target_fname)
+        .code_field("User ID", target_id)
     )
     b.code_field("Ban ID", ban_id)
     if appeal_link:
         b.link_field("Appeal", "View", appeal_link)
     elif appeal_excerpt:
-        b.field("Appeal text", appeal_excerpt[:_APPEAL_EXCERPT_MAX])
+        b.field(
+            "Appeal excerpt",
+            _truncated(appeal_excerpt, _APPEAL_EXCERPT_MAX),
+        )
     else:
         b.field("Appeal", "N/A")
     return (
@@ -454,7 +511,7 @@ def appeal_submitted_log(
     b = (
         LogBuilder(f"New {cfg.community_name} Appeal Submitted")
         .mention_field("User", target_id, target_fname)
-        .code_field("ID", target_id)
+        .code_field("User ID", target_id)
         .section()
         .code_field("Ban ID", ban_id)
     )
@@ -468,6 +525,7 @@ def appeal_submitted_log(
 def _appeal_decision_edit(
     title: str,
     decision_label: str,
+    timestamp_label: str,
     target_id: int,
     target_fname: str,
     admin_id: int,
@@ -481,7 +539,7 @@ def _appeal_decision_edit(
     b = (
         LogBuilder(title)
         .mention_field("User", target_id, target_fname)
-        .code_field("ID", target_id)
+        .code_field("User ID", target_id)
         .section()
         .code_field("Ban ID", ban_id)
     )
@@ -496,7 +554,8 @@ def _appeal_decision_edit(
         .field("Submitted date", submitted_date, escape=False)
         .field("Submitted time", submitted_time, escape=False)
         .detail_field(decision_label, user_ref(admin_id, admin_fname))
-        .date(label=f"{decision_label} at")
+        .code_field(f"{decision_label} ID", admin_id)
+        .date(label=timestamp_label)
         .build()
     )
 
@@ -514,6 +573,7 @@ def appeal_approved_edit(
     return _appeal_decision_edit(
         f"{cfg.community_name} Appeal Approved",
         "Approved by",
+        "Approved",
         target_id,
         target_fname,
         admin_id,
@@ -537,6 +597,7 @@ def appeal_rejected_edit(
     return _appeal_decision_edit(
         f"{cfg.community_name} Appeal Rejected",
         "Rejected by",
+        "Rejected",
         target_id,
         target_fname,
         admin_id,
@@ -558,6 +619,7 @@ def appeal_unban_log(
     return (
         LogBuilder(f"{cfg.community_name} Unban (via Appeal)")
         .mention_field("Admin", admin_id, admin_fname)
+        .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
@@ -589,7 +651,7 @@ def promoted(
         .field("Role", role_label)
         .section()
         .mention_field("Promoted by", by_id, by_fname)
-        .code_field("ID", by_id)
+        .code_field("Promoted by ID", by_id)
         .section()
         .date()
         .build()
@@ -612,7 +674,7 @@ def demoted(
         .field("Role removed", role_label)
         .section()
         .mention_field("Demoted by", by_id, by_fname)
-        .code_field("ID", by_id)
+        .code_field("Demoted by ID", by_id)
         .section()
         .date()
         .build()
@@ -629,10 +691,10 @@ def ownership_transferred(
     return (
         LogBuilder(f"{cfg.community_name} Ownership Transferred")
         .mention_field("New Owner", new_owner_id, new_owner_fname)
-        .code_field("ID", new_owner_id)
+        .code_field("New Owner ID", new_owner_id)
         .section()
         .mention_field("Previous Owner", old_owner_id, old_owner_fname)
-        .code_field("ID", old_owner_id)
+        .code_field("Previous Owner ID", old_owner_id)
         .section()
         .date()
         .build()
@@ -650,7 +712,7 @@ def promote_request_log(
     return (
         LogBuilder(f"{cfg.community_name} Promotion Request")
         .mention_field("User", user_id, user_fname)
-        .code_field("ID", user_id)
+        .code_field("User ID", user_id)
         .field("Username", uname_part)
         .section()
         .code_field("Request ID", request_id)
@@ -670,10 +732,10 @@ def promote_approved_log(
     return (
         LogBuilder(f"New {cfg.community_name} Admin Promoted")
         .mention_field("Admin", target_id, target_fname)
-        .code_field("ID", target_id)
+        .code_field("User ID", target_id)
         .section()
         .mention_field("Promoted by", admin_id, admin_fname)
-        .code_field("ID", admin_id)
+        .code_field("Promoted by ID", admin_id)
         .section()
         .code_field("Request ID", request_id)
         .date()
@@ -692,10 +754,10 @@ def promote_rejected_log(
     return (
         LogBuilder(f"{cfg.community_name} Promotion Request Rejected")
         .mention_field("User", target_id, target_fname)
-        .code_field("ID", target_id)
+        .code_field("User ID", target_id)
         .section()
         .mention_field("Rejected by", admin_id, admin_fname)
-        .code_field("ID", admin_id)
+        .code_field("Rejected by ID", admin_id)
         .section()
         .code_field("Request ID", request_id)
         .date()
@@ -722,10 +784,10 @@ def group_connected_log(
     return (
         LogBuilder(f"New {cfg.community_name} Connected Group")
         .detail_field("Group", group_display)
-        .code_field("ID", chat_id)
+        .code_field("Group ID", chat_id)
         .section()
         .mention_field("Added by Owner", owner_id, owner_fname)
-        .code_field("ID", owner_id)
+        .code_field("Added by ID", owner_id)
         .section()
         .date()
         .build()
@@ -739,14 +801,14 @@ def group_connection_rejected_log(
     owner_fname: str,
 ) -> str:
     """Connection-rejected audit-log message."""
+    unknown = "Unknown user"
     return (
         LogBuilder(f"{cfg.community_name} Connection Rejected")
-        .detail_field("Group", f"{esc(chat_title)} (ID: {code(str(chat_id))})")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
         .section()
-        .detail_field(
-            "Rejected by Owner",
-            f"{user_ref(owner_id, owner_fname)} (ID: {code(str(owner_id))})",
-        )
+        .mention_field("Rejected by Owner", owner_id, owner_fname, unknown=unknown)
+        .code_field("Rejected by ID", owner_id)
         .section()
         .date()
         .build()
@@ -763,10 +825,10 @@ def group_disconnected_log(
     return (
         LogBuilder(f"{cfg.community_name} Group Disconnected")
         .field("Group", chat_title)
-        .code_field("ID", chat_id)
+        .code_field("Group ID", chat_id)
         .section()
         .mention_field("Removed by", actor_id, actor_fname)
-        .code_field("ID", actor_id)
+        .code_field("Removed by ID", actor_id)
         .section()
         .date()
         .build()
@@ -781,7 +843,7 @@ def group_bot_removed_log(
     return (
         LogBuilder(f"{cfg.community_name} Group Removed Bot")
         .field("Group", chat_title)
-        .code_field("ID", chat_id)
+        .code_field("Group ID", chat_id)
         .section()
         .date()
         .build()
@@ -796,14 +858,15 @@ def broadcast_log(
     failed: int,
 ) -> str:
     """Broadcast audit-log message."""
-    preview = message_preview[:_MAX_BROADCAST_PREVIEW_LEN]
+    preview = _truncated(message_preview, _MAX_BROADCAST_PREVIEW_LEN)
     return (
         LogBuilder(f"{cfg.community_name} Broadcast Sent")
         .mention_field("Admin", admin_id, admin_fname)
-        .field("Message", preview)
+        .code_field("Admin ID", admin_id)
+        .field("Message preview", preview)
         .section()
         .field("Groups reached", str(success))
-        .field("Failed groups", str(failed))
+        .field("Failed deliveries", str(failed))
         .section()
         .date()
         .build()

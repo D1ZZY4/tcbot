@@ -29,6 +29,14 @@ _COMMAND_LINE = re.compile(rf"^({_CODE})(.*)$")
 _BARE_ALIAS = re.compile(rf"^{_CODE}(?:[\s,]+{_CODE})*$")
 _BULLET_LINE = re.compile(r"^[-*]\s+(.*)$")
 _ORDERED_LINE = re.compile(r"^\d+\.\s+(.*)$")
+# * A profile mention is a URL button carrying ``tg://user?id=``. Telegram may
+# * refuse one (deleted account or a privacy setting that blocks mentions), so
+# * the transport can reduce exactly these buttons to their labels.
+_MENTION_BUTTON = re.compile(
+    r'<tg-button type="url" url="tg://user\?id=\d+"[^>]*>(?P<label>.*?)</tg-button>',
+    re.DOTALL,
+)
+_EMPTY_BUTTON_ROW = re.compile(r"<tg-button-row[^>]*>\s*</tg-button-row>")
 _BLOCK_TAGS = (
     "<p>",
     # * Bot API RichBlockAnchor: a standalone <a name> is a block, not a
@@ -136,6 +144,30 @@ def _input_rich(message: dict[str, Any]) -> InputRichMessage:
     return InputRichMessage(**kwargs)
 
 
+def degrade_mention_buttons(message: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the payload with refused profile mentions reduced to labels.
+
+    When Telegram answers ``BUTTON_USER_INVALID`` it refuses one profile
+    mention (a deleted account or a restrictive privacy setting), not the
+    message. The same rich content without that button still carries the name,
+    the ID field, and every other button, so the transport retries once with
+    the mention labels kept as text. ``None`` means no mention button exists in
+    this payload, so the refusal came from somewhere else and must surface.
+    """
+    html_value = message.get("html")
+    if not isinstance(html_value, str) or "tg://user?id=" not in html_value:
+        return None
+    degraded, replaced = _MENTION_BUTTON.subn(
+        lambda match: match.group("label"), html_value
+    )
+    if not replaced:
+        return None
+    degraded = _EMPTY_BUTTON_ROW.sub("", degraded)
+    payload = dict(message)
+    payload["html"] = degraded
+    return payload
+
+
 def _alias_cell(remainder: str) -> tuple[str, bool]:
     """Return the alias cell and whether this command row carries an alias."""
     stripped = remainder.strip()
@@ -237,4 +269,4 @@ def blocks(
     return "".join(parts)
 
 
-__all__ = ["blocks", "blocks_message", "html_message"]
+__all__ = ["blocks", "blocks_message", "degrade_mention_buttons", "html_message"]

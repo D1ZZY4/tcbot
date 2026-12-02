@@ -351,8 +351,10 @@ def test_staff_roster_links_only_users_mtproto_can_resolve(
 
     assert "https://t.me/live_owner" in text
     assert "Alpha" in text
-    assert "tg://user" not in text
-    assert "3</tg-button>" not in text
+    # * A live account without a username still gets a profile button.
+    assert 'url="tg://user?id=2"' in text
+    assert ">2</tg-button>" not in text
+    assert ">3</tg-button>" not in text
 
 
 def test_circuit_decay_resets_lifetime_count() -> None:

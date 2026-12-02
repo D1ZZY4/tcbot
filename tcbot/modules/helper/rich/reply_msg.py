@@ -8,11 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from tcbot.modules.helper.rich.block import (
-    _input_rich,
-    _message_with_buttons,
-    html_message,
-)
+from tcbot.modules.helper.rich.block import _message_with_buttons, html_message
+from tcbot.modules.helper.rich.send_msg import deliver_rich
 from tcbot.utils.dispatch import is_edit_target_gone_error
 from tcbot.utils.logger import get_logger
 
@@ -31,9 +28,13 @@ async def reply_rich_result(
 ) -> Message:
     """Rich reply that returns the sent message so flows can record its id."""
     payload = _message_with_buttons(html_message(text), reply_markup)
-    sent = await msg.reply_rich(
-        _input_rich(payload),
-        disable_notification=disable_notification,
+    sent = await deliver_rich(
+        payload,
+        lambda rich: msg.reply_rich(
+            rich,
+            disable_notification=disable_notification,
+        ),
+        label="reply_rich",
     )
     if sent is None:
         raise RuntimeError("Telegram returned no message for the rich reply")
@@ -50,12 +51,15 @@ async def reply_rich(
 ) -> None:
     """Send a rich reply, logging a transport failure instead of raising."""
     _ = parse_mode
-    markup = kwargs.get("reply_markup")
-    payload = _message_with_buttons(html_message(text), markup)
+    payload = _message_with_buttons(html_message(text), kwargs.get("reply_markup"))
     try:
-        await msg.reply_rich(
-            _input_rich(payload),
-            disable_notification=kwargs.get("disable_notification"),
+        await deliver_rich(
+            payload,
+            lambda rich: msg.reply_rich(
+                rich,
+                disable_notification=kwargs.get("disable_notification"),
+            ),
+            label=log_label,
         )
     except Exception as exc:
         if is_edit_target_gone_error(exc):

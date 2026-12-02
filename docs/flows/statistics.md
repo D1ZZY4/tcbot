@@ -94,8 +94,10 @@ Each list is one rich table. A row carries the whole record, so there is no
 per-item detail card and no numbered drill-in buttons. The keyboard keeps only
 Prev/Next, the Search shortcut on bans, and Back. The overview has no column
 header row: a centered one-cell title, a headerless Owner row, a divider, then
-headerless grouped tables with captions keep the counters scannable. The title
-and captions come from `stats.toml`; no wording is hardcoded in Python.
+divider-separated headerless tables keep the counters scannable. The title and
+section labels come from `stats.toml`; no wording is hardcoded in Python.
+Each record table keeps one date-and-time cell per timestamp, so it does not
+grow a second identical `Time` column.
 
 The overview gathers the owner id, role counts, active ban count, active group
 count, total users, and the viewer's owner status and effective role in one
@@ -201,7 +203,7 @@ All panels are assembled as localized rich text and delivered through
 | `ban_info.build_ban_detail` | Full ban detail card plus proof link, used by `/check` and `/checkme`. Stats ban rows show the key fields inline instead. |
 | `ban_info.build_ban_summary` | `/checkme` ban summary card and back navigation. |
 | `messages/panels.py::about_msg` | About section index rendered from `about.index.*` catalog keys; each of the three section pages uses `about.section.*`. |
-| `messages/panels.py::render_groups` | Group list as a compact rich table: one Group column in the simple view and Group plus ID in Details. Truncated at `_MAX_RENDER_CHARS = 3800` to stay under the Telegram text limit. |
+| `messages/panels.py::render_groups` | Group list as a compact rich table: one Group column in the simple view and Group plus ID in Details. Truncated at `_MAX_RENDER_CHARS = 3800` to keep the menu scannable. |
 
 Dynamic values are wrapped with `Safe()` only after passing through `code()`,
 `bold()`, `italic()`, `user_ref()`, `fmt_date()`, or `fmt_time()`. The `t()` call owns escaping of

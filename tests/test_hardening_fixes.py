@@ -16,6 +16,7 @@ from tcbot.database import moderation_delivery
 from tcbot.database.schema import SCHEMA_FILES, _schema_of
 from tcbot.database.schema.loader import file_statements
 from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
+from tcbot.modules.helper.rich.block import html_message
 from tcbot.modules.helper.rich.edit_msg import _edit_via
 
 
@@ -59,13 +60,28 @@ async def test_edit_via_reports_missing_message() -> None:
         raise BadRequest("Message is not modified")
 
     assert await _edit_via(
-        ok(), log_level="debug", log_label=None, catch_all=False, default_msg="x"
+        html_message("x"),
+        lambda _rich: ok(),
+        log_level="debug",
+        log_label=None,
+        catch_all=False,
+        default_msg="x",
     )
     assert not await _edit_via(
-        gone(), log_level="debug", log_label=None, catch_all=False, default_msg="x"
+        html_message("x"),
+        lambda _rich: gone(),
+        log_level="debug",
+        log_label=None,
+        catch_all=False,
+        default_msg="x",
     )
     assert await _edit_via(
-        unchanged(), log_level="debug", log_label=None, catch_all=False, default_msg="x"
+        html_message("x"),
+        lambda _rich: unchanged(),
+        log_level="debug",
+        log_label=None,
+        catch_all=False,
+        default_msg="x",
     )
 
 
@@ -79,14 +95,16 @@ async def test_edit_via_recognizes_real_kurigram_refusals() -> None:
         raise MessageIdInvalid()
 
     assert await _edit_via(
-        not_modified(),
+        html_message("x"),
+        lambda _rich: not_modified(),
         log_level="debug",
         log_label=None,
         catch_all=False,
         default_msg="x",
     )
     assert not await _edit_via(
-        dead_message(),
+        html_message("x"),
+        lambda _rich: dead_message(),
         log_level="debug",
         log_label=None,
         catch_all=False,

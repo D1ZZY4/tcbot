@@ -117,19 +117,30 @@ def first_arg_is_explicit(args: list[str]) -> bool:
 
 
 async def _best_name(uid: int, *primary: str | None) -> str:
-    """Pick the first non-empty/non-numeric primary name; fall back to cache, then str(uid).
+    """Pick the first real display name; else the live/cached name, then str(uid).
 
-    Returns the raw numeric ID string rather than a decorated ``User <id>``
-    form so that callers using ``user_ref()`` or the ``user_ref() - code(id)``
-    pattern can detect a numeric fallback and avoid displaying the ID twice.
+    Only real display names belong here: a bare username is not a first name
+    and must never be stored or logged as one. Callers that resolved a
+    username keep it in the identity's own username field, and the renderer
+    formats it as ``@username`` when no real name exists.
+
+    A cache miss falls through to one bounded MTProto peer lookup before the
+    numeric string: the shared bot session can resolve users the Bot API
+    refuses, and a real name here saves every later surface from printing the
+    ID. The numeric ID remains the documented last resort so callers can
+    detect it and avoid displaying it twice.
     """
     for cand in primary:
         if cand is not None and not db.users_cache.is_placeholder_name(cand):
             return cand
-    # * Try the member cache before resorting to a bare numeric ID.
     cached = await db.users_cache.get_first_name(uid, "")
     if not db.users_cache.is_placeholder_name(cached):
         return cached
+    mtproto_hit = await db.mtproto.resolve_user(uid)
+    if mtproto_hit is not None and not db.users_cache.is_placeholder_name(
+        mtproto_hit[0]
+    ):
+        return mtproto_hit[0]
     return str(uid)
 
 
@@ -152,7 +163,7 @@ async def _cached_username_target(username: str) -> tuple[int, str] | None:
         username,
         uid,
     )
-    return uid, await _best_name(uid, first, username)
+    return uid, await _best_name(uid, first)
 
 
 async def extract_target(
@@ -328,15 +339,13 @@ async def _args_target(
         if not verified and not db.users_cache.is_placeholder_name(cached_name):
             return uid, cached_name
         chat_first: str | None = None
-        chat_username: str | None = None
         if bot:
             chat = await _safe_get_chat(bot, uid)
             if chat is not None and _is_private_chat(chat):
                 chat_first = chat.first_name
-                chat_username = chat.username
         if verified and not chat_first:
             return None
-        return uid, await _best_name(uid, chat_first, chat_username)
+        return uid, await _best_name(uid, chat_first)
 
     if _USER_ID_RE.fullmatch(arg):
         # * A numeric token outside the positive user-id range is a chat id,
@@ -352,14 +361,14 @@ async def _args_target(
             uid = chat.id
             if uid is None:
                 return None
-            return uid, await _best_name(uid, chat.first_name, chat.username, arg)
+            return uid, await _best_name(uid, chat.first_name)
         # * Client API username lookups miss some existing accounts; one MTProto
         # * exact-username resolve before giving up (deterministic, no fuzzy).
         hit = await db.mtproto.resolve_username(arg)
         if hit is not None:
             uid, fname, _ = hit
             if uid > 0:
-                return uid, await _best_name(uid, fname, arg)
+                return uid, await _best_name(uid, fname)
         # ! CRITICAL: a verified override must rest on a live resolution. A
         # ! cached username can be reassigned, so during an MTProto outage it
         # ! must not displace the reply target and moderate the wrong user.
@@ -459,12 +468,12 @@ async def _entity_target(
                     uid = chat.id
                     if uid is None:
                         continue
-                    return uid, await _best_name(uid, chat.first_name, uname)
+                    return uid, await _best_name(uid, chat.first_name)
                 hit = await db.mtproto.resolve_username(uname)
                 if hit is not None:
                     uid, fname, _ = hit
                     if uid > 0:
-                        return uid, await _best_name(uid, fname, uname)
+                        return uid, await _best_name(uid, fname)
                 if allow_cached_username:
                     cached = await _cached_username_target(uname)
                     if cached is not None:

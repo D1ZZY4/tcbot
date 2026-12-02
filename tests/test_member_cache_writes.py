@@ -164,3 +164,81 @@ def test_a_resolved_identity_stays_process_local(
         (7, [None, None, None]),
         (8, ["Alice", "alice", "Smith"]),
     ]
+
+
+def test_a_placeholder_name_is_never_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target resolved by numeric ID must not store the ID as the nickname."""
+    calls: list[tuple[str, object]] = []
+
+    async def _db(op: Any) -> int:
+        calls.append(("sql", op))
+        return 1
+
+    class _Cache:
+        def invalidate(self, key: int) -> None:
+            calls.append(("invalidate", key))
+
+        def put(self, key: int, value: Any) -> None:
+            calls.append(("put", value))
+
+    monkeypatch.setattr(users_cache, "db_call", _db)
+    monkeypatch.setattr(users_cache, "user_mention_cache", _Cache())
+
+    written = asyncio.run(users_cache.upsert_user(8847027087, None, "8847027087"))
+
+    assert written is False
+    assert calls == [("invalidate", 8847027087)]
+
+
+def test_a_real_name_still_reaches_the_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The placeholder guard must not block a live identity write."""
+    calls: list[str] = []
+
+    async def _db(_op: Any) -> int:
+        calls.append("sql")
+        return 1
+
+    class _Cache:
+        def invalidate(self, _key: int) -> None:
+            calls.append("invalidate")
+
+        def put(self, _key: int, _value: Any) -> None:
+            calls.append("put")
+
+    monkeypatch.setattr(users_cache, "db_call", _db)
+    monkeypatch.setattr(users_cache, "user_mention_cache", _Cache())
+
+    written = asyncio.run(users_cache.upsert_user(7, "alice", "Alice"))
+
+    assert written is True
+    assert calls[0] == "sql"
+
+
+def test_a_stored_placeholder_reads_as_an_empty_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reader must never launder the stored ID into a display name."""
+
+    async def _db(_op: Any) -> dict[str, object]:
+        return {"first_name": "8847027087", "username": None, "last_name": None}
+
+    monkeypatch.setattr(users_cache, "db_call", _db)
+
+    assert asyncio.run(users_cache._fetch_mention_triple(8847027087))[0] == ""
+
+
+def test_a_stored_real_name_reads_verbatim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A genuine nickname is returned unchanged to every caller."""
+
+    async def _db(_op: Any) -> dict[str, object]:
+        return {"first_name": "Alice", "username": "alice", "last_name": "Smith"}
+
+    monkeypatch.setattr(users_cache, "db_call", _db)
+
+    assert asyncio.run(users_cache._fetch_mention_triple(7))[0] == "Alice"

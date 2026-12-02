@@ -14,12 +14,14 @@ from pyrogram import Client
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import messages
+from tcbot.modules.helper.extraction import sync_user_identity
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.messages import send_log, send_text
 from tcbot.modules.helper.pipelines.errors.exceptions import is_forbidden
 from tcbot.utils.dispatch import is_benign_telegram_error, throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
+from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 log = get_logger(__name__)
 
@@ -203,6 +205,30 @@ class Demote:
 # ───────────────────────── Shared demote gates ──────────────────────── #
 
 
+async def _demote_display_name(bot: Client, target_id: int, carried: str) -> str:
+    """Return the target's real display name for the demote log.
+
+    Deferred paths (the enforcement worker and connect replay) carry only the
+    numeric ID, and a role holder is always known to Telegram, so one bounded
+    live resolution here keeps the permanent demotion log from naming the
+    account by its number. A failure keeps the carried value and never blocks
+    the demote.
+    """
+    if not db.users_cache.is_placeholder_name(carried):
+        return carried
+    try:
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            fname, _username, _last_name = await sync_user_identity(bot, target_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Demote display-name lookup failed for %d: %s", target_id, exc)
+        return carried
+    if not fname or db.users_cache.is_placeholder_name(fname):
+        return carried
+    return fname
+
+
 async def demote_before_enforcement(
     bot: Client,
     target_id: int,
@@ -249,7 +275,7 @@ async def demote_before_enforcement(
         removed = await Demote.execute(
             bot,
             target_id,
-            target_fname or str(target_id),
+            await _demote_display_name(bot, target_id, target_fname),
             target_role,
             executor_id,
             executor_fname,
@@ -322,7 +348,7 @@ async def demote_before_unban(
         removed = await Demote.execute(
             bot,
             target_id,
-            target_fname,
+            await _demote_display_name(bot, target_id, target_fname),
             target_role,
             executor_id,
             executor_fname,

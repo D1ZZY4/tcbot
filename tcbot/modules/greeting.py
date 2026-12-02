@@ -408,7 +408,7 @@ async def _handle_member(
         db.users_cache.harvest_user_identity(
             member.id,
             member.username,
-            display_name(member),
+            member.first_name or "",
             member.last_name,
         ),
         _ban_state_with_retry(member.id),
@@ -647,7 +647,7 @@ async def on_join_request_approved(ctx: Ctx) -> None:
     # * Harvest identity in parallel; unchanged identities skip the DB write.
     harvest_r, mute, ban = await asyncio.gather(
         db.users_cache.harvest_user_identity(
-            user.id, user.username, display_name(user), user.last_name or None
+            user.id, user.username, user.first_name or "", user.last_name or None
         ),
         _mute_state_with_retry(user.id),
         _ban_state_with_retry(user.id),
@@ -843,7 +843,7 @@ async def on_join_request(ctx: Ctx) -> None:
     # * harvest_user_identity skips the DB write when identity is unchanged (L1 hit).
     harvest_r, ban = await asyncio.gather(
         db.users_cache.harvest_user_identity(
-            user.id, user.username, display_name(user), user.last_name or None
+            user.id, user.username, user.first_name or "", user.last_name or None
         ),
         _ban_state_with_retry(user.id),
         return_exceptions=True,

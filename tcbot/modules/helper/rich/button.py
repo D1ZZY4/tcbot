@@ -199,22 +199,26 @@ def mention_button(
     username: str | None = None,
     style: str | None = None,
 ) -> str:
-    """Render a rich mention button for a live, addressable user.
+    """Render a rich mention button for a Telegram user.
 
-    A shape-valid username becomes an ordinary URL button. There is no
-    ``tg://user`` form: Telegram turns it into a user-profile button and
-    refuses any id without a live account, which fails the whole edit with
-    ``BUTTON_USER_INVALID``. A user without a verified username therefore
-    renders as escaped plain text, never as a message-breaking button.
+    Every user reference is a real rich button. A shape-valid username becomes
+    a ``https://t.me/{username}`` URL button; any other addressable user id
+    becomes the documented ``tg://user?id=`` mention URL, which Telegram
+    renders as the native profile button. The numeric id is the identity, so a
+    mention never depends on the user still having a username.
+
+    Telegram can refuse a particular profile mention (a deleted account or a
+    privacy setting that blocks mentions) with ``BUTTON_USER_INVALID``. That is
+    a per-message condition the renderer cannot know in advance; the transport
+    degrades the affected mentions to their labels once instead of losing the
+    whole message. Ids that can never address a user (sentinels, chat ids,
+    out-of-range values) render as plain text because no button can name them.
     """
     label = name or str(user_id)
-    # * A tg://user URL becomes a native user-profile button, and Telegram
-    # * rejects it for every id whose account no longer exists. Shape checks
-    # * cannot prove existence, and stored ban/role rows can outlive an
-    # * account, so only a verified username becomes a button. Every other
-    # * mention stays readable text rather than a message-breaking button.
     if is_valid_username(username) and is_mentionable_user_id(user_id):
         return url_button(label, f"https://t.me/{username}", style=style)
+    if is_mentionable_user_id(user_id):
+        return url_button(label, f"tg://user?id={user_id}", style=style)
     return esc(label)
 
 

@@ -44,6 +44,10 @@ log = get_logger(__name__)
 # * (32768 UTF-8 characters, 500 blocks) while staying easy to scan.
 _PAGE_SIZE = 5
 _SEARCH_LIMIT = 30
+# * A ban reason is moderator free text. The list view keeps one short line
+# * so a long reason cannot stretch the table past a phone screen; the full
+# * text stays in the ban detail card.
+_REASON_PREVIEW_LEN = 60
 # * A search prompt owns the next typed line only for a short window. The
 # * conversation store lives for an hour, so a bare boolean would capture
 # * unrelated group text long after the panel was replaced or abandoned.
@@ -180,8 +184,14 @@ class OverviewViews:
                     owner_id_int,
                     exc,
                 )
-                owner_fname, owner_uname = str(owner_id_int), None
-            owner_line = Safe(user_ref(owner_id_int, owner_fname, owner_uname))
+                owner_fname, owner_uname = "", None
+            owner_line = Safe(
+                user_ref(
+                    owner_id_int,
+                    owner_fname or t("common.action.unknown_user", locale, plain=True),
+                    owner_uname,
+                )
+            )
         else:
             owner_line = Safe(t("stats.main.owner_unset", locale))
         title = table(
@@ -340,13 +350,16 @@ class OverviewViews:
                     if uid not in live_identity and uid not in lookup_failed_ids
                 )
 
+        unknown = t("common.action.unknown_user", locale, plain=True)
+
         def _mention(uid: int, fname: str, uname: str | None) -> str:
             """Build a mention only for an account Telegram can address."""
             if uid in live_identity:
                 fname, uname = live_identity[uid]
-            if uid in absent_ids or db.users_cache.is_placeholder_name(fname):
-                return user_ref(0, fname, uname)
-            return user_ref(uid, fname, uname)
+            label = fname or unknown
+            if uid in absent_ids:
+                return user_ref(0, label, uname)
+            return user_ref(uid, label, uname)
 
         # * Build real rich blocks here instead of passing a newline fragment
         # * to blocks(): the divider is itself a block tag, which makes blocks()
@@ -425,24 +438,36 @@ class PeopleViews:
             "stats.users.header", locale, n=total, page=page + 1, pages=total_pages
         )
         rows: list[list[str]] = []
+        unknown = t("common.action.unknown_user", locale, plain=True)
         for u in chunk:
             uid = u.get("user_id", 0)
-            fname = u.get("first_name") or str(uid)
+            stored_name = u.get("first_name") or ""
+            fname = (
+                unknown
+                if db.users_cache.is_placeholder_name(stored_name)
+                else stored_name
+            )
             uname = u.get("username")
+            first_seen = (
+                f"{date_or_unknown(u.get('first_seen_at'), locale)} "
+                f"{time_or_unknown(u.get('first_seen_at'), locale)}"
+            )
+            last_seen = (
+                f"{date_or_unknown(u.get('last_seen_at'), locale)} "
+                f"{time_or_unknown(u.get('last_seen_at'), locale)}"
+            )
             rows.append(
                 [
                     Safe(user_ref(uid, fname, uname)),
                     Safe(code(str(uid))),
                     esc(uname or "-"),
-                    esc(date_or_unknown(u.get("first_seen_at"), locale)),
-                    esc(time_or_unknown(u.get("first_seen_at"), locale)),
-                    esc(date_or_unknown(u.get("last_seen_at"), locale)),
-                    esc(time_or_unknown(u.get("last_seen_at"), locale)),
+                    esc(first_seen),
+                    esc(last_seen),
                 ]
             )
         text = (
             f"{paragraph(header)}\n"
-            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.username', locale, plain=True), t('stats.table.first_seen', locale, plain=True), t('stats.table.time', locale, plain=True), t('stats.table.last_seen', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.username', locale, plain=True), t('stats.table.first_seen', locale, plain=True), t('stats.table.last_seen', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
             page, total_pages, "stats_users", locale=locale
@@ -481,25 +506,29 @@ class ChatViews:
             [grp.get("added_by", 0) for grp in chunk]
         )
         rows: list[list[str]] = []
+        unknown = t("common.action.unknown_user", locale, plain=True)
         for grp in chunk:
             chat_id = grp.get("chat_id", 0)
             title = grp.get("title") or t(
                 "common.action.unknown_title", locale, plain=True
             )
             added_by = grp.get("added_by", 0)
-            fname, uname = mention_map.get(added_by, (str(added_by), None))
+            fname, uname = mention_map.get(added_by, ("", None))
+            added_at = (
+                f"{date_or_unknown(grp.get('added_date'), locale)} "
+                f"{time_or_unknown(grp.get('added_date'), locale)}"
+            )
             rows.append(
                 [
                     esc(title),
                     Safe(code(str(chat_id))),
-                    Safe(user_ref(added_by, fname, uname)),
-                    esc(date_or_unknown(grp.get("added_date"), locale)),
-                    esc(time_or_unknown(grp.get("added_date"), locale)),
+                    Safe(user_ref(added_by, fname or unknown, uname)),
+                    esc(added_at),
                 ]
             )
         text = (
             f"{paragraph(header)}\n"
-            f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+            f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
             page, total_pages, "stats_chats", locale=locale
@@ -538,22 +567,29 @@ class BanViews:
             pages=total_pages,
         )
         rows: list[list[str]] = []
+        unknown = t("common.action.unknown_user", locale, plain=True)
         for ban in chunk:
             uid = ban.get("target_user_id", 0)
-            fname = fname_map.get(uid, str(uid))
+            fname = fname_map.get(uid) or unknown
+            reason = str(ban.get("reason") or "-")
+            if len(reason) > _REASON_PREVIEW_LEN:
+                reason = reason[:_REASON_PREVIEW_LEN].rstrip() + "..."
+            banned_at = (
+                f"{date_or_unknown(ban.get('timestamp'), locale)} "
+                f"{time_or_unknown(ban.get('timestamp'), locale)}"
+            )
             rows.append(
                 [
                     Safe(user_ref(uid, fname)),
                     Safe(code(str(uid))),
-                    esc(str(ban.get("reason") or "-")),
+                    esc(reason),
                     Safe(code(str(ban.get("ban_id") or "-"))),
-                    esc(date_or_unknown(ban.get("timestamp"), locale)),
-                    esc(time_or_unknown(ban.get("timestamp"), locale)),
+                    esc(banned_at),
                 ]
             )
         text = (
             f"{paragraph(header)}\n"
-            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True), t('stats.table.date', locale, plain=True), t('stats.table.time', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
             page,
@@ -636,9 +672,10 @@ class SearchViews:
         fname_map = await db.users_cache.get_first_names_batch(uids)
         header = t("stats.search.header", locale, query=query, n=len(results))
         rows: list[list[str]] = []
+        unknown = t("common.action.unknown_user", locale, plain=True)
         for ban in results:
             uid = ban.get("target_user_id", 0)
-            fname = fname_map.get(uid, str(uid))
+            fname = fname_map.get(uid) or unknown
             rows.append(
                 [
                     Safe(user_ref(uid, fname)),

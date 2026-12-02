@@ -202,7 +202,7 @@ async def sync_user_identity(
     else:
         have = ("", None, None)
 
-    if have[0] and have[1]:
+    if have[0] and not db.users_cache.is_placeholder_name(have[0]) and have[1]:
         age: float | None = None
         try:
             updated_at = cached.get("updated_at") if cached else None
@@ -219,7 +219,7 @@ async def sync_user_identity(
     revision = user_mention_cache.revision()
     live = await _fetch_live_identity(bot, target_id)
     if live is None:
-        if have[0]:
+        if have[0] and not db.users_cache.is_placeholder_name(have[0]):
             return have
         if user_mention_cache.revision() == revision:
             db.users_cache.remember_identity(target_id, None, None, None)
@@ -253,9 +253,11 @@ def identity_needs_refresh(doc: Mapping[str, object] | None) -> bool:
     """
     if not doc:
         return True
-    fname = doc.get("first_name") or ""
+    fname = str(doc.get("first_name") or "")
     uname = doc.get("username") or None
-    if not (fname and uname):
+    # * A stored numeric placeholder is not a verified name: the next view
+    # * must refresh it even when the row is fresh and carries a username.
+    if not (fname and uname) or db.users_cache.is_placeholder_name(fname):
         return True
     try:
         updated_at = doc.get("updated_at")
@@ -266,6 +268,25 @@ def identity_needs_refresh(doc: Mapping[str, object] | None) -> bool:
         log.debug("identity age check failed: %s", exc)
         return True
     return age > _SYNC_MAX_AGE_S
+
+
+async def resolve_live_identity(
+    bot: Client, target_id: int
+) -> tuple[str, str | None] | None:
+    """Return the live ``(first_name, username)`` of a target, or ``None``.
+
+    One bounded resolution for surfaces that must name a user they did not
+    receive a profile for, such as a federation ban filed against a numeric
+    ID. It reuses the same lookup chain as :func:`sync_user_identity`
+    (``get_users``, then the shared MTProto lookup, then the connected-group
+    sweep) but does not touch the profile cache: the caller decides whether
+    the resolved name is worth storing.
+    """
+    live = await _fetch_live_identity(bot, target_id)
+    if live is None:
+        return None
+    fname, username, _last_name = live
+    return fname, username
 
 
 async def _refresh_identity(bot: Client, target_id: int) -> None:

@@ -167,7 +167,7 @@ proof both commit, or neither does.
 
 The proof metadata is built by `messages.proof_caption_new()` for new decisions
 and `messages.proof_caption_update()` for re-bans, where it carries the previous
-proof link. Both return a compact Field/Value rich table; it follows the
+proof link. Both return a compact label/value rich table; it follows the
 slideshow as a separate block in the same message, because a Telegram caption
 only accepts inline text and cannot hold a table. See [Transport](transport.md)
 for the rich send path.

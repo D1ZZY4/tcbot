@@ -52,8 +52,6 @@ caveat = "Some counters could not be loaded; totals above may be incomplete."
 # Row labels for the profile tables. Values are built in Python from the
 # state strings above, so only short labels belong here.
 [profile.table]
-field = "Field"
-value = "Value"
 name = "Name"
 id = "ID"
 username = "Username"
@@ -121,18 +119,12 @@ no_reason = "~no reason~"
 
 [ban_info]
 heading = "Ban Information"
-user_id = "User ID: {id}"
-admin_id = "Admin ID: {id}"
-reason = "*Reason:* {reason}"
-ban_id = "Ban ID: {id}"
-date = "Date: {date}\nTime: {time}"
 unknown_date = "Unknown"
 
-# Column headers and row labels for the ban detail table. Values carry the
-# rich markup built in Python, so only the labels live here.
+# Row labels for the ban detail table. The table has no header row: the bold
+# label is the column heading. Values carry the rich markup built in Python,
+# so only the labels live here.
 [ban_info.table]
-field = "Field"
-value = "Value"
 user = "User"
 user_id = "User ID"
 banned_by = "Banned by"
@@ -140,6 +132,7 @@ admin_id = "Admin ID"
 reason = "Reason"
 ban_id = "Ban ID"
 date = "Date"
+time = "Time"
 
 # checkme/check runtime (checking.py). [error] sends plain.
 # Placeholders: {user} pre-formatted mention, {name} raw name,

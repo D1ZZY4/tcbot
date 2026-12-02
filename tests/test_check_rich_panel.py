@@ -64,8 +64,9 @@ def test_profile_is_heading_divider_and_two_tables(
     assert t("checking.profile.activity", locale, plain=True) in text
     assert text.count("<hr/>") == 2
     assert text.count("<table") == 2
-    assert t("checking.profile.table.field", locale, plain=True) in text
-    assert t("checking.profile.table.value", locale, plain=True) in text
+    # * Headerless detail tables: the bold label is the column heading.
+    assert "<th>" not in text
+    assert "<td><b>" in text
     # * The identity and counters are cells, not a flat list of paragraphs.
     assert "<p>" not in text
     assert "<code>42</code>" in text

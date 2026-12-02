@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 from pyrogram.enums import ButtonStyle
+from pyrogram.errors import ButtonUserInvalid
 from pyrogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -107,14 +108,47 @@ def test_inline_helpers_cover_modern_formatting() -> None:
 
 
 def test_user_ref_uses_native_rich_mention_buttons() -> None:
-    assert user_ref(42, "Name") == "Name"
+    assert user_ref(42, "Name") == (
+        '<tg-button type="url" url="tg://user?id=42">Name</tg-button>'
+    )
     assert user_ref(42, "Name", "real_user") == (
         '<tg-button type="url" url="https://t.me/real_user">Name</tg-button>'
     )
+    # * A pseudo-account id is never a valid profile target.
     assert user_ref(0, "Anon") == "Anon"
-    # * A pseudo-account id is never a valid profile target, even when an
-    # * observed username is available.
     assert user_ref(0, "Anon", "cached_name") == "Anon"
+
+
+def test_a_refused_profile_mention_degrades_to_its_label_once() -> None:
+    """A deleted account must not lose the whole message that mentions it."""
+
+    class _RefusingBot:
+        def __init__(self) -> None:
+            self.payloads: list[Any] = []
+
+        async def send_rich_message(
+            self, chat_id: int | str, rich_message: Any, **kwargs: Any
+        ) -> str:
+            self.payloads.append(rich_message)
+            if len(self.payloads) == 1:
+                raise ButtonUserInvalid()
+            return "sent"
+
+    bot = _RefusingBot()
+    payload = rich_block.html_message(f"User: {user_ref(42, 'Ann')}")
+    sent = asyncio.run(
+        rc.deliver_rich(
+            payload,
+            lambda rich: bot.send_rich_message(-100, rich),
+            label="test",
+        )
+    )
+
+    assert sent == "sent"
+    assert len(bot.payloads) == 2
+    assert "tg://user?id=42" in bot.payloads[0].html
+    assert "tg://user?id=42" not in bot.payloads[1].html
+    assert "User: Ann" in bot.payloads[1].html
 
 
 def test_mention_id_gate_rejects_every_non_user_shape() -> None:

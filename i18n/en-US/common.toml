@@ -46,8 +46,6 @@ outranked = "That's a {role} - they outrank you here, can't take action on them.
 text = "Slow down - try again in {wait}s."
 
 [outcome]
-field = "Field"
-value = "Value"
 result = "Result"
 # Bare reason cell: the outcome card already labels the row.
 reason = "{reason}"
@@ -56,6 +54,9 @@ reason = "{reason}"
 no_reason = "No reason provided"
 unknown_date = "Unknown"
 unknown_title = "Unknown group"
+# * Label for a person whose display name was never resolved. The numeric
+# * ID stays in its own field; this never renders as the nickname.
+unknown_user = "Unknown user"
 
 # Help section labels (raw: buttons show them plain, titles escape them
 # via bold()) and scope bodies (rich prose).
