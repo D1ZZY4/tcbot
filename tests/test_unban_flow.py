@@ -345,15 +345,16 @@ def test_a_run_another_worker_owns_is_reported_as_queued(
     assert bot.unbanned == []
 
 
-def test_a_settled_run_with_a_missing_group_is_reported_as_queued(
+def test_a_settled_run_with_a_missing_group_is_reported_as_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A group that left the federation must not read as a completed unban.
+    """A group that left the federation must not read as an automatic retry.
 
     The queue only records an active connected chat, so the report can be
-    terminal while it covers fewer groups than the command requested. The
-    shortfall is a pending delivery, and the reply must not claim the
-    whole scope was reached.
+    terminal while it covers fewer groups than the command requested. A revoked
+    decision is not replayed on reconnect, so the reply must report the
+    reachable count and ask the operator to check that group instead of
+    promising a retry that cannot happen.
     """
     _install(monkeypatch, groups=[{"chat_id": 1, "title": "A"}])
 
@@ -374,7 +375,8 @@ def test_a_settled_run_with_a_missing_group_is_reported_as_queued(
         unban_executor.execute_unban(_update(msg, _admin()), _ctx(bot), 42, "T")
     )
 
-    assert "queued" in msg.replies[-1]
+    assert "not retried" in msg.replies[-1]
+    assert "Check that group manually" in msg.replies[-1]
 
 
 def test_anonymous_admin_cannot_reach_the_unban_write(

@@ -133,8 +133,9 @@ flowchart TD
 
 `delivery_outcome()` treats a requested group that left the federation as
 pending rather than silently dropping it from the total, because the queue only
-records active connected chats. `execute_unban()` maps that to a queued notice,
-a partial notice when `report_settled()` is true but some targets failed, or a
+records active connected chats. `execute_unban()` maps that to a queued notice
+when the run is not settled, a partial notice when failed targets exist, an
+unreachable notice when the run is settled but a group left the federation, or a
 full notice otherwise. Groups that failed are named in the summary.
 
 ## Appeal slot handling

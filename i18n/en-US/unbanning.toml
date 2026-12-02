@@ -34,6 +34,7 @@ read_fail = "{user} could not be unbanned: the ban record could not be read from
 groups_fail = "{user} could not be unbanned: the group list could not be loaded from the database, so nothing was changed. Check the logs and retry."
 db_fail = "{user} could not be unbanned: the database deactivation failed, so the user is still marked as banned even if they are now unmuted in chats. Check the logs and retry."
 queued = "{user} is no longer marked as banned. The unban was queued and the remaining groups are retried automatically; no second command is needed."
+unreachable = "{user} is no longer marked as banned. The bot reached {done}/{total} groups; a group that left the federation could not be reached and is not retried automatically. Check that group manually."
 partial = "removed from {done}/{total} groups. WARNING: still banned in: {sample}{more}"
 full = "removed from {total}/{total} groups."
 

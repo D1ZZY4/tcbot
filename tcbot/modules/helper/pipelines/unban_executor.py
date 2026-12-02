@@ -299,10 +299,9 @@ async def execute_unban(
     total = delivery.total
     failed = delivery.failed
     landed = delivery.applied
-    if not settled or delivery.pending > 0:
-        # * A settled run can still have a shortfall: a requested group that
-        # * left the federation leaves no target row. The queued wording is
-        # * the honest one there, because the group is replayed on reconnect.
+    if not settled:
+        # * A run another worker owns stays queued; the scheduled worker
+        # * retries it without a second command.
         unban_note = t(
             "unbanning.note.queued",
             locale,
@@ -320,6 +319,18 @@ async def execute_unban(
             total=total,
             sample=sample,
             more=" ..." if len(failed_targets) > 5 else "",
+        )
+    elif delivery.pending > 0:
+        # * A settled run can still have a shortfall: a requested group that
+        # * left the federation leaves no target row. A revoked decision is
+        # * not replayed on reconnect, so promising an automatic retry would
+        # * be false; report the reachable count instead.
+        unban_note = t(
+            "unbanning.note.unreachable",
+            locale,
+            user=Safe(user_ref(target_id, target_fname)),
+            done=landed,
+            total=total,
         )
     else:
         unban_note = t("unbanning.note.full", locale, total=total)
