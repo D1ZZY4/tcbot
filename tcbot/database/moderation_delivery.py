@@ -24,6 +24,7 @@ from tcbot.database.moderation_delivery_sql import (
     _CANCEL_TARGETS_LOCK,
     _CANCEL_TARGETS_START,
     _CLAIM_ONE_RUN,
+    _CLEAR_CANCELLED_RETRIES,
     _COMPLETE_EMPTY_RUN,
     _CONNECT_REPLAY_ACTIONS,
     _DEFER_RUNS,
@@ -542,6 +543,11 @@ async def cancel_run(
                     "error_kind": kind,
                 },
             )
+        # * Clear the retry deadlines before the run turns terminal. A target
+        # * update fires refresh_moderation_enforcement_run, so this must run
+        # * before _CANCEL_RUN; after it, the trigger would replace the
+        # * cancelled status with failed or partial.
+        await sess.execute(_CLEAR_CANCELLED_RETRIES, {"run_id": run_id})
         status = await sess.scalar(
             _CANCEL_RUN, {"run_id": run_id, "error_detail": error_detail}
         )

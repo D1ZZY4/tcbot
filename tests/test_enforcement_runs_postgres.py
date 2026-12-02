@@ -624,6 +624,54 @@ async def test_cancel_run_terminalises_pending_targets(run_db: str) -> None:
     assert await moderation_delivery.claim_targets(run_id) == []
 
 
+async def test_cancel_run_clears_a_failed_target_retry(run_db: str) -> None:
+    """A terminal cancellation leaves no retry deadline that can never fire."""
+    ban = await bans_db.create_ban(
+        53,
+        "spam",
+        7,
+        501,
+        0,
+        "liferuncancelretry1",
+        destination_chat_id=cfg.proofs[0],
+        proof_items=_proof(),
+        proof_expected_count=1,
+        enforcement_chat_ids=[-1001],
+    )
+    run_id = ban.get("enforcement_run_id")
+    assert isinstance(run_id, int)
+    assert await moderation_delivery.claim_run(run_id) is not None
+    target = (await moderation_delivery.claim_targets(run_id))[0]
+    assert await moderation_delivery.complete_target(
+        as_int(target["id"]),
+        expected_attempt=as_int(target["attempt_count"]),
+        status="failed",
+        outcome="failed",
+        error_kind="RuntimeError",
+        error_detail="transient",
+        retry_after=timedelta(minutes=5),
+    )
+
+    outcome = await moderation_delivery.cancel_run(
+        run_id, error_detail="operator cancelled", expected=True
+    )
+
+    assert outcome == "cancelled"
+    run = await engine_module.fetch_one(
+        select(moderation_enforcement_runs.c.status).where(
+            moderation_enforcement_runs.c.id == run_id
+        )
+    )
+    assert run == {"status": "cancelled"}
+    row = await engine_module.fetch_one(
+        select(
+            moderation_enforcement_targets.c.status,
+            moderation_enforcement_targets.c.next_retry_at,
+        ).where(moderation_enforcement_targets.c.id == as_int(target["id"]))
+    )
+    assert row == {"status": "failed", "next_retry_at": None}
+
+
 async def test_bulk_redrive_skips_a_permanent_target(run_db: str) -> None:
     await seed_chats(-1002)
     ban = await bans_db.create_ban(

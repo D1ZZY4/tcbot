@@ -185,7 +185,9 @@ The target trigger only accepts `in_progress` to `succeeded`, `skipped`, or
 `failed`. A retry is a `failed` row with a due deadline, never a return to
 `pending`. A target stranded past the stale window becomes `failed` with a due
 retry, or terminal with `attempts_exhausted` when its budget is spent, so a
-Telegram outage cannot grant a fourth delivery.
+Telegram outage cannot grant a fourth delivery. A cancelled run clears the retry
+deadline on any failed target, because a terminal run cannot consume a later
+retry and the report must not show one that will never fire.
 
 A run carries a unique idempotency key. There is deliberately no unique
 constraint on `(action_id, operation)`: one action can have several legitimate

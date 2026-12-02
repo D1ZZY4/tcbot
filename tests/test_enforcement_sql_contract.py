@@ -122,6 +122,14 @@ def test_retry_deadline_uses_the_database_clock() -> None:
     assert "now() + make_interval" in sql
 
 
+def test_a_cancelled_run_clears_dead_retry_deadlines() -> None:
+    """A terminal run must not leave a retry deadline nothing can consume."""
+    sql = compile_sql(ledger._CLEAR_CANCELLED_RETRIES)
+    assert "next_retry_at = NULL" in sql
+    assert "status = 'failed'" in sql
+    assert "run_id = :run_id" in sql
+
+
 def test_complete_target_rejects_a_non_terminal_status() -> None:
     """Completion only accepts outcomes the target state machine permits."""
     with pytest.raises(ValueError, match="unknown enforcement target status"):

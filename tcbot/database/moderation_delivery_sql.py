@@ -353,6 +353,20 @@ _CANCEL_TARGETS_END = text(
     """
 )
 
+# * A cancelled run is terminal, so a failed target that still carries a
+# * retry deadline could never fire. Clear those deadlines when the run is
+# * cancelled; the target status and its error detail stay for the report.
+_CLEAR_CANCELLED_RETRIES = text(
+    """
+    UPDATE moderation_enforcement_targets
+       SET next_retry_at = NULL,
+           updated_at = now()
+     WHERE run_id = :run_id
+       AND status = 'failed'
+       AND next_retry_at IS NOT NULL
+    """
+)
+
 # * Claimed runs with no in_progress target return to the queue immediately.
 _DEFER_RUNS = text(
     """
