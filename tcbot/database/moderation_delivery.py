@@ -217,7 +217,17 @@ async def queue_join_enforcement(
             .first()
         )
         if latest is not None and str(latest["status"]) in ("queued", "running"):
-            return int(latest["id"])
+            # * A run created while the chat was inactive has no target row.
+            # * Re-running the idempotent queue inserts the target for this
+            # * join instead of returning an empty run the worker will cancel.
+            return await queue_run(
+                sess,
+                action_id=action_id,
+                operation="apply",
+                idempotency_key=str(latest["idempotency_key"]),
+                requested_by_user_id=requested_by_user_id,
+                chat_ids=(chat_id,),
+            )
         previous = int(
             await sess.scalar(
                 _JOIN_REPAIR_VERSION,

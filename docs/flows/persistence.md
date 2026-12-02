@@ -212,7 +212,9 @@ decision and run are kept, so a repair never files a second verdict. `/tcrepair`
 exposes the unsettled runs and this retry. A join repair adds an episode version
 to its idempotency key, so a later join can create a new repair after the
 previous one became terminal; while a repair is queued or running, another join
-reuses it. See also [Unbanning](unbanning.md).
+reuses it. Reuse re-runs the idempotent queue write, so a run created while the
+chat was inactive still receives the joining chat's target instead of being
+reused as an empty run. See also [Unbanning](unbanning.md).
 
 ### Connect replay ownership
 

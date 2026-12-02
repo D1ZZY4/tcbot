@@ -42,15 +42,17 @@ def test_a_refused_join_enforcement_is_queued_for_repair(
     """A failed ban or mute replay gets a durable apply for the same chat."""
     queued: list[tuple[int, int, int]] = []
 
-    async def _queue(action_id: int, chat_id: int, user_id: int) -> int:
-        queued.append((action_id, chat_id, user_id))
+    async def _queue(
+        action_id: int, chat_id: int, requested_by_user_id: int | None = None
+    ) -> int:
+        queued.append((action_id, chat_id, requested_by_user_id))
         return 42
 
     monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
 
     asyncio.run(greeting._queue_join_repair({"id": 17}, -100, 9))  # type: ignore[arg-type]
 
-    assert queued == [(17, -100, 9)]
+    assert queued == [(17, -100, None)]
 
 
 class _FakeBot:

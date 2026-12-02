@@ -290,10 +290,12 @@ async def test_a_mute_repair_uses_the_decision_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An active mute carries its decision id, so its repair is actionable."""
-    queued: list[tuple[int, int, int]] = []
+    queued: list[tuple[int, int, int | None]] = []
 
-    async def _queue(action_id: int, chat_id: int, user_id: int) -> int:
-        queued.append((action_id, chat_id, user_id))
+    async def _queue(
+        action_id: int, chat_id: int, requested_by_user_id: int | None = None
+    ) -> int:
+        queued.append((action_id, chat_id, requested_by_user_id))
         return 11
 
     monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
@@ -309,7 +311,7 @@ async def test_a_mute_repair_uses_the_decision_id(
         42,  # type: ignore[arg-type]
     )
 
-    assert queued == [(17, -100, 42)]
+    assert queued == [(17, -100, None)]
 
 
 @pytest.mark.asyncio
@@ -317,7 +319,7 @@ async def test_a_failed_join_restriction_queues_a_repair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A muted joiner must not keep full rights when the restrict call fails."""
-    queued: list[tuple[int, int, int]] = []
+    queued: list[tuple[int, int, int | None]] = []
 
     async def _harvest(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -336,8 +338,10 @@ async def test_a_failed_join_restriction_queues_a_repair(
     async def _demote(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    async def _queue(action_id: int, chat_id: int, user_id: int) -> int:
-        queued.append((action_id, chat_id, user_id))
+    async def _queue(
+        action_id: int, chat_id: int, requested_by_user_id: int | None = None
+    ) -> int:
+        queued.append((action_id, chat_id, requested_by_user_id))
         return 12
 
     class _Bot:
@@ -361,7 +365,7 @@ async def test_a_failed_join_restriction_queues_a_repair(
         member, SimpleNamespace(chat=chat), chat, _Bot(), "en-US", greet=False
     )  # type: ignore[arg-type]
 
-    assert queued == [(17, -100, 42)]
+    assert queued == [(17, -100, None)]
 
 
 @pytest.mark.asyncio

@@ -78,9 +78,7 @@ async def _queue_join_repair(
     """
     action_id = as_int(decision.get("id"))
     try:
-        run_id = await db.moderation_delivery.queue_join_enforcement(
-            action_id, chat_id, user_id
-        )
+        run_id = await db.moderation_delivery.queue_join_enforcement(action_id, chat_id)
     except asyncio.CancelledError:
         raise
     except Exception:
