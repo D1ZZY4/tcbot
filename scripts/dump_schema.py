@@ -282,7 +282,6 @@ _MODERATION_PREFIXES = (
     "queue_revoke",
     "reconcile_stuck",
     "expire_due_moderation",
-    "enqueue_reconcile",
 )
 _AUTOMATION_PREFIXES = (
     "automation_",
