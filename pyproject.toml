@@ -47,7 +47,7 @@ dependencies = [
 # Production observability and error monitoring
 observability = [
     "prometheus-client>=0.26,<0.27",
-    "sentry-sdk[loguru]>=2.77,<3",
+    "sentry-sdk[loguru]>=2.77,<4",
 ]
 
 
