@@ -30,7 +30,7 @@ dependencies = [
     "certifi>=2026.11.20",
 
     # Serialization and configuration
-    "msgspec>=0.22,<0.23",
+    "msgspec>=0.22,<0.24",
     "python-dotenv>=1.2.4,<2",
 
     # Logging
