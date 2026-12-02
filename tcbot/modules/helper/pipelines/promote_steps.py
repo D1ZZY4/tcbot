@@ -410,6 +410,16 @@ async def cmd_setrole(ctx: Ctx) -> None:
     if refusal is not None:
         await reply_rich(msg, refusal, log_label="cmd_setrole refusal")
         return
+    # * The picker callback re-checks this, but showing a role picker for a
+    # * bot is already a dead end. Verified-only; unknown stays allowed.
+    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
+        await reply_rich(
+            msg,
+            t("admins.error.bot_target", locale, plain=True),
+            log_label="cmd_setrole bot-target",
+            parse_mode=None,
+        )
+        return
     await role_change_prompt(
         ctx,
         executor_role=executor_role,
@@ -457,6 +467,18 @@ async def on_role_change_btn(ctx: Ctx) -> None:
         return
     locale = await locale_for_update(ctx)
     target_fname = await db.users_cache.get_first_name(target_id, str(target_id))
+    # * The callback reaches the same role write as /tcsetrole, so it needs
+    # * that command's proven-bot gate. A bot that already holds a staff role
+    # * is classified by that role, not as a bot, so the identity table alone
+    # * does not refuse it.
+    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
+        await cb_error_edit(
+            q,
+            t("admins.error.bot_target", locale, plain=True),
+            log_label="on_role_change_btn bot-target",
+            parse_mode=None,
+        )
+        return
     # * The callback reaches the same role write as /tcsetrole, so it needs
     # * that command's protected-identity gate. The rank checks inside
     # * change_role_for_staff do not cover the bot, Telegram, or anonymous

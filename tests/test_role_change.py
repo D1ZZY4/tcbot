@@ -198,6 +198,64 @@ def test_promote_command_routes_an_admin_target_to_the_change_flow(
     assert replies == ["changed"]
 
 
+def test_promote_refuses_a_staff_bot_before_the_role_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bot that already holds a role must not be moved up a tier."""
+    changed: list[tuple[int, str]] = []
+    replies: list[str] = []
+
+    async def _locale(_update: Any) -> str:
+        return "en-US"
+
+    async def _origin(*_args: Any, **_kwargs: Any) -> bool:
+        return True
+
+    async def _resolve(*_args: Any, **_kwargs: Any) -> tuple[str, int, str]:
+        return "owner", 42, "Bot"
+
+    async def _classify(*_args: Any, **_kwargs: Any) -> tuple[Identity, str]:
+        return Identity("admin", 42, "Bot"), "admin"
+
+    async def _change(*_args: Any, **_kwargs: Any) -> tuple[bool, str]:
+        changed.append((42, "admin"))
+        return True, "changed"
+
+    async def _reply(_msg: Any, text: str, **_kwargs: Any) -> None:
+        replies.append(text)
+
+    async def _is_bot(*_args: Any, **_kwargs: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(admins, "locale_for_update", _locale)
+    monkeypatch.setattr(admins, "require_federation_origin", _origin)
+    monkeypatch.setattr(admins, "resolve_executor_target", _resolve)
+    monkeypatch.setattr(admins, "classify_and_load_role", _classify)
+    monkeypatch.setattr(role_change, "change_role_for_staff", _change)
+    monkeypatch.setattr(admins, "reply_rich", _reply)
+    monkeypatch.setattr(admins.identity, "is_proven_bot", _is_bot)
+
+    msg = SimpleNamespace(
+        text="/tcpromote @Bot admin",
+        chat=SimpleNamespace(id=-100999, type="supergroup"),
+    )
+    ctx = SimpleNamespace(
+        effective_user=SimpleNamespace(id=1, first_name="Owner"),
+        effective_message=msg,
+        effective_chat=msg.chat,
+        bot=object(),
+        user_data={},
+    )
+    body: Any = admins.cmd_promote
+    while hasattr(body, "__wrapped__"):
+        body = body.__wrapped__
+    asyncio.run(body(ctx))
+
+    assert changed == []
+    assert len(replies) == 1
+    assert "Bots cannot hold federation roles" in replies[0]
+
+
 def test_setrole_refuses_a_protected_target_before_the_picker(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

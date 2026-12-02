@@ -12,6 +12,7 @@ from pyrogram.types import CallbackQuery
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.guards import banned_target_refusal
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
@@ -172,6 +173,13 @@ async def execute_promo_decision(ctx: Ctx) -> None:
                 log_label="promo_approve banned-target",
                 parse_mode=None,
             )
+            return
+        # * A queued request can outlive the target becoming a bot (or the
+        # * request can be filed before the bot is verified). Approving it
+        # * would grant privilege to a non-actor; leave the request pending
+        # * for the Owner to reject. Verified-only; unknown stays allowed.
+        if await identity.is_proven_bot(ctx, target_id, ctx.bot):
+            await answer_alert(q, t("admins.error.bot_target", locale, plain=True))
             return
         if not await _still_owner(q, locale, admin.id):
             return

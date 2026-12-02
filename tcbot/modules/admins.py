@@ -146,6 +146,17 @@ async def cmd_promote(ctx: Ctx) -> None:
         return
     ident, entry_role = classified
 
+    # * A bot that already holds a staff role would otherwise be moved up a
+    # * tier. Verified-only; unknown stays allowed for off-group promotions.
+    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
+        await reply_rich(
+            msg,
+            t("admins.error.bot_target", locale, plain=True),
+            log_label="cmd_promote bot-target",
+            parse_mode=None,
+        )
+        return
+
     # * A user who already holds a role is a role change, not a fresh grant.
     # * /tcpromote <target> <role> is the natural way staff try to move an
     # * Admin to Moderator; the old promote identity refusal rejected every
@@ -180,18 +191,6 @@ async def cmd_promote(ctx: Ctx) -> None:
     refusal = identity.refuse_message("promote", ident, locale)
     if refusal is not None:
         await reply_rich(msg, refusal, log_label="cmd_promote refusal")
-        return
-
-    # * Bots hold no actionable identity, so promoting one grants privilege
-    # * to a non-actor. Verified-only; unknown stays allowed so off-group
-    # * promotions keep working.
-    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-        await reply_rich(
-            msg,
-            t("admins.error.bot_target", locale, plain=True),
-            log_label="cmd_promote bot-target",
-            parse_mode=None,
-        )
         return
 
     if role:
