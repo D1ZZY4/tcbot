@@ -96,7 +96,8 @@ coroutines.
 
 `tcbot/workers/enforcement.py` claims queued runs, delivers each target through
 `fan_out()` with a 20-second per-action timeout, and records an attempt row.
-Each target has three attempts with a five-minute retry deadline. Claims are
+Each target has three attempts with a five-minute retry deadline by default, or
+the server-provided flood wait when Telegram asks for a longer delay. Claims are
 sized by the breaker's admission headroom and delivered in bounded chunks, so a
 circuit that opens mid-batch cannot leave later targets skipped without a call.
 The immediate delivery path leaves a run queued while the circuit is open. A

@@ -318,6 +318,34 @@ async def queue_connect_replay(
 # ───────────────────────────── Settlement ───────────────────────── #
 
 
+async def queue_stale_apply_revoke(
+    action_id: int, chat_ids: Sequence[int], *, token: str
+) -> int | None:
+    """Queue a durable lift for chats a superseded apply already restricted.
+
+    An apply and a revoke are separate runs, so a revoke that commits while an
+    apply chunk is in flight can be overtaken by that chunk. The worker
+    re-reads the action after each chunk and calls this with the chats the
+    stale chunk reached. *token* is the apply run id, so repeated calls for one
+    run extend the same corrective run instead of creating several.
+    """
+    targets = [chat_id for chat_id in dict.fromkeys(chat_ids) if chat_id]
+    if action_id <= 0 or not targets:
+        return None
+
+    async def _work(sess: AsyncSession) -> int:
+        return await queue_run(
+            sess,
+            action_id=action_id,
+            operation="revoke",
+            idempotency_key=(f"moderation:{action_id}:revoke:stale-apply:{token}:v1"),
+            requested_by_user_id=None,
+            chat_ids=targets,
+        )
+
+    return await run_transaction(_work)
+
+
 async def complete_target(
     target_id: int,
     *,
@@ -779,6 +807,7 @@ __all__ = [
     "queue_join_enforcement",
     "queue_kick_unban_repair",
     "queue_run",
+    "queue_stale_apply_revoke",
     "redrive_run",
     "release_claimed_targets",
     "report_count",

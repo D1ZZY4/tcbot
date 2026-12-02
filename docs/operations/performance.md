@@ -100,9 +100,10 @@ transfer in another process from hiding behind a TTL.
 
 The enforcement worker claims at most 10 runs per tick and at most 100 targets
 per run, delivering through `fan_out()` with a 20-second per-action timeout.
-Each target has three attempts with a five-minute retry deadline; a claim whose
-worker vanished is recovered after the same 30-minute stale window that pg_cron
-uses. The notification worker claims at most 10 due card edits per tick with five
+Each target has three attempts with a five-minute retry deadline by default, or
+the server-provided flood wait; a claim whose worker vanished is recovered after
+the same 30-minute stale window that pg_cron uses. The notification worker
+claims at most 10 due card edits per tick with five
 attempts and the same retry interval. Both pause on an open circuit and admit
 one probe in half-open state.
 

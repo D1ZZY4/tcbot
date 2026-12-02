@@ -243,6 +243,65 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
                 log.exception("Could not return an immediate run to the queue")
 
 
+def _delivery_refusal(
+    action: dict[str, object], operation: str
+) -> tuple[str, bool] | None:
+    """Return the reason and expected flag when a run must not deliver."""
+    action_status = str(action.get("action_status") or "")
+    action_type = str(action.get("action_type") or "")
+    supported = (
+        (
+            operation == "apply"
+            and action_status == "active"
+            and action_type in ("ban", "mute")
+        )
+        or (
+            operation == "revoke"
+            and action_status in ("expired", "revoked")
+            and action_type in ("ban", "mute")
+        )
+        or (
+            operation == "reconcile"
+            and action_status in ("completed", "failed")
+            and action_type == "kick"
+        )
+    )
+    if not supported:
+        return (
+            f"unsupported {operation!r} run for "
+            f"{action_type!r} action in {action_status!r} state",
+            False,
+        )
+    if operation == "revoke" and bool(action.get("newer_active")):
+        return (
+            "a newer active decision of the same type supersedes this revoke",
+            True,
+        )
+    if operation == "reconcile" and bool(action.get("active_ban")):
+        return ("an active federation ban supersedes the kick repair", True)
+    return None
+
+
+def _delivery_expiry_refusal(
+    action: dict[str, object], operation: str, action_type: str
+) -> tuple[str, bool] | None:
+    """Return the reason a timed apply is no longer enforceable."""
+    if operation != "apply":
+        return None
+    expires_at = action.get("expires_at")
+    if not isinstance(expires_at, datetime):
+        return None
+    server_now = action.get("server_now")
+    if not isinstance(server_now, datetime):
+        return ("the run carries no server clock", False)
+    remaining = to_utc(expires_at) - to_utc(server_now)
+    if remaining <= timedelta(0):
+        return ("the decision expired before its delivery", True)
+    if action_type == "mute" and remaining < timedelta(seconds=30):
+        return ("the mute would reach Telegram with under 30s left", True)
+    return None
+
+
 async def _process_run(
     bot: Client,
     run: dict[str, object],
@@ -266,86 +325,22 @@ async def _process_run(
     operation = str(action.get("operation") or "")
     action_status = str(action.get("action_status") or "")
     action_type = str(action.get("action_type") or "")
-    supported = (
-        (
-            operation == "apply"
-            and action_status == "active"
-            and action_type in ("ban", "mute")
-        )
-        or (
-            operation == "revoke"
-            and action_status in ("expired", "revoked")
-            and action_type in ("ban", "mute")
-        )
-        or (
-            operation == "reconcile"
-            and action_status in ("completed", "failed")
-            and action_type == "kick"
-        )
-    )
-    if not supported:
+    refusal = _delivery_refusal(action, operation)
+    if refusal is not None:
+        reason, expected = refusal
         await moderation_delivery.cancel_run(
-            run_id,
-            error_detail=(
-                f"unsupported {operation!r} run for "
-                f"{action_type!r} action in {action_status!r} state"
-            ),
+            run_id, error_detail=reason, expected=expected
         )
         return
-    if operation == "revoke" and bool(action.get("newer_active")):
-        # * A later decision of the same type is in force. Lifting the
-        # * restriction here would undo the newer ban or mute, which is
-        # * exactly what a retried revoke after a re-ban must not do.
+    expiry_refusal = _delivery_expiry_refusal(action, operation, action_type)
+    if expiry_refusal is not None:
+        reason, expected = expiry_refusal
         await moderation_delivery.cancel_run(
-            run_id,
-            error_detail=(
-                "a newer active decision of the same type supersedes this revoke"
-            ),
-            expected=True,
-        )
-        return
-    if operation == "reconcile" and bool(action.get("active_ban")):
-        # * A kick converts a ban into a rejoin, but a federation ban now
-        # * holds the target. The repair unban would lift that ban.
-        await moderation_delivery.cancel_run(
-            run_id,
-            error_detail="an active federation ban supersedes the kick repair",
-            expected=True,
+            run_id, error_detail=reason, expected=expected
         )
         return
     expires_at = action.get("expires_at")
     expiry = expires_at if isinstance(expires_at, datetime) else None
-    # * A timed decision that ran out while its run waited is no longer in
-    # * force. Applying it would ban or mute a user after the deadline the
-    # * moderator set; the revoke run cannot undo the time already served.
-    if operation == "apply" and expiry is not None:
-        # * The clock comes from the same statement that decided the action
-        # * state, so it agrees with the views and the ledger's deadlines.
-        # * A run without that clock cannot prove the deadline has not passed.
-        server_now = action.get("server_now")
-        if not isinstance(server_now, datetime):
-            await moderation_delivery.cancel_run(
-                run_id, error_detail="the run carries no server clock"
-            )
-            return
-        remaining = to_utc(expiry) - to_utc(server_now)
-        if remaining <= timedelta(0):
-            await moderation_delivery.cancel_run(
-                run_id,
-                error_detail="the decision expired before its delivery",
-                expected=True,
-            )
-            return
-        # * Telegram treats a restriction shorter than 30 seconds as forever.
-        # * Applying a nearly expired mute would leave the user restricted
-        # * indefinitely while the database says it already ended.
-        if action_type == "mute" and remaining < timedelta(seconds=30):
-            await moderation_delivery.cancel_run(
-                run_id,
-                error_detail="the mute would reach Telegram with under 30s left",
-                expected=True,
-            )
-            return
     target_user_id = as_int(action.get("target_user_id"))
     if target_user_id <= 0:
         await moderation_delivery.cancel_run(
@@ -396,9 +391,9 @@ async def _process_run(
                 run_id,
                 target_user_id,
             )
-            await moderation_delivery.cancel_run(
-                run_id, error_detail="protected-role lookup failed before enforcement"
-            )
+            # * The role store can recover. The caller's finally returns the
+            # * claimed run to the queue, so a transient read failure must not
+            # * cancel the active decision's only durable delivery.
             return
         if protected:
             log.warning(
@@ -554,15 +549,50 @@ async def _process_run(
                 continue
             # * A settled or ownership-lost target no longer needs a release.
             in_flight.pop(as_int(target.get("id")), None)
-        if warn_clear_user:
-            landed = [
-                as_int(target.get("chat_id"))
-                for target, result in zip(targets, chunk_results, strict=True)
-                if result is None or is_benign_telegram_error(result)
-            ]
-            await _clear_landed_warns(warn_clear_user, landed)
         results.extend(chunk_results)
         processed += len(targets)
+        landed = [
+            as_int(target.get("chat_id"))
+            for target, result in zip(targets, chunk_results, strict=True)
+            if result is None or is_benign_telegram_error(result)
+        ]
+        # ! CRITICAL: a revoke can commit while this chunk is in flight. Re-read
+        # ! the action after the chunk; a stale apply must stop here, and every
+        # ! chat it already restricted needs a durable lift. The next chunk is
+        # ! never delivered on a decision that is no longer in force.
+        if operation == "apply" and landed:
+            current = await moderation_delivery.load_run_action(run_id)
+            if current is None:
+                log.error(
+                    "Enforcement run=%d lost its action after restricting %d chat(s)",
+                    run_id,
+                    len(landed),
+                )
+                await moderation_delivery.cancel_run(
+                    run_id,
+                    error_detail="the action disappeared after a delivery chunk",
+                )
+                break
+            changed = _delivery_refusal(current, operation) or _delivery_expiry_refusal(
+                current, operation, action_type
+            )
+            if changed is not None:
+                reason, expected = changed
+                log.warning(
+                    "Enforcement run=%d stopped after %d chat(s): %s",
+                    run_id,
+                    len(landed),
+                    reason,
+                )
+                await _queue_stale_apply_revoke(
+                    run_id, as_int(action.get("action_id")), landed
+                )
+                await moderation_delivery.cancel_run(
+                    run_id, error_detail=reason, expected=expected
+                )
+                break
+        if warn_clear_user:
+            await _clear_landed_warns(warn_clear_user, landed)
         # * A short claim means no more targets of this run are available
         # * right now, so there is nothing left to deliver in later chunks.
         if len(targets) < chunk_size:
@@ -720,6 +750,29 @@ async def _clear_landed_warns(user_id: int, chat_ids: list[int]) -> None:
         raise
     except Exception:
         log.exception("Warn cleanup failed for user=%d after enforcement", user_id)
+
+
+async def _queue_stale_apply_revoke(
+    run_id: int, action_id: int, chat_ids: Sequence[int]
+) -> None:
+    """Queue a durable lift for chats a superseded apply already restricted.
+
+    The apply and the revoke are separate runs, so a revoke that commits while
+    a chunk is in flight can be overtaken by that chunk. This is the repair
+    path for the chats the stale chunk reached; it is idempotent per apply run.
+    """
+    try:
+        await moderation_delivery.queue_stale_apply_revoke(
+            action_id, chat_ids, token=str(run_id)
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception(
+            "Could not queue a corrective revoke for run=%d action=%d",
+            run_id,
+            action_id,
+        )
 
 
 async def _close_repaired_kick(action_id: int) -> None:

@@ -758,11 +758,11 @@ async def test_a_target_promoted_to_owner_is_not_enforced(
 
 
 @pytest.mark.asyncio
-async def test_an_unresolved_role_refuses_the_apply_run(
+async def test_an_unresolved_role_defers_the_apply_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A failed role read must fail closed instead of banning blindly."""
-    cancelled: list[tuple[int, str]] = []
+    """A failed role read must fail closed without losing the durable run."""
+    deferred: list[int] = []
 
     async def _claim_run(run_id: int) -> dict[str, object] | None:
         return {"id": 1, "action_id": 2, "operation": "apply"}
@@ -779,10 +779,9 @@ async def test_an_unresolved_role_refuses_the_apply_run(
     async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
         raise AssertionError("no enforcement target may be claimed")
 
-    async def _cancel(
-        run_id: int, *, error_detail: str, expected: bool = False
-    ) -> None:
-        cancelled.append((run_id, error_detail))
+    async def _defer(run_ids: list[int]) -> int:
+        deferred.extend(run_ids)
+        return len(run_ids)
 
     async def _broken_role(_user_id: int, *, fresh: bool = False) -> bool:
         raise RuntimeError("role store unavailable")
@@ -790,15 +789,14 @@ async def test_an_unresolved_role_refuses_the_apply_run(
     monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
     monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
     monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
-    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
     monkeypatch.setattr(db.users_roles, "is_owner", _broken_role)
 
     bot = _FakeBot()
     await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
 
     assert bot.banned == []
-    assert len(cancelled) == 1
-    assert "lookup failed" in cancelled[0][1]
+    assert deferred == [1]
 
 
 def _wire_apply(
@@ -970,6 +968,86 @@ def test_an_apply_that_outlived_its_deadline_is_cancelled(
     assert cancelled == [1]
     assert claimed == []
     assert bot.restricted == []
+
+
+def test_a_stale_apply_repairs_the_chats_it_already_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A revoke that lands mid-run must stop the apply and lift its chats.
+
+    The apply and the revoke are separate runs, so the chunk that was already
+    in flight can land after the revoke committed. The post-chunk read sees the
+    new action state, queues a durable corrective revoke for the landed chats,
+    and never claims the next chunk.
+    """
+    loads = 0
+    repaired: list[tuple[int, list[int], str]] = []
+    cancelled: list[tuple[int, str]] = []
+    claimed: list[int] = []
+
+    async def _requeue(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _claim_runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "apply"}]
+
+    async def _load(run_id: int) -> dict[str, object]:
+        nonlocal loads
+        loads += 1
+        return {
+            "action_id": 2,
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active" if loads == 1 else "revoked",
+            "operation": "apply",
+            "expires_at": None,
+            "server_now": datetime.now(UTC),
+        }
+
+    async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        claimed.append(run_id)
+        return [{"id": 3, "chat_id": -100, "attempt_count": 0}]
+
+    async def _complete(target_id: int, **kwargs: Any) -> bool:
+        return True
+
+    async def _repair(action_id: int, chat_ids: Any, *, token: str) -> int:
+        repaired.append((action_id, list(chat_ids), token))
+        return 5
+
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
+        cancelled.append((run_id, error_detail))
+
+    async def _defer(run_ids: list[int]) -> int:
+        return len(run_ids)
+
+    async def _release(pairs: Any) -> int:
+        return 0
+
+    async def _fan_out(coros: Any, **kwargs: Any) -> list[Any]:
+        return [await coro for coro in coros]
+
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "queue_stale_apply_revoke", _repair)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
+    monkeypatch.setattr(moderation_delivery, "release_claimed_targets", _release)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
+    bot = _FakeBot()
+
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
+
+    assert bot.banned == [(-100, 9)]
+    assert claimed == [1]
+    assert repaired == [(2, [-100], "1")]
+    assert len(cancelled) == 1
+    assert "unsupported 'apply' run" in cancelled[0][1]
 
 
 def test_a_mute_with_under_30s_left_is_cancelled(

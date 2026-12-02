@@ -209,7 +209,7 @@ stateDiagram-v2
     Running --> Skipped: benign Telegram refusal
     Running --> Failed: transient failure with attempts remaining
     Running --> Terminal: permanent failure or attempts exhausted
-    Failed --> Queued: after five minute retry deadline or stale requeue
+    Failed --> Queued: after its retry deadline or stale requeue
     Succeeded --> [*]
     Skipped --> [*]
     Terminal --> [*]
@@ -218,9 +218,13 @@ stateDiagram-v2
 An OPEN circuit pauses the worker entirely so no attempt is burned without a
 delivery; a HALF_OPEN circuit claims a single probe. Claims are sized by the
 breaker's `admission_headroom` and delivered in chunks so a mid-batch opening
-cannot skip a claimed target. Each target has three attempts. `_record_target()`
+cannot skip a claimed target. After each chunk the worker re-reads the action; if
+a revoke or expiry committed while the chunk was in flight, it stops before the
+next chunk, queues a durable corrective revoke for the chats the chunk reached,
+and cancels the apply run. Each target has three attempts. `_record_target()`
 appends an attempt row and moves the target to `succeeded`, `skipped`, or
-`failed` with a five-minute retry deadline. A refusal from a demoted bot or lost
+`failed` with a retry deadline: five minutes by default, or the flood wait
+Telegram asks for. A refusal from a demoted bot or lost
 membership is a permanent failure with no retry deadline, so it stays visible
 for operator repair. `redrive_run()` lets an operator bring failed targets
 forward without creating a new decision. Full detail is in
