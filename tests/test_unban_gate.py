@@ -83,6 +83,25 @@ async def test_a_no_op_demote_blocks_a_surviving_role(
 
 
 @pytest.mark.asyncio
+async def test_a_no_op_demote_blocks_a_surviving_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target that became Owner cannot be demoted, so the unban fails closed."""
+
+    async def _noop(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
+    async def _role(*_args: Any, **_kwargs: Any) -> str | None:
+        return "owner"
+
+    monkeypatch.setattr(demote_actions.Demote, "execute", _noop)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    verdict = await demote_actions.demote_before_unban(*_ARGS)
+    assert verdict is demote_actions.UnbanGate.ROLE_SURVIVED
+
+
+@pytest.mark.asyncio
 async def test_a_no_op_demote_with_no_role_proceeds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

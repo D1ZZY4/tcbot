@@ -246,7 +246,7 @@ async def demote_before_enforcement(
         )
         return target_role
     try:
-        await Demote.execute(
+        removed = await Demote.execute(
             bot,
             target_id,
             target_fname or str(target_id),
@@ -263,6 +263,32 @@ async def demote_before_enforcement(
             target_role,
         )
         return None
+    if not removed:
+        # * The role changed during the proof window, so the conditional
+        # * demote cleared no row. Re-read the live role and return it: a
+        # * target that became Owner must still be refused, and a different
+        # * staff role must not be logged as removed.
+        try:
+            live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+        except Exception:
+            log.exception(
+                "Live role re-read failed after no-op demote for target=%d", target_id
+            )
+            return target_role
+        if live_role == "owner":
+            log.warning(
+                "Pre-%s found the target %d is the Owner; the role is protected",
+                trigger,
+                target_id,
+            )
+            return "owner"
+        log.warning(
+            "Demote before %s was a no-op for target %d (role now %s); proceeding",
+            trigger,
+            target_id,
+            live_role,
+        )
+        return live_role
     log.info(
         "Demoted target %d (role=%s) before %s fan-out; "
         "proof-collection TOCTOU window closed",
@@ -320,7 +346,7 @@ async def demote_before_unban(
             "Live role re-read failed after no-op demote for target=%d", target_id
         )
         live_role = target_role
-    if live_role in db.users_roles.STAFF_ROLES:
+    if live_role in db.users_roles.STAFF_ROLES or live_role == "owner":
         log.warning(
             "Unban blocked: demote was a no-op but target=%d still holds role=%s",
             target_id,

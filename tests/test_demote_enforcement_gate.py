@@ -108,6 +108,46 @@ def test_success_passes_trigger_through(monkeypatch: pytest.MonkeyPatch) -> None
     assert calls == ["kick"]
 
 
+def test_a_no_op_demote_reports_the_live_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target that became Owner during the proof window must still be refused."""
+    roles = iter(("admin", "owner"))
+
+    async def _read(user_id: int, *, fresh: bool = False) -> str | None:
+        return next(roles)
+
+    async def _execute(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _read)
+    monkeypatch.setattr(Demote, "execute", staticmethod(_execute))
+    result = asyncio.run(
+        demote_before_enforcement(object(), 9, "Target", trigger="ban")  # type: ignore[arg-type]
+    )
+    assert result == "owner"
+
+
+def test_a_no_op_demote_reports_a_different_staff_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A changed staff role is returned instead of the role that was not removed."""
+    roles = iter(("admin", "moderator"))
+
+    async def _read(user_id: int, *, fresh: bool = False) -> str | None:
+        return next(roles)
+
+    async def _execute(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _read)
+    monkeypatch.setattr(Demote, "execute", staticmethod(_execute))
+    result = asyncio.run(
+        demote_before_enforcement(object(), 9, "Target", trigger="mute")  # type: ignore[arg-type]
+    )
+    assert result == "moderator"
+
+
 def test_enforcement_dm_uses_the_localized_verb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
