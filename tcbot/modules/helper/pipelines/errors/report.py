@@ -503,7 +503,7 @@ async def _ship_throttled(payload: dict[str, Any]) -> None:
         _sent_in_window += 1
         reserved_window = _send_window_start
 
-    from tcbot.modules.helper.rich.block import html_message  # noqa: PLC0415
+    from tcbot.modules.helper.rich.block import text_message  # noqa: PLC0415
     from tcbot.modules.helper.rich.send_msg import send_rich  # noqa: PLC0415
 
     if summary is not None:
@@ -511,7 +511,7 @@ async def _ship_throttled(payload: dict[str, Any]) -> None:
             await send_rich(
                 _bot,
                 _chat_id,
-                html_message(summary),
+                text_message(summary),
                 message_thread_id=_thread_id,
             )
         except Exception as exc:

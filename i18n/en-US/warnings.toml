@@ -25,7 +25,7 @@ body = """
 
 */tcunwarn*: removes the user's most recent warning in the current group.
 
-*/warns*: shows the current warning count and full list of reasons.
+*/warns*: shows the current warning count, the most recent reasons, and a short preview of long reasons.
 
 */resetwarns*: clears all warnings for a user in the current group at once, without triggering the ban threshold."""
 

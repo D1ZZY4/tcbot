@@ -15,7 +15,7 @@ from tcbot.modules.helper.rich.block import (
     _input_rich,
     _message_with_buttons,
     degrade_mention_buttons,
-    html_message,
+    text_message,
 )
 from tcbot.utils.logger import get_logger
 
@@ -96,11 +96,16 @@ async def send_text(
     reply_markup: Any | None = None,
     message_thread_id: int | None = None,
 ) -> Message:
-    """Send text as a rich message, keeping the transport decision here."""
+    """Send a rendered fragment as a rich message.
+
+    The fragment is converted by the shared block renderer, so a multi-line
+    notice keeps its paragraphs and lists. Already-structured rich HTML is
+    returned unchanged.
+    """
     return await send_rich(
         bot,
         chat_id,
-        html_message(text),
+        text_message(text),
         reply_markup=reply_markup,
         message_thread_id=message_thread_id,
     )

@@ -15,7 +15,7 @@ from tcbot import cfg
 from tcbot.modules.helper.rich.block import (
     _markup_has_buttons,
     _message_with_buttons,
-    html_message,
+    text_message,
 )
 from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.send_msg import deliver_rich, send_rich
@@ -145,7 +145,7 @@ async def safe_edit(
 ) -> None:
     """Edit a message as a rich message; swallow harmless not-modified errors."""
     payload = _message_with_buttons(
-        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+        text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)
     if clear_markup:
@@ -172,7 +172,7 @@ async def safe_edit_cb(
 ) -> bool:
     """Edit a callback-query message, returning whether the edit landed."""
     payload = _message_with_buttons(
-        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+        text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)
     if clear_markup:
@@ -203,7 +203,7 @@ async def safe_edit_message(
     if chat_id is None or message_id is None:
         return False
     payload = _message_with_buttons(
-        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+        text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)
     if clear_markup:
@@ -378,7 +378,7 @@ async def send_log(
     return await send_rich(
         bot,
         chat_id,
-        html_message(text),
+        text_message(text),
         message_thread_id=thread_id,
         reply_markup=reply_markup,
     )

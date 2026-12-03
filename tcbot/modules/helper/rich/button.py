@@ -414,7 +414,10 @@ def button_from_cell(cell: dict[str, object]) -> str | None:
     sent instead.
     """
     label = cell.get("text")
-    if not isinstance(label, str):
+    # * Telegram rejects a button without a label, and conversion is
+    # * all-or-nothing, so one empty cell drops the keyboard instead of
+    # * failing the whole message later.
+    if not isinstance(label, str) or not label:
         return None
     data = cell.get("callback_data")
     is_callback = isinstance(data, str) and bool(data)

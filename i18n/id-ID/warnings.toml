@@ -25,7 +25,7 @@ body = """
 
 */tcunwarn*: menghapus peringatan terbaru pengguna di grup ini.
 
-*/warns*: menampilkan jumlah peringatan dan daftar lengkap alasannya.
+*/warns*: menampilkan jumlah peringatan, alasan terbaru, dan pratinjau singkat untuk alasan yang panjang.
 
 */resetwarns*: menghapus semua peringatan pengguna di grup ini sekaligus, tanpa memicu ambang ban."""
 

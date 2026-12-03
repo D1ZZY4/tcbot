@@ -20,6 +20,7 @@ from pyrogram.types import InputRichMessage
 
 from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.formats import divider
+from tcbot.modules.helper.rich.table import table
 from tcbot.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -36,7 +37,8 @@ _MENTION_BUTTON = re.compile(
     r'<tg-button type="url" url="tg://user\?id=\d+"[^>]*>(?P<label>.*?)</tg-button>',
     re.DOTALL,
 )
-_EMPTY_BUTTON_ROW = re.compile(r"<tg-button-row[^>]*>\s*</tg-button-row>")
+_BUTTON_ROW = re.compile(r"(<tg-button-row[^>]*>)(.*?)(</tg-button-row>)", re.DOTALL)
+_BUTTON = re.compile(r"<tg-button\b.*?</tg-button>", re.DOTALL)
 _BLOCK_TAGS = (
     "<p>",
     # * Bot API RichBlockAnchor: a standalone <a name> is a block, not a
@@ -91,6 +93,18 @@ def html_message(
 def blocks_message(blocks: list[dict[str, Any]]) -> dict[str, Any]:
     """Build a rich message payload from explicit block objects."""
     return {"blocks": blocks}
+
+
+def text_message(text: str) -> dict[str, Any]:
+    """Build a rich payload from a newline-separated rendered fragment.
+
+    Transports use this instead of ``html_message(text)`` so a multi-line
+    notice becomes real paragraphs and lists. Structured markup already
+    carrying a block tag is returned unchanged by :func:`blocks`.
+    Command-looking lines stay paragraphs here; only the help renderer opts
+    into the command table.
+    """
+    return html_message(blocks(text, command_table=False))
 
 
 def _markup_has_buttons(reply_markup: Any | None) -> bool:
@@ -162,10 +176,31 @@ def degrade_mention_buttons(message: dict[str, Any]) -> dict[str, Any] | None:
     )
     if not replaced:
         return None
-    degraded = _EMPTY_BUTTON_ROW.sub("", degraded)
+    degraded = _clean_degraded_button_rows(degraded)
     payload = dict(message)
     payload["html"] = degraded
     return payload
+
+
+def _clean_degraded_button_rows(html_value: str) -> str:
+    """Keep only rich button children inside a button row.
+
+    Replacing a refused mention button with its label can leave plain text
+    inside a ``<tg-button-row>``, which Telegram does not accept there. A row
+    that still carries another button keeps that button and moves the loose
+    label before the row; a row left with no button becomes that plain label.
+    """
+
+    def _clean(match: re.Match[str]) -> str:
+        inner = match.group(2)
+        buttons = _BUTTON.findall(inner)
+        loose = _BUTTON.sub("", inner).strip()
+        if not buttons:
+            return loose
+        row = f"{match.group(1)}{''.join(buttons)}{match.group(3)}"
+        return f"{loose}{row}" if loose else row
+
+    return _BUTTON_ROW.sub(_clean, html_value)
 
 
 def _alias_cell(remainder: str) -> tuple[str, bool]:
@@ -182,22 +217,24 @@ def blocks(
     detail_header: str = "Details",
     caption: str | None = None,
     table_header: bool = True,
+    command_table: bool = True,
 ) -> str:
     """Render a newline-separated rich fragment as rich block markup.
 
-    Command lines become a two-column table and ``- `` lines a rich bullet
-    list. A consecutive 1..n run of ``1. `` lines becomes an ordered list; a
-    numbered record with indented field lines becomes one paragraph per record,
-    keeping its number and joining the fields with ``<br/>``. Every other line
-    is its own paragraph. ``table_header=False`` omits the column header row
-    for read-only views that already carry a title.
+    Command lines become a two-column table when ``command_table`` is set;
+    ``- `` lines become a rich bullet list. A consecutive 1..n run of ``1. ``
+    lines becomes an ordered list; a numbered record with indented field lines
+    becomes one paragraph per record, keeping its number and joining the
+    fields with ``<br/>``. Every other line is its own paragraph.
+    ``table_header=False`` omits the column header row for read-only views
+    that already carry a title.
     """
     if any(tag in text for tag in _BLOCK_TAGS):
         return text
     if "\n" not in text and not (
         _BULLET_LINE.match(text)
         or _ORDERED_LINE.match(text)
-        or _COMMAND_LINE.match(text)
+        or (command_table and _COMMAND_LINE.match(text))
     ):
         return text
 
@@ -241,14 +278,15 @@ def blocks(
         if not commands:
             return
         header = alias_header if any_alias else detail_header
-        cap = f"<caption>{caption}</caption>" if caption else ""
-        rows = "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in commands)
-        head = (
-            f"<tr><th>{command_header}</th><th>{header}</th></tr>"
-            if table_header
-            else ""
+        headers = [command_header, header] if table_header else []
+        parts.append(
+            table(
+                headers,
+                [[a, b] for a, b in commands],
+                title=caption,
+                raw_cells=True,
+            )
         )
-        parts.append(f"<table bordered>{cap}{head}{rows}</table>")
         commands.clear()
         any_alias = False
 
@@ -264,7 +302,7 @@ def blocks(
         if ordered and raw[:1].isspace():
             ordered[-1][1].append(line)
             continue
-        command = _COMMAND_LINE.match(line)
+        command = _COMMAND_LINE.match(line) if command_table else None
         if command:
             flush_bullets()
             flush_ordered()
@@ -294,4 +332,10 @@ def blocks(
     return "".join(parts)
 
 
-__all__ = ["blocks", "blocks_message", "degrade_mention_buttons", "html_message"]
+__all__ = [
+    "blocks",
+    "blocks_message",
+    "degrade_mention_buttons",
+    "html_message",
+    "text_message",
+]

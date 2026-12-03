@@ -111,7 +111,7 @@ def test_table_cells_match_kurigram_table_cell_options() -> None:
         align="right",
         valign="middle",
     )
-    html = rich_table.table(["H"], [[total, "v"]], raw_cells=True)
+    html = rich_table.table(["A", "B", "C"], [[total, "v"]], raw_cells=True)
 
     assert (
         '<th colspan="2" rowspan="3" align="right" valign="middle">Total</th>' in html
@@ -326,7 +326,7 @@ def test_text_blocks_renders_alias_commands_as_a_table() -> None:
         "<code>/tcdemote</code> <code>/tcd</code>",
         command_header="Command",
         alias_header="Alias",
-        caption="Commands &amp; Aliases",
+        caption="Commands & Aliases",
     )
     assert html.startswith("<table bordered><caption>Commands &amp; Aliases</caption>")
     assert "<th>Command</th><th>Alias</th>" in html

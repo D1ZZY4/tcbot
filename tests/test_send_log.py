@@ -68,6 +68,23 @@ async def test_send_log_forwards_the_reply_markup(
     assert '<tg-button type="callback_data"' in bot.calls[0][1]
 
 
+async def test_send_log_renders_multiline_notices_as_rich_blocks(
+    _logs_destination: tuple[int, int],
+) -> None:
+    """A joined log fragment keeps its paragraphs and lists at the transport."""
+    bot = _FakeBot()
+    await send_log(
+        bot,  # type: ignore[arg-type]
+        "Action complete\n- target: 42\n- result: ok",
+    )
+
+    text = bot.calls[0][1]
+    assert "<p>Action complete</p>" in text
+    assert "<ul>" in text
+    assert text.count("<li>") == 2
+    assert "\n" not in text
+
+
 def test_send_log_has_no_parse_mode(_logs_destination: tuple[int, int]) -> None:
     """The rich transport owns formatting; a parse mode is not accepted."""
     assert "parse_mode" not in inspect.signature(send_log).parameters

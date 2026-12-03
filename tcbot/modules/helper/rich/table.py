@@ -121,8 +121,28 @@ def table(
 
     # * A malformed table can fail the whole rich message at Telegram. Reject
     # * an over-wide grid here, where the caller can fix it, instead of late.
-    if width(headers) > _MAX_COLUMNS or any(width(row) > _MAX_COLUMNS for row in rows):
+    data_rows = [row for row in rows if row]
+    if width(headers) > _MAX_COLUMNS or any(
+        width(row) > _MAX_COLUMNS for row in data_rows
+    ):
         raise ValueError(f"A rich table holds at most {_MAX_COLUMNS} columns")
+    # * Telegram lays a rich table out as a rectangular grid. A row that does
+    # * not fill the same columns silently shifts every later cell, so the
+    # * caller is told here instead of shipping a broken table. A rowspan
+    # * grid cannot be validated by summing one row, so those tables are left
+    # * to the caller instead of being rejected.
+    grid_width = width(headers) or (width(data_rows[0]) if data_rows else 0)
+    has_rowspan = any(
+        isinstance(cell, TableCell) and cell.rowspan > 1
+        for row in (headers, *data_rows)
+        for cell in row
+    )
+    if (
+        grid_width
+        and not has_rowspan
+        and any(width(row) != grid_width for row in data_rows)
+    ):
+        raise ValueError(f"A rich table row must span {grid_width} columns")
 
     parts = [f"<table{flags}>"]
     if title:

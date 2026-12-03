@@ -21,7 +21,7 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
     is_forbidden,
     is_invalid_button_user,
 )
-from tcbot.modules.helper.rich.block import html_message
+from tcbot.modules.helper.rich.block import text_message
 from tcbot.modules.helper.rich.edit_msg import edit_rich
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
@@ -291,7 +291,7 @@ async def _process_task(
                     bot,
                     chat_id,
                     message_id,
-                    html_message(text),
+                    text_message(text),
                     # * An explicit empty keyboard is required to strip the
                     # * Approve/Reject buttons from a decided card.
                     clear_markup=True,

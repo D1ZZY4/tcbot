@@ -38,7 +38,7 @@ def test_no_parse_mode_outside_none() -> None:
 # * rich/reply_msg.py, or rich/edit_msg.py. A module that reaches into a
 # * low-level send silently abandons rich buttons and rich blocks.
 _RAW_TRANSPORT = re.compile(
-    r"\.(?:send_message|send_rich_message|reply_text|reply_rich|edit_text|"
+    r"\.(?P<method>send_message|send_rich_message|reply_text|reply_rich|edit_text|"
     r"edit_message_text|edit_message_reply_markup|edit_message_caption|"
     r"send_photo|send_video|send_document|send_animation|send_media_group|"
     r"send_voice|send_audio|send_sticker|send_web_page|send_checklist|"
@@ -46,18 +46,27 @@ _RAW_TRANSPORT = re.compile(
     r"send_inline_bot_result|send_story|forward|forward_messages|"
     r"forward_media_group|copy_message|copy_media_group|copy_story)\s*\("
 )
-_RICH_OWNERS = frozenset(
-    {"send_msg.py", "reply_msg.py", "edit_msg.py", "forward_msg.py"}
-)
+# * A rich owner may call only the rich method it owns. Keeping the allowlist
+# * per file stops a future native send from hiding behind an owner filename.
+_RICH_OWNER_METHODS: dict[str, frozenset[str]] = {
+    "send_msg.py": frozenset({"send_rich_message"}),
+    "reply_msg.py": frozenset({"reply_rich"}),
+    "edit_msg.py": frozenset(
+        {"edit_message_text", "edit_text", "edit_message_reply_markup"}
+    ),
+    "forward_msg.py": frozenset({"forward"}),
+}
 
 
 def test_no_raw_message_transport_calls_outside_rich_owners() -> None:
     offenders: list[str] = []
     for path in sorted(_python_files()):
-        if path.name in _RICH_OWNERS and path.parent.name == "rich":
-            continue
+        allowed = (
+            _RICH_OWNER_METHODS.get(path.name) if path.parent.name == "rich" else None
+        )
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if _RAW_TRANSPORT.search(line):
+            match = _RAW_TRANSPORT.search(line)
+            if match and (allowed is None or match.group("method") not in allowed):
                 offenders.append(f"{path}:{lineno}: {line.strip()}")
     assert not offenders, "raw message transports: " + ", ".join(offenders)
 
@@ -151,9 +160,6 @@ _DELIVERY_METHODS = frozenset(
         "forward_media_group",
     }
 )
-_RICH_OWNERS = frozenset(
-    {"send_msg.py", "reply_msg.py", "edit_msg.py", "forward_msg.py"}
-)
 
 
 def _called_method(node: ast.Call) -> str | None:
@@ -173,14 +179,17 @@ def _called_method(node: ast.Call) -> str | None:
 def test_only_rich_owner_modules_call_delivery_methods() -> None:
     offenders: list[str] = []
     for path in sorted(_python_files()):
-        if path.parent.name == "rich" and path.name in _RICH_OWNERS:
-            continue
+        allowed = (
+            _RICH_OWNER_METHODS.get(path.name) if path.parent.name == "rich" else None
+        )
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             method = _called_method(node)
-            if method in _DELIVERY_METHODS:
+            if method in _DELIVERY_METHODS and (
+                allowed is None or method not in allowed
+            ):
                 offenders.append(f"{path}:{node.lineno}: {method}")
     assert not offenders, "delivery calls outside rich owners: " + ", ".join(offenders)
 
@@ -262,7 +271,7 @@ def test_keyboards_are_constructed_only_in_owned_packages() -> None:
 
 def test_rich_payloads_are_not_built_with_fstrings() -> None:
     """Dynamic markup must go through escaping builders, not string assembly."""
-    builders = frozenset({"html_message", "blocks", "blocks_message"})
+    builders = frozenset({"html_message", "blocks", "blocks_message", "text_message"})
     offenders: list[str] = []
     for path in sorted(_python_files()):
         tree = ast.parse(path.read_text(encoding="utf-8"))

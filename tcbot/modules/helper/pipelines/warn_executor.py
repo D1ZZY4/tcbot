@@ -24,6 +24,7 @@ from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t, user_ref
@@ -31,6 +32,10 @@ from tcbot.utils.logger import get_logger
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
 log = get_logger(__name__)
+
+# * Each warning row is a one-line preview; the role, count, and reason all
+# * stay readable while 50 records remain far below the rich-message limit.
+_WARN_REASON_PREVIEW_LEN: int = 300
 
 # ────────────────────────── Warn executor ───────────────────────── #
 
@@ -774,16 +779,25 @@ async def execute_warnlist(
     )
     lines = [header]
     for i, w in enumerate(warns, 1):
+        stored_reason = " ".join(str(w.get("reason") or "").split())
+        reason = (
+            truncate(stored_reason, _WARN_REASON_PREVIEW_LEN)
+            if stored_reason
+            else Safe(t("warnings.list.no_reason", locale))
+        )
         lines.append(
             t(
                 "warnings.list.item",
                 locale,
                 i=i,
-                reason=w.get("reason", "")
-                or Safe(t("warnings.list.no_reason", locale)),
+                reason=reason,
             )
         )
-    await reply_rich(msg, "\n".join(lines), log_label="execute_warnlist")
+    # * The transport converts a newline-separated fragment into rich blocks,
+    # * so consecutive numbered rows become one ordered list.
+    await reply_rich(
+        msg, "\n".join(line.strip() for line in lines), log_label="execute_warnlist"
+    )
 
 
 async def execute_resetwarns(
