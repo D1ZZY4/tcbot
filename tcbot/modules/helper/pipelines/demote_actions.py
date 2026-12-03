@@ -15,6 +15,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import messages
 from tcbot.modules.helper.extraction import sync_user_identity
+from tcbot.modules.helper.guards import outranks
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.messages import send_log, send_text
 from tcbot.modules.helper.pipelines.errors.exceptions import is_forbidden
@@ -271,6 +272,33 @@ async def demote_before_enforcement(
             target_id,
         )
         return target_role
+    # * A moderator can be demoted or promoted in the window between the
+    # * caller's fresh rank check and this read. The helper may only remove a
+    # * role the acting executor still outranks; otherwise it leaves the role
+    # * untouched and the caller's post-demote gate refuses the enforcement.
+    # * System paths (join enforcement, the delivery worker, connect replay)
+    # * pass executor_id=0 and keep the Owner-only protection.
+    if executor_id > 0:
+        try:
+            executor_role = await db.users_roles.get_effective_role(
+                executor_id, fresh=True
+            )
+        except Exception:
+            log.exception(
+                "Pre-%s executor role lookup failed for %d; refusing the demote",
+                trigger,
+                executor_id,
+            )
+            return target_role
+        if not outranks(executor_role, target_role):
+            log.warning(
+                "Pre-%s refused: executor=%d no longer outranks target=%d role=%s",
+                trigger,
+                executor_id,
+                target_id,
+                target_role,
+            )
+            return target_role
     try:
         removed = await Demote.execute(
             bot,
