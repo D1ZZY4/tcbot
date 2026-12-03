@@ -30,13 +30,17 @@ groups), then the community default, then `en-US`. Resolution never raises. See
 ## Bounded dispatch and breakers
 
 `fan_out(coros, max_concurrent=10)` runs Telegram calls concurrently under a
-semaphore and integrates the Telegram breaker. While the circuit is `OPEN`, a
+per-call semaphore plus one process-wide gate, and integrates the Telegram
+breaker. The gate belongs to the event loop, so concurrent fan-outs from
+commands, the enforcement worker, and the review-card sweep share the same
+ten in-flight calls. While the circuit is `OPEN`, a
 slot is skipped with `CircuitOpenError` instead of firing a call that would time
 out; the unused coroutine is closed. `BadRequest` is an API refusal and does not
 count as a failure, while Kurigram's `Timedout` and `Timeout`, `OSError`, and
 builtin `TimeoutError` do. Cancellation always propagates.
-`gather_bounded()` provides the same
-concurrency bound for pure database bursts without breaker interaction.
+`gather_bounded()` serves pure database bursts without breaker interaction. Its
+default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at
+five, and leaves at least one connection for an interactive handler.
 
 Both breakers use `failure_threshold = 5` and `recovery_timeout = 60` seconds.
 `HALF_OPEN` admits a single probe. A probe that reaches the service closes the

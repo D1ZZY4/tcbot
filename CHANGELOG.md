@@ -130,6 +130,7 @@ start.
 - **The transport guide distinguishes step lists from numbered records** (`docs/flows/transport.md`): the block-conversion table now states when a consecutive run becomes an ordered list and when a paginated history renders one paragraph per record.
 - **The statistics and mention guides match the redesigned lists** (`docs/flows/statistics.md`, `docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): the user, ban, search, and staff panes are titled tables with a footer, and a private-chat mention uses a username link or plain text instead of a refused profile button.
 - **The configuration reference explains a sleeping hosted cache** (`docs/reference/configuration.md`): `REDIS_URL` notes that a provider-slept database degrades to L1 and that the startup log carries the provider response.
+- **The runtime guides describe the shared Telegram gate and pool-sized bursts** (`docs/architecture/runtime.md`, `docs/flows/ratelimit.md`, `docs/operations/performance.md`): fan-out shares one process-wide gate per event loop, and `gather_bounded()` derives its default from the configured connection pool instead of reusing the Telegram limit.
 
 ## Releases
 

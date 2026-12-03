@@ -35,10 +35,11 @@ not resolve its peer through PostgreSQL again.
 
 Federation-wide Telegram work goes through `fan_out(coros, max_concurrent=10)`.
 Telegram allows roughly 30 messages per second globally, so ten concurrent
-calls are safe. The dispatcher admits slots lazily through a semaphore,
-integrates the Telegram circuit breaker, and always propagates cancellation.
-`gather_bounded()` provides the same limit for pure database bursts without
-touching the breaker.
+calls are safe. The dispatcher admits slots lazily through a per-call semaphore
+and one process-wide gate, integrates the Telegram circuit breaker, and always
+propagates cancellation. `gather_bounded()` serves pure database bursts without
+touching the breaker; its default limit is sized from the configured connection
+pool, capped at five, and leaves one connection for interactive handlers.
 
 `count_transient_errors()` and friends turn the result list into operator
 counts for moderation. There, benign refusals such as `USER_NOT_PARTICIPANT`

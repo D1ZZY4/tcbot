@@ -146,8 +146,8 @@ bounds concurrency and integrates the breaker.
 
 | Item | Value |
 |---|---|
-| `fan_out` default `_MAX_CONCURRENT` | 10 concurrent Telegram calls (Telegram allows roughly 30 messages per second globally) |
-| `gather_bounded` | Same bounded contract for pure database bursts, with no circuit interaction |
+| `fan_out` default `_MAX_CONCURRENT` | 10 concurrent Telegram calls per call, shared through one process-wide gate per event loop (Telegram allows roughly 30 messages per second globally) |
+| `gather_bounded` | Pure database bursts with no circuit interaction; the default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at five, and leaves one connection free |
 | `telegram` breaker | `failure_threshold = 5`, `recovery_timeout = 60.0` s |
 | `postgres` breaker | `failure_threshold = 5`, `recovery_timeout = 60.0` s |
 | Breaker states | `CLOSED`, `OPEN`, `HALF_OPEN` (one probe in flight) |
