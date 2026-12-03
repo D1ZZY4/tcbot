@@ -200,17 +200,18 @@ class _AsyncRateLimiter:
 async def _is_exempt(uid: int) -> bool:
     """Return True when ``uid`` is the current Owner (exempt from rate limits).
 
-    A fresh read is required: the owner cache is process-local, so a transfer
-    in another process would otherwise keep exempting the former Owner here
-    until this process's 300 s cache expires. A sync compare against the
-    configured initial owner is deliberately NOT used as a fast path either:
-    after a transfer the initial owner is no longer the Owner, and a stale
-    compare would exempt them forever. Fail-closed: any lookup failure
-    (including no owner row yet) means not exempt, so an outage never silently
-    disables throttling. Cancellation propagates.
+    The owner id is read through the shared two-level cache. A throttle
+    exemption is not an authorization decision: if a transfer is still inside
+    the 300 s owner TTL, the former Owner can only stay unthrottled briefly,
+    while every real authorization gate re-reads the role fresh. Using the
+    cached path keeps one database round trip off every command and callback.
+
+    Fail-closed: any lookup failure (including no owner row yet) means not
+    exempt, so an outage never silently disables throttling. Cancellation
+    propagates.
     """
     try:
-        owner_id = await db.users_roles.get_owner_id(fresh=True)
+        owner_id = await db.users_roles.get_owner_id()
     except asyncio.CancelledError:
         raise
     except Exception as exc:
