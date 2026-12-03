@@ -463,7 +463,6 @@ _SEND_BUDGET: int = 20
 _SEND_WINDOW: float = 60.0
 _send_window_start: float = 0.0
 _sent_in_window: int = 0
-_suppressed_in_window = 0
 # * Deliveries run as separate tasks on one loop, and the reporter also
 # * accepts cross-thread hand-off. The window counters are read and reserved
 # * under this lock so concurrent reports cannot claim the same budget slot.
@@ -504,10 +503,8 @@ async def _ship_throttled(payload: dict[str, Any]) -> None:
         _sent_in_window += 1
         reserved_window = _send_window_start
 
-    from tcbot.modules.helper.rich.send_msg import (  # noqa: PLC0415
-        html_message,
-        send_rich,
-    )
+    from tcbot.modules.helper.rich.block import html_message  # noqa: PLC0415
+    from tcbot.modules.helper.rich.send_msg import send_rich  # noqa: PLC0415
 
     if summary is not None:
         try:
