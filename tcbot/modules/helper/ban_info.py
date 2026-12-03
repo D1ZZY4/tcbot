@@ -115,14 +115,38 @@ async def build_ban_detail(
         Safe(time_str),
     ]
     rows = [
-        [rich_bold(t("checking.ban_info.table.user", locale)), identity_items[0]],
-        [rich_bold(t("checking.ban_info.table.user_id", locale)), identity_items[1]],
-        [rich_bold(t("checking.ban_info.table.banned_by", locale)), actor_items[0]],
-        [rich_bold(t("checking.ban_info.table.admin_id", locale)), actor_items[1]],
-        [rich_bold(t("checking.ban_info.table.reason", locale)), detail_items[0]],
-        [rich_bold(t("checking.ban_info.table.ban_id", locale)), detail_items[1]],
-        [rich_bold(t("checking.ban_info.table.date", locale)), detail_items[2]],
-        [rich_bold(t("checking.ban_info.table.time", locale)), detail_items[3]],
+        [
+            rich_bold(t("checking.ban_info.table.user", locale, plain=True)),
+            identity_items[0],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.user_id", locale, plain=True)),
+            identity_items[1],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.banned_by", locale, plain=True)),
+            actor_items[0],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.admin_id", locale, plain=True)),
+            actor_items[1],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.reason", locale, plain=True)),
+            detail_items[0],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.ban_id", locale, plain=True)),
+            detail_items[1],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.date", locale, plain=True)),
+            detail_items[2],
+        ],
+        [
+            rich_bold(t("checking.ban_info.table.time", locale, plain=True)),
+            detail_items[3],
+        ],
     ]
     text = (
         f"{heading(t('checking.ban_info.heading', locale, plain=True), 3)}\n"

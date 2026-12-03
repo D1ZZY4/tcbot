@@ -1,0 +1,177 @@
+# © Copyright 2024 - 2026 Transsion Core
+# © Copyright 2024 - 2026 Dizzy
+# © Copyright 2026 Ave Labs
+
+"""Presentation regressions: escaping, grid shape, and unknown-name fallbacks."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import pytest
+
+from tcbot import database as db
+from tcbot.database.documents import BanDoc
+from tcbot.modules.helper import ban_info
+from tcbot.modules.helper.ban_info import build_ban_detail
+from tcbot.modules.helper.messages import audit_logs, replies
+from tcbot.modules.helper.pipelines import check_panels
+from tcbot.modules.helper.rich.block import degrade_mention_buttons
+from tcbot.modules.helper.rich.button import buttons_from_markup
+from tcbot.modules.helper.rich.table import table, table_cell
+
+
+def test_outcome_card_escapes_labels_and_keeps_trusted_values() -> None:
+    """A translated label is plain text; a rendered value stays rich markup."""
+    text = replies.outcome_card("Summary", [("A & B", "<b>value</b>")])
+    assert "<td>A &amp; B</td><td><b>value</b></td>" in text
+    assert "<td>A & B</td>" not in text
+    assert "&amp;amp;" not in text
+
+
+def test_ban_detail_labels_are_bolded_without_double_escaping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A catalog label must reach bold() unescaped, like every other header."""
+    real_t = ban_info.t
+
+    def _label(key: str, locale: str | None = None, **kwargs: Any) -> str:
+        if key.startswith("checking.ban_info.table."):
+            return "A & B"
+        return real_t(key, locale, **kwargs)
+
+    async def _mention(_uid: int) -> tuple[str, None]:
+        return "", None
+
+    monkeypatch.setattr(ban_info, "t", _label)
+    monkeypatch.setattr(db.users_cache, "get_user_mention_data", _mention)
+    ban = cast("BanDoc", {"target_user_id": 42, "actor_user_id": 7, "ban_id": "abc"})
+
+    text, _link = asyncio.run(build_ban_detail(ban, "Target", "en-US"))
+
+    assert "<b>A &amp; B</b>" in text
+    assert "&amp;amp;" not in text
+
+
+def test_profile_lookup_failure_shows_the_unknown_label_not_the_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed profile read must not turn the numeric id into a nickname."""
+
+    async def _boom(_bot: object, _target_id: int) -> tuple[str, None]:
+        raise RuntimeError("db blip")
+
+    async def _role_meta(_uid: int) -> tuple[None, None, None]:
+        return None, None, None
+
+    async def _none(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def _zero(*_args: object, **_kwargs: object) -> int:
+        return 0
+
+    async def _no_groups(*_args: object, **_kwargs: object) -> list[Any]:
+        return []
+
+    async def _first_name(_uid: int, fallback: str) -> str:
+        return fallback
+
+    monkeypatch.setattr(check_panels, "_resolve_user_info", _boom)
+    monkeypatch.setattr(db.users_cache, "get_first_name", _first_name)
+    monkeypatch.setattr(db.users_roles, "role_meta", _role_meta)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+    monkeypatch.setattr(db.mutes_db, "get_active_mute", _none)
+    monkeypatch.setattr(db.bans_db, "user_ban_count", _zero)
+    monkeypatch.setattr(db.bans_db, "user_appeal_count", _zero)
+    monkeypatch.setattr(db.warns_db, "user_total_warns", _zero)
+    monkeypatch.setattr(db.warns_db, "user_warn_groups", _no_groups)
+    monkeypatch.setattr(db.kicks_db, "user_kick_count", _zero)
+    monkeypatch.setattr(db.mutes_db, "user_mute_count", _zero)
+
+    text, _markup = asyncio.run(
+        check_panels.Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
+    )
+
+    assert "Unknown user" in text
+    assert ">42</tg-button>" not in text
+
+
+def test_a_ragged_table_is_rejected_before_it_reaches_telegram() -> None:
+    """Every data row has to fill the same grid width as the header."""
+    with pytest.raises(ValueError, match="span 2 columns"):
+        table(["A", "B"], [["x"]])
+    with pytest.raises(ValueError, match="span 2 columns"):
+        table([], [["a", "b"], ["c"]])
+
+
+def test_a_rowspan_table_is_left_to_the_caller() -> None:
+    """A rowspan grid cannot be checked by summing one row."""
+    html = table([], [[table_cell("X", rowspan=2), "a"], ["b"]])
+    assert '<td rowspan="2">X</td>' in html
+
+
+def test_an_empty_button_label_drops_the_keyboard() -> None:
+    """An empty label cannot become a valid rich button."""
+    markup = {"inline_keyboard": [[{"text": "", "callback_data": "x"}]]}
+    assert buttons_from_markup(markup) is None
+
+
+def test_promotion_decision_card_is_rebuilt_and_escaped() -> None:
+    """The decided card keeps its structure and escapes the reviewer's name."""
+    base = audit_logs.promote_request_log(7, "Target", "target", "req-1")
+    assert "<code>req-1</code>" in base
+    assert "Approved" not in base
+
+    decided = audit_logs.promote_request_log(
+        7,
+        "Target",
+        "target",
+        "req-1",
+        decision="Approved",
+        decided_by_id=99,
+        decided_by_fname="Staff <b>Lead</b>",
+        requested_at=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+    assert "Approved" in decided
+    assert "<code>99</code>" in decided
+    assert "Staff &lt;b&gt;Lead&lt;/b&gt;" in decided
+    assert "Staff <b>Lead</b>" not in decided
+    assert "02-01-2026" in decided
+
+
+def test_refused_mention_leaves_no_text_inside_a_button_row() -> None:
+    """A degraded mention becomes plain text, never a text-only button row."""
+    payload = {
+        "html": (
+            '<tg-button-row><tg-button type="url" '
+            'url="tg://user?id=42">Ann</tg-button></tg-button-row>'
+            "<p>after</p>"
+        )
+    }
+    degraded = degrade_mention_buttons(payload)
+
+    assert degraded is not None
+    assert "<tg-button-row>" not in degraded["html"]
+    assert "Ann" in degraded["html"]
+
+
+def test_refused_mention_keeps_other_buttons_and_moves_the_label_out() -> None:
+    """A mixed row keeps its button and carries the degraded label outside."""
+    payload = {
+        "html": (
+            '<tg-button-row><tg-button type="url" '
+            'url="tg://user?id=42">Ann</tg-button>'
+            '<tg-button type="callback_data" data="go">Go</tg-button>'
+            "</tg-button-row>"
+        )
+    }
+    degraded = degrade_mention_buttons(payload)
+
+    assert degraded is not None
+    html = degraded["html"]
+    assert "Ann" in html
+    assert 'data="go"' in html
+    row = html.split("<tg-button-row>", 1)[1].split("</tg-button-row>", 1)[0]
+    assert "Ann" not in row

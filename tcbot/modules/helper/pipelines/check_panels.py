@@ -191,7 +191,9 @@ class CheckProfileMixin:
                 r_user_info,
                 exc_info=r_user_info,
             )
-            fname, uname = str(target_id), None
+            # * A failed lookup is not a nickname. The ID has its own row, so
+            # * the name cell must render the localized unknown label.
+            fname, uname = "", None
         else:
             fname, uname = cast("tuple[str, str | None]", r_user_info)
         if isinstance(r_role_meta, BaseException):

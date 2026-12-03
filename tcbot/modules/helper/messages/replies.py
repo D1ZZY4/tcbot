@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 from tcbot.modules.helper.rich.formats import divider, heading
 from tcbot.modules.helper.rich.table import table
-from tcbot.utils.i18n import t
+from tcbot.utils.i18n import esc, t
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -23,12 +23,13 @@ def outcome_card(
 ) -> str:
     """Render a moderation outcome as a real rich card.
 
-    Cells are inserted verbatim, so dynamic values must already be escaped
-    by ``t()`` or wrapped in ``Safe`` by a rich helper before they arrive.
-    The label/value table is headerless: the bold label is the column
-    heading, matching the statistics panels and the audit logs.
+    Labels are plain catalog text and are escaped here. Values are trusted
+    rich fragments: escape dynamic values with ``t()`` or wrap helper markup
+    in ``Safe`` before they arrive. The label/value table is headerless: the
+    bold label is the column heading, matching the statistics panels and the
+    audit logs.
     """
-    rows_text: list[list[str]] = [[str(label), str(cell)] for label, cell in rows]
+    rows_text: list[list[str]] = [[esc(label), str(cell)] for label, cell in rows]
     return (
         f"{heading(title, 3)}\n"
         f"{divider()}\n"
