@@ -20,12 +20,14 @@ from tcbot.modules.helper.messages import (
     reply_rich,
     safe_edit_message,
     send_log,
+    send_text,
 )
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
+from tcbot.modules.helper.rich.button import mention_button
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,
@@ -341,7 +343,7 @@ async def execute_kick(
             [
                 (
                     t("checking.ban_info.table.user", locale, plain=True),
-                    buttons.mention_button(target_id, target_name),
+                    mention_button(target_id, target_name),
                 ),
                 (
                     t("checking.ban_info.table.reason", locale, plain=True),
@@ -358,18 +360,23 @@ async def execute_kick(
         # * reply for every kick doubles the chat noise and buries the
         # * prompt. Falls back to a reply when the prompt is gone/unknown.
         if prompt_chat is not None and prompt_id is not None:
+            edited = False
             try:
-                await safe_edit_message(
+                edited = await safe_edit_message(
                     ctx.bot, prompt_chat, prompt_id, summary, reply_markup=proof_btn
                 )
             except Exception as exc:
                 log.debug("Kick summary prompt edit failed: %s", exc)
-                await reply_rich(
-                    msg,
-                    summary,
-                    log_label="Kick summary fallback",
-                    reply_markup=proof_btn,
-                )
+            if not edited:
+                # * A deleted prompt returns False rather than raising; send
+                # * the outcome to its recorded chat instead of replying to
+                # * the message that just failed the edit.
+                try:
+                    await send_text(
+                        ctx.bot, prompt_chat, summary, reply_markup=proof_btn
+                    )
+                except Exception as exc:
+                    log.debug("Kick summary fallback send failed: %s", exc)
         else:
             await reply_rich(msg, summary, log_label="Kick", reply_markup=proof_btn)
     except asyncio.CancelledError:

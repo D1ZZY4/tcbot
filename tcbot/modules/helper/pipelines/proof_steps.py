@@ -23,6 +23,15 @@ from tcbot.utils.logger import get_logger
 log = get_logger(__name__)
 
 
+def _display_reason(reason: str) -> str:
+    """Collapse newlines before an inline markup helper wraps the reason.
+
+    A stored reason may contain newlines. Wrapping it in ``bold()`` before
+    the block renderer would split the ``<b>`` across paragraphs.
+    """
+    return " ".join(reason.split())
+
+
 def proof_prompt_content(
     target_id: int, target_fname: str, reason: str, locale: str | None = None
 ) -> tuple[str, InlineKeyboardMarkup]:
@@ -104,7 +113,7 @@ class BuildProof:
             gerund=Safe(t(f"proof.action.{action_label}.doing", locale)),
             target=Safe(target_mention),
             suffix=suffix,
-            reason=Safe(bold(reason)),
+            reason=Safe(bold(_display_reason(reason))),
             done=Safe(t("button.done", locale)),
             skip_hint=self._skip_hint(locale),
         )
@@ -126,7 +135,7 @@ class BuildProof:
             Doing=Safe(t(f"proof.action.{action_label}.Doing", locale)),
             target=Safe(target_mention),
             suffix=suffix,
-            reason=Safe(bold(inline_reason)),
+            reason=Safe(bold(_display_reason(inline_reason))),
             done=Safe(t("button.done", locale)),
             skip_hint=self._skip_hint(locale),
         )

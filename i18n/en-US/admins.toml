@@ -146,14 +146,13 @@ done = "Done. {user} is now the Owner."
 [list]
 header = "{title}"
 header_text = "Pending Promotion Requests ({n})"
-cap_notice = "\nShowing the {shown} most recent requests. {total} pending in total."
+cap_notice = "Showing the {shown} most recent requests. {total} pending in total."
 row = "- {user} {id} | {uname} | ID: {req}"
 no_username = "no username"
 
 [decision]
 approve_fail = "Couldn't approve the request. Please try again."
 reject_fail = "Couldn't reject the request. Please try again."
-approved_suffix = "\n\n- Approved by {name}"
-rejected_suffix = "\n\n- Rejected by {name}"
+
 approve_dm = "Your promotion request has been approved - welcome to the {community} staff team, Admin."
 reject_dm = "Your request was reviewed but wasn't approved this time. You're free to apply again later."

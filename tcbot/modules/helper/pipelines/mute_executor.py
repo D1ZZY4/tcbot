@@ -21,6 +21,7 @@ from tcbot.modules.helper.messages import (
     reply_rich,
     safe_edit_message,
     send_log,
+    send_text,
 )
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
@@ -341,12 +342,24 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
     throw_if_cancelled((log_send_r, edit_r))
     if isinstance(log_send_r, BaseException):
         log.error("Mute log send failed: %s", log_send_r, exc_info=log_send_r)
-    if isinstance(edit_r, BaseException):
-        msg = ctx.effective_message
-        if msg:
-            await reply_rich(
-                msg, summary, log_label="Mute summary fallback", reply_markup=proof_btn
-            )
+    if edit_r is False or isinstance(edit_r, BaseException):
+        # * A deleted prompt returns False rather than raising; send the
+        # * outcome to its recorded chat instead of replying to the message
+        # * that just failed the edit.
+        if prompt_chat is not None:
+            try:
+                await send_text(bot, prompt_chat, summary, reply_markup=proof_btn)
+            except Exception as exc:
+                log.debug("Mute summary fallback send failed: %s", exc)
+        else:
+            msg = ctx.effective_message
+            if msg:
+                await reply_rich(
+                    msg,
+                    summary,
+                    log_label="Mute summary fallback",
+                    reply_markup=proof_btn,
+                )
 
 
 # ───────────────────────── Unmute executor ──────────────────────── #

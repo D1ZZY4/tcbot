@@ -109,13 +109,9 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             req_result,
             exc_info=req_result,
         )
-        await answer_ack(q)
-        await cb_error_edit(
-            q,
-            t("admins.error.request_not_found", locale, plain=True),
-            log_level="debug",
-            log_label="promote_decision db-error",
-        )
+        # * A transient read failure is not a resolved request. Editing the
+        # * card here would destroy the Owner's only decision surface.
+        await answer_alert(q, replies.err_db_retry(locale, plain=True))
         return
     if not req_result:
         await answer_ack(q)
@@ -163,12 +159,9 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             target_id, locale, log_label="promo_approve ban-guard"
         )
         if ban_refusal is not None:
-            await answer_ack(q)
-            await cb_error_edit(
-                q,
-                ban_refusal,
-                log_label="promo_approve banned-target",
-            )
+            # * The refusal rejects this attempt, not the request. Keep the
+            # * card live so the Owner can still reject the request.
+            await answer_alert(q, ban_refusal)
             return
         # * A queued request can outlive the target becoming a bot (or the
         # * request can be filed before the bot is verified). Approving it
@@ -194,12 +187,9 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             raise
         except Exception:
             log.exception("approve decision failed for request %s", request_id)
-            await answer_ack(q)
-            await cb_error_edit(
-                q,
-                t("admins.decision.approve_fail", locale, plain=True),
-                log_label="promo_approve db-fail",
-            )
+            # * The transaction did not commit; the request is still pending
+            # * and the card must stay decidable for a retry.
+            await answer_alert(q, t("admins.decision.approve_fail", locale, plain=True))
             return
         if not granted:
             await answer_ack(q)
@@ -230,13 +220,18 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             display_name(admin),
             request_id,
         )
-        card_text = getattr(q.message, "text", "") if q.message is not None else ""
-        if not card_text:
-            card_text = promote_request_log(
-                target_id, target_fname, req.get("username"), request_id
-            )
-        decision_text = card_text + t(
-            "admins.decision.approved_suffix", locale, name=display_name(admin)
+        # * Rebuild the card from the stored request. Reading the plain
+        # * message text lost the rich structure and let a member name with
+        # * markup rewrite the staff card.
+        decision_text = promote_request_log(
+            target_id,
+            target_fname,
+            req.get("username"),
+            request_id,
+            decision="Approved",
+            decided_by_id=admin.id,
+            decided_by_fname=display_name(admin),
+            requested_at=req.get("requested_at"),
         )
         target_locale = await locale_for_user(target_id)
         notify_results = await asyncio.gather(
@@ -266,13 +261,16 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             resolved = await db.queues_db.resolve(request_id, "rejected", admin.id)
         except Exception:
             log.exception("resolve(rejected) failed for request %s", request_id)
-            resolved = False
+            # * A failed write leaves the request pending; keep the card.
+            await answer_alert(q, t("admins.decision.reject_fail", locale, plain=True))
+            return
         if not resolved:
+            # * Another tapper already settled the request; close the card.
             await answer_ack(q)
             await cb_error_edit(
                 q,
-                t("admins.decision.reject_fail", locale, plain=True),
-                log_label="promo_reject db-fail",
+                t("admins.error.request_not_found", locale, plain=True),
+                log_label="promo_reject already-resolved",
             )
             return
         await answer_ack(q)
@@ -283,13 +281,15 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             display_name(admin),
             request_id,
         )
-        card_text = getattr(q.message, "text", "") if q.message is not None else ""
-        if not card_text:
-            card_text = promote_request_log(
-                target_id, target_fname, req.get("username"), request_id
-            )
-        decision_text = card_text + t(
-            "admins.decision.rejected_suffix", locale, name=display_name(admin)
+        decision_text = promote_request_log(
+            target_id,
+            target_fname,
+            req.get("username"),
+            request_id,
+            decision="Rejected",
+            decided_by_id=admin.id,
+            decided_by_fname=display_name(admin),
+            requested_at=req.get("requested_at"),
         )
         target_locale = await locale_for_user(target_id)
         reject_results = await asyncio.gather(

@@ -146,14 +146,13 @@ done = "Beres. {user} sekarang Owner."
 [list]
 header = "{title}"
 header_text = "Permintaan Promosi Tertunda ({n})"
-cap_notice = "\nMenampilkan {shown} permintaan terbaru. {total} tertunda total."
+cap_notice = "Menampilkan {shown} permintaan terbaru. {total} tertunda total."
 row = "- {user} {id} | {uname} | ID: {req}"
 no_username = "tanpa username"
 
 [decision]
 approve_fail = "Tidak bisa menyetujui permintaan. Coba lagi."
 reject_fail = "Tidak bisa menolak permintaan. Coba lagi."
-approved_suffix = "\n\n- Disetujui oleh {name}"
-rejected_suffix = "\n\n- Ditolak oleh {name}"
+
 approve_dm = "Permintaan promosimu disetujui, selamat datang di tim staf {community}, Admin."
 reject_dm = "Permintaanmu sudah ditinjau tetapi belum disetujui kali ini. Silakan ajukan lagi nanti."

@@ -696,19 +696,34 @@ def promote_request_log(
     user_fname: str,
     username: str | None,
     request_id: str,
+    *,
+    decision: str | None = None,
+    decided_by_id: int | None = None,
+    decided_by_fname: str | None = None,
+    requested_at: datetime | None = None,
 ) -> str:
-    """Promotion-request audit-log message sent to the Owner."""
+    """Promotion-request card sent to the Owner, with an optional decision.
+
+    The decision form is rebuilt from the stored request instead of appending
+    text to the existing message. That keeps the card structure and escapes a
+    member-supplied name once, whether the original card still exists or not.
+    The date and time stay the request time, not the decision time.
+    """
     uname_part = f"@{username}" if username else "N/A"
-    return (
+    builder = (
         LogBuilder(f"{cfg.community_name} Promotion Request")
         .mention_field("User", user_id, user_fname)
         .code_field("User ID", user_id)
         .field("Username", uname_part)
         .section()
         .code_field("Request ID", request_id)
-        .date()
-        .build()
     )
+    if decision and decided_by_id is not None:
+        builder.section().detail_field(
+            decision,
+            user_ref(decided_by_id, decided_by_fname or "Unknown user"),
+        ).code_field(f"{decision} ID", decided_by_id)
+    return builder.date(requested_at).build()
 
 
 def promote_approved_log(

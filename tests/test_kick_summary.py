@@ -23,6 +23,7 @@ class _FakeBot:
         self._edit_outcome = edit_outcome
         self.edits: list[dict[str, Any]] = []
         self.replies: list[dict[str, Any]] = []
+        self.sent: list[dict[str, Any]] = []
 
     async def ban_chat_member(self, *args: Any, **kwargs: Any) -> bool:
         return True
@@ -31,6 +32,7 @@ class _FakeBot:
         return True
 
     async def send_message(self, *args: Any, **kwargs: Any) -> object:
+        self.sent.append({"args": args, "kwargs": kwargs})
         return object()
 
     async def edit_message_text(self, *args: Any, **kwargs: Any) -> object:
@@ -148,7 +150,7 @@ def test_summary_replies_when_prompt_unknown(_kick_no_io: None) -> None:
     assert "spam" in bot.replies[0]["args"][0]
 
 
-def test_summary_falls_back_to_reply_when_edit_fails(
+def test_summary_falls_back_to_the_chat_when_edit_fails(
     _kick_no_io: None,
 ) -> None:
     bot = _run(
@@ -157,9 +159,11 @@ def test_summary_falls_back_to_reply_when_edit_fails(
         prompt_id=44,
     )
     assert len(bot.edits) == 1
-    assert len(bot.replies) == 1
-    assert "Kick Applied" in bot.replies[0]["args"][0]
-    assert "spam" in bot.replies[0]["args"][0]
+    assert bot.replies == []
+    fallbacks = [call for call in bot.sent if call["args"][0] == 22]
+    assert len(fallbacks) == 1
+    assert "Kick Applied" in fallbacks[0]["args"][1]
+    assert "spam" in fallbacks[0]["args"][1]
 
 
 def test_a_stranded_kick_queues_its_unban_repair(

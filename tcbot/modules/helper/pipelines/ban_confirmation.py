@@ -53,7 +53,10 @@ async def on_ban_update_continue(ctx: Ctx) -> int | None:
         for key in _ban_keys():
             scope.pop(key, None)
         return ConversationHandler.END
-    await q.answer()
+    try:
+        await q.answer()
+    except Exception as exc:
+        log.debug("Ban continue answer failed: %s", exc)
     tapper = ctx.effective_user
     if tapper is None or not await guards.recheck_executor_rank(
         msg, tapper.id, min_role="developer"

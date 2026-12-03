@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from pyrogram import ContinuePropagation, filters
 from pyrogram.filters import Filter as BaseFilter
-from pyrogram.types import InlineKeyboardMarkup
+from pyrogram.types import InlineKeyboardMarkup, Message
 
 from tcbot.modules.helper import guards
 from tcbot.modules.helper.buttons import reason_step_btn
@@ -31,6 +31,7 @@ from tcbot.modules.helper.messages import (
     reply_rich_result,
     safe_edit_cb,
     safe_edit_message,
+    send_text,
 )
 from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER, BuildProof
 from tcbot.modules.helper.scope import (
@@ -188,6 +189,30 @@ class _FlowBase:
             return user_ref(tid, raw)
         return esc(raw)
 
+    def _bind_prompt(self, scope: dict[str, Any], sent: Any) -> None:
+        """Record the prompt a fallback reply actually rendered."""
+        chat_id = getattr(getattr(sent, "chat", None), "id", None)
+        if isinstance(chat_id, int):
+            scope[self._prompt_chat_key] = chat_id
+        message_id = getattr(sent, "id", None)
+        if isinstance(message_id, int):
+            scope[self._prompt_id_key] = message_id
+
+    async def _send_prompt(
+        self,
+        ctx: Ctx,
+        chat_id: object,
+        text: str,
+        markup: InlineKeyboardMarkup,
+    ) -> Message | None:
+        """Send a replacement prompt to the recorded chat when possible."""
+        if isinstance(chat_id, int):
+            return await send_text(ctx.bot, chat_id, text, reply_markup=markup)
+        msg = ctx.effective_message
+        if msg is None:
+            return None
+        return await reply_rich_result(msg, text, reply_markup=markup)
+
     async def _edit_prompt(
         self,
         ctx: Ctx,
@@ -199,19 +224,32 @@ class _FlowBase:
         chat_id = scope.get(self._prompt_chat_key)
         message_id = scope.get(self._prompt_id_key)
         try:
-            if chat_id is not None and message_id is not None:
-                await safe_edit_message(
+            if isinstance(chat_id, int) and isinstance(message_id, int):
+                if await safe_edit_message(
                     ctx.bot, chat_id, message_id, text, reply_markup=markup
-                )
+                ):
+                    return True
             else:
-                msg = ctx.effective_message
-                if msg is None:
+                sent = await self._send_prompt(ctx, chat_id, text, markup)
+                if sent is None:
                     return False
-                await reply_rich_result(msg, text, reply_markup=markup)
-            return True
+                self._bind_prompt(scope, sent)
+                return True
         except Exception as exc:
             log.debug("%s prompt edit failed: %s", self.action, exc)
+        # * A gone prompt still deserves the step: send to its recorded chat
+        # * instead of leaving the conversation waiting on invisible buttons.
+        try:
+            sent = await self._send_prompt(ctx, chat_id, text, markup)
+        except Exception as exc:
+            log.debug("%s prompt reply fallback failed: %s", self.action, exc)
             return False
+        if sent is None:
+            return False
+        # * The fallback prompt is the live prompt now. Without rebinding,
+        # * its own buttons would be rejected as stale by the freshness check.
+        self._bind_prompt(scope, sent)
+        return True
 
     async def _show_proof_prompt(self, ctx: Ctx, prompt_txt: str) -> int:
         """Render the proof prompt and enter the proof state."""
@@ -519,22 +557,12 @@ class _ReasonStepMixin(_FlowBase):
             extra_info,
             locale,
         )
-        results = await asyncio.gather(
-            q.answer(),
-            safe_edit_cb(
-                q,
-                prompt_txt,
-                reply_markup=self.proof.keyboard(locale),
-            ),
-            return_exceptions=True,
-        )
-        throw_if_cancelled(results)
-        if isinstance(results[1], BaseException):
-            log.debug(
-                "%s prompt edit failed (skip-reason step): %s", self.action, results[1]
-            )
-            self._clear_scope(ctx)
-            return ConversationHandler.END
+        # * Answer the tap first; the shared proof step owns the one edit.
+        # * Editing here and again in _show_proof_prompt raced the same message.
+        answer_result = await asyncio.gather(q.answer(), return_exceptions=True)
+        throw_if_cancelled(answer_result)
+        if isinstance(answer_result[0], BaseException):
+            log.debug("%s skip-reason answer failed: %s", self.action, answer_result[0])
         return await self._after_reason(ctx, prompt_txt)
 
     async def _after_reason(self, ctx: Ctx, prompt_txt: str) -> int:

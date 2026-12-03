@@ -26,7 +26,7 @@ from tcbot.modules.helper.messages import (
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.errors.exceptions import is_user_unreachable
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
-from tcbot.modules.helper.rich.edit_msg import clear_markup
+from tcbot.modules.helper.rich.button import mention_button
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t, user_ref
 from tcbot.utils.logger import get_logger
@@ -584,7 +584,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         [
             (
                 t("checking.ban_info.table.user", locale, plain=True),
-                buttons.mention_button(target_id, target_fname),
+                mention_button(target_id, target_fname),
             ),
             (
                 t("checking.ban_info.table.reason", locale, plain=True),
@@ -599,17 +599,22 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         locale,
     )
     if prompt_msg_id and prompt_chat_id:
-        edit_result, upsert_result, pm_result, markup_result = await asyncio.gather(
-            safe_edit_message(bot, prompt_chat_id, prompt_msg_id, summary),
+        # * One edit owns both the content and the keyboard. A separate
+        # * clear-markup call would race this edit on the same message.
+        edit_result, upsert_result, pm_result = await asyncio.gather(
+            safe_edit_message(
+                bot,
+                prompt_chat_id,
+                prompt_msg_id,
+                summary,
+                clear_markup=True,
+            ),
             db.users_cache.upsert_user(target_id, None, target_fname),
             messages.send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
-            clear_markup(bot, prompt_chat_id, prompt_msg_id),
             return_exceptions=True,
         )
-        throw_if_cancelled((edit_result, upsert_result, pm_result, markup_result))
-        if isinstance(markup_result, BaseException):
-            log.debug("Ban summary markup clear failed: %s", markup_result)
-        if isinstance(edit_result, BaseException):
+        throw_if_cancelled((edit_result, upsert_result, pm_result))
+        if edit_result is False or isinstance(edit_result, BaseException):
             log.debug("Ban summary prompt edit failed: %s", edit_result)
             try:
                 await messages.send_text(bot, prompt_chat_id, summary)

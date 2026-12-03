@@ -12,13 +12,14 @@ from typing import Any
 
 import pytest
 from pyrogram import ContinuePropagation
+from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot.modules.helper.pipelines import (
     ban_proof_handlers,
     ban_session,
     mod_action_steps,
 )
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
+from tcbot.modules.helper.pipelines.proof_steps import BuildProof, _display_reason
 from tcbot.modules.helper.scope import retire_moderation_flows
 
 
@@ -103,3 +104,67 @@ def test_idle_moderation_media_is_not_buffered() -> None:
     )
     with pytest.raises(ContinuePropagation):
         asyncio.run(flow._on_proof(ctx))  # type: ignore[arg-type]
+
+
+def test_a_multiline_reason_is_flattened_for_inline_markup() -> None:
+    """A reason typed on several lines must not split the bold span."""
+    assert _display_reason("first line\nsecond line") == "first line second line"
+
+
+def test_a_replied_prompt_becomes_the_live_prompt() -> None:
+    """A fallback reply rebinds the prompt its own buttons are checked against."""
+    flow = mod_action_steps._ModActionFlow(
+        "kick",
+        mod_action_steps.BuildReason("kick"),
+        BuildProof("kick"),
+        lambda *args, **kwargs: None,
+        "moderator",
+    )
+    scope = {"kick_prompt_chat": -100, "kick_prompt_id": 5}
+    sent = SimpleNamespace(chat=SimpleNamespace(id=-100), id=77)
+
+    flow._bind_prompt(scope, sent)
+
+    assert scope["kick_prompt_chat"] == -100
+    assert scope["kick_prompt_id"] == 77
+
+
+def test_a_gone_prompt_sends_to_its_recorded_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed edit sends the step to the prompt chat, then rebinds it."""
+    flow = mod_action_steps._ModActionFlow(
+        "kick",
+        mod_action_steps.BuildReason("kick"),
+        BuildProof("kick"),
+        lambda *args, **kwargs: None,
+        "moderator",
+    )
+    scope = {"kick_prompt_chat": -100, "kick_prompt_id": 5}
+    monkeypatch.setattr(mod_action_steps, "flow_scope", lambda _ctx: scope)
+
+    async def _gone(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
+    sent_calls: list[tuple[Any, ...]] = []
+
+    async def _send(
+        _bot: Any,
+        chat_id: Any,
+        text: str,
+        *,
+        reply_markup: Any = None,
+    ) -> SimpleNamespace:
+        sent_calls.append((chat_id, text, reply_markup))
+        return SimpleNamespace(chat=SimpleNamespace(id=chat_id), id=77)
+
+    monkeypatch.setattr(mod_action_steps, "safe_edit_message", _gone)
+    monkeypatch.setattr(mod_action_steps, "send_text", _send)
+    ctx = SimpleNamespace(bot=SimpleNamespace(), effective_message=SimpleNamespace())
+    markup = InlineKeyboardMarkup([])
+
+    result = asyncio.run(flow._edit_prompt(ctx, "step", markup))  # type: ignore[arg-type]
+
+    assert result is True
+    assert sent_calls == [(-100, "step", markup)]
+    assert scope["kick_prompt_id"] == 77
