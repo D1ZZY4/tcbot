@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +36,47 @@ log = get_logger(__name__)
 
 # * Telegram allows 30 msg/s globally; 10 concurrent is safe and fast.
 _MAX_CONCURRENT: int = 10
+# * The ceiling belongs to the process, not to one call: a command fan-out, the
+# * enforcement worker, and the review-card sweep can run at the same time.
+# * A semaphore is bound to the loop that first waits on it, so the gate is
+# * kept per running loop; the suite runs each case on its own loop.
+_telegram_gates: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _telegram_gate() -> asyncio.Semaphore:
+    """Return the process-wide Telegram admission gate for this event loop."""
+    loop = asyncio.get_running_loop()
+    gate = _telegram_gates.get(loop)
+    if gate is None:
+        gate = asyncio.Semaphore(_MAX_CONCURRENT)
+        _telegram_gates[loop] = gate
+    return gate
+
+
+# * Database bursts need their own ceiling. The Telegram bucket above is sized
+# * for the Telegram rate limit, not for a connection pool that defaults to
+# * five connections plus five overflow slots. Share at most five of them and
+# * keep one for interactive handlers.
+_DB_BURST_CEILING: int = 5
+
+
+def database_burst_limit() -> int:
+    """Return the concurrent database-operation budget for this deployment.
+
+    The limit is derived from the configured pool, not from the Telegram
+    dispatcher constant. A pool of one still permits one operation; the
+    budget never exceeds five, and it leaves at least one connection for a
+    handler that arrives while a burst is running.
+    """
+    # * Local import keeps the configuration lazy: importing this module must
+    # * not require bot credentials (tests and scripts import it).
+    from tcbot import cfg  # noqa: PLC0415
+
+    pool_ceiling = max(1, cfg.db_pool_size + cfg.db_max_overflow)
+    return max(1, min(_DB_BURST_CEILING, pool_ceiling - 1))
+
 
 # * Kurigram reports its own deadlines as RPCError subclasses, not as the
 # * builtin TimeoutError. Both forms are transport stalls and must count
@@ -140,8 +182,9 @@ async def fan_out[T](
     ``asyncio.CancelledError`` always propagates so task cancellation (for
     example during shutdown) is never coerced into per-group failure data.
 
-    Tasks are admitted lazily through the semaphore so the number of in-flight
-    Telegram calls stays bounded. Callers may pass already-created coroutine
+    Tasks are admitted lazily through a per-call limit and one process-wide
+    gate, so the number of in-flight Telegram calls stays bounded even when
+    several fan-outs run at once. Callers may pass already-created coroutine
     objects; a coroutine skipped by the open circuit is explicitly closed.
 
     A caller that already reserved the single HALF_OPEN probe passes
@@ -166,6 +209,10 @@ async def fan_out[T](
         max_concurrent = 1
 
     sem = asyncio.Semaphore(max_concurrent)
+    # * The per-call limit and the process-wide gate both apply, so the
+    # * effective concurrency is the smaller of the two. Every slot acquires
+    # * in the same order, so the two semaphores cannot deadlock.
+    gate = _telegram_gate()
     # * Coroutine identities whose slot actually started the call. A slot
     # * still waiting on the semaphore never awaited its coroutine, so a
     # * cancellation of the whole fan-out must close those to avoid
@@ -175,7 +222,7 @@ async def fan_out[T](
     async def _slot(
         thunk: Callable[[], Awaitable[T]], coro: Awaitable[T]
     ) -> T | BaseException:
-        async with sem:
+        async with sem, gate:
             # * A caller that reserved the probe delegates its outcome here;
             # * an admission-reserved slot owns no probe at all.
             owns_probe = probe_reserved
@@ -264,7 +311,7 @@ async def fan_out[T](
 async def gather_bounded[T](
     coros: Sequence[Awaitable[T]],
     *,
-    max_concurrent: int = _MAX_CONCURRENT,
+    max_concurrent: int | None = None,
 ) -> list[T | BaseException]:
     """Run coros with bounded concurrency, without the Telegram circuit breaker.
 
@@ -272,11 +319,15 @@ async def gather_bounded[T](
     failures returned as list elements, ``asyncio.CancelledError`` always
     propagated) but with no circuit interaction. Use it for pure database
     bursts where tripping or reading the Telegram breaker would be wrong,
-    such as bulk deactivations during cleanup.
+    such as bulk deactivations during cleanup. Without an explicit limit the
+    burst uses :func:`database_burst_limit`, so it cannot claim more than the
+    configured pool can sustain.
     """
     if not coros:
         return []
 
+    if max_concurrent is None:
+        max_concurrent = database_burst_limit()
     if max_concurrent < 1:
         max_concurrent = 1
 

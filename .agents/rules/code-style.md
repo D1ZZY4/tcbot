@@ -58,7 +58,7 @@ Rules:
 
 - Use one blank line between import groups.
 - Do not use wildcard imports.
-- Do not use inline imports inside functions.
+- Import at module level. An inline import is allowed only for a verified import cycle, an optional heavy dependency, or deferring configuration loading; mark it `# noqa: PLC0415` and state the reason in a short comment.
 - Let Ruff's `I` rules handle import sorting. Do not fight the formatter with manual spacing.
 - Prefer `from tcbot import cfg` for configuration.
 - Prefer `from tcbot import database as db` in feature modules.

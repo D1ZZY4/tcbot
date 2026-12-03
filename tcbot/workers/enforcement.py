@@ -541,7 +541,7 @@ async def _process_run(
             _record_target(target, result)
             for target, result in zip(targets, chunk_results, strict=True)
         ]
-        settled = await gather_bounded(updates, max_concurrent=10)
+        settled = await gather_bounded(updates)
         for target, result in zip(targets, settled, strict=True):
             if isinstance(result, BaseException):
                 update_failed = True

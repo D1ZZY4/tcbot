@@ -29,6 +29,7 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.dispatch import (
     count_transient_errors,
+    database_burst_limit,
     fan_out,
     gather_bounded,
     is_benign_telegram_error,
@@ -444,6 +445,33 @@ def test_gather_bounded_caps_concurrency() -> None:
     assert peak <= 3
 
 
+def test_database_burst_limit_stays_inside_the_pool() -> None:
+    """The database budget is derived from the pool, not the Telegram cap."""
+    limit = database_burst_limit()
+    assert 1 <= limit <= 5
+
+
+def test_gather_bounded_defaults_to_the_database_budget() -> None:
+    """A caller that supplies no limit must still not oversubscribe the pool."""
+    in_flight = 0
+    peak = 0
+    expected = database_burst_limit()
+
+    async def _work() -> int:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.005)
+        in_flight -= 1
+        return 1
+
+    async def _main() -> list[int | BaseException]:
+        return await gather_bounded([_work() for _ in range(20)])
+
+    assert asyncio.run(_main()) == [1] * 20
+    assert peak <= expected
+
+
 def test_fan_out_caps_concurrency_and_keeps_order() -> None:
     in_flight = 0
     peak = 0
@@ -461,3 +489,26 @@ def test_fan_out_caps_concurrency_and_keeps_order() -> None:
 
     assert asyncio.run(_main()) == list(range(20))
     assert peak <= 3
+
+
+def test_fan_out_shares_one_process_wide_gate_across_calls() -> None:
+    """Two concurrent fan-outs must not each admit the full Telegram ceiling."""
+    in_flight = 0
+    peak = 0
+
+    async def _work() -> int:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.02)
+        in_flight -= 1
+        return 1
+
+    async def _main() -> None:
+        await asyncio.gather(
+            fan_out([_work() for _ in range(20)]),
+            fan_out([_work() for _ in range(20)]),
+        )
+
+    asyncio.run(_main())
+    assert peak <= 10
