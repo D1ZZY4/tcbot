@@ -52,14 +52,29 @@ def _clear_ban_state(scope: dict[str, Any] | None) -> None:
         scope.pop(key, None)
 
 
-async def _cancel_proof_session(scope: dict[str, Any] | None) -> None:
+def _scope_is_flushing(scope: dict[str, Any] | None) -> bool:
+    """Return True when a proof flush already claimed this scope."""
+    if scope is None:
+        return False
+    return any(
+        session.scope is scope and session.flushing
+        for session in proof_sessions.values()
+    )
+
+
+async def _cancel_proof_session(scope: dict[str, Any] | None) -> bool:
     """Cancel flushes and await them before clearing state.
 
-    An unawaited flush cleanup could delete a newer ban's scope keys.
+    Returns False when a flush already claimed the session. The check runs
+    after the caller's last await, so a cancel tap that lost the race leaves
+    the executing ban and its prompt to the flush. An unawaited flush cleanup
+    could delete a newer ban's scope keys.
     """
+    if _scope_is_flushing(scope):
+        return False
     _clear_ban_state(scope)
     if scope is None:
-        return
+        return True
     cancelled: list[asyncio.Task[None]] = []
     for key, session in proof_sessions.items():
         if session.scope is not scope:
@@ -71,6 +86,7 @@ async def _cancel_proof_session(scope: dict[str, Any] | None) -> None:
             cancelled.append(session.flush_task)
     if cancelled:
         await asyncio.gather(*cancelled, return_exceptions=True)
+    return True
 
 
 async def replace_live_proof_session(

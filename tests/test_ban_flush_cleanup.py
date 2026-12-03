@@ -470,3 +470,57 @@ def test_proof_timeout_cancels_an_idle_session(
     key = (_FakeChat.id, _FakeUser.id)
     assert key not in registry
     assert session.cancelled is True
+
+
+def test_cancel_refuses_a_session_that_is_already_flushing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancel that lost the race leaves the executing ban and its prompt."""
+    registry = ProofSessionRegistry()
+    monkeypatch.setattr(ban_session, "proof_sessions", registry)
+    scope = {"ban_target_id": 33}
+    session = ProofSession(scope=scope, flushing=True)
+    key = (_FakeChat.id, _FakeUser.id)
+    registry[key] = session
+
+    cancelled = asyncio.run(ban_session._cancel_proof_session(scope))
+
+    assert cancelled is False
+    assert registry[key] is session
+    assert session.cancelled is False
+    assert scope == {"ban_target_id": 33}
+
+
+def test_cancel_ignores_a_flush_that_finished_during_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flush that completes during the answer owns the prompt result."""
+    key = (_FakeChat.id, _FakeUser.id)
+    registry = ProofSessionRegistry()
+    monkeypatch.setattr(ban_session, "proof_sessions", registry)
+    monkeypatch.setattr(ban_proof_handlers, "proof_sessions", registry)
+    update = _FakeUpdate()
+    ctx = _ctx_for(update, _prefilled_scope())
+    scope = flow_scope(ctx, update)  # type: ignore[arg-type]
+    registry[key] = ProofSession(scope=scope, flushing=False)
+
+    edits: list[Any] = []
+
+    async def _edit(*args: Any, **kwargs: Any) -> bool:
+        edits.append((args, kwargs))
+        return True
+
+    class _FinishingQuery(_FakeCallbackQuery):
+        async def answer(self, *args: Any, **kwargs: Any) -> None:
+            registry.pop(key, None)
+            ban_session._clear_ban_state(scope)
+
+    update.callback_query = _FinishingQuery()  # type: ignore[assignment]
+    monkeypatch.setattr(ban_proof_handlers, "safe_edit_cb", _edit)
+
+    outcome = asyncio.run(
+        ban_proof_handlers.on_cancel_proof(update, ctx)  # type: ignore[arg-type]
+    )
+
+    assert outcome == ConversationHandler.END
+    assert edits == []

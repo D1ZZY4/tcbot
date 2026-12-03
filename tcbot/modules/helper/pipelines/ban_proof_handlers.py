@@ -15,7 +15,7 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.guards import recheck_executor_rank
 from tcbot.modules.helper.handlers import ConversationHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import clear_markup_cb, reply_rich, safe_edit_cb
+from tcbot.modules.helper.messages import reply_rich, safe_edit_cb
 from tcbot.modules.helper.pipelines.ban_confirmation import stale_ban_callback
 from tcbot.modules.helper.pipelines.ban_executor import execute_ban
 from tcbot.modules.helper.pipelines.ban_session import (
@@ -185,6 +185,8 @@ async def on_cancel_proof(ctx: Ctx) -> int | None:
     scope = flow_scope(ctx)
     if await stale_ban_callback(ctx):
         return None
+    prompt_chat = scope.get("ban_prompt_chat_id")
+    prompt_msg = scope.get("ban_prompt_msg_id")
     # * Once flushing has started the ban is executing; cancelling mid-
     # * execute_ban would cancel the in-flight fan-out (partial ban, DB
     # * written, no summary). Ignore the tap and let execution finish.
@@ -192,12 +194,29 @@ async def on_cancel_proof(ctx: Ctx) -> int | None:
         if sess.scope is scope and sess.flushing:
             await q.answer()
             return ConversationHandler.END
-    await q.answer()
-    await _cancel_proof_session(scope)
+    try:
+        await q.answer()
+    except Exception as exc:
+        log.debug("Ban cancel answer failed: %s", exc)
+    # * A flush can finish during the answer round trip and clear the ban
+    # * state or replace the prompt. In both cases it owns the result, so a
+    # * late cancel must not overwrite it with "cancelled".
+    if (
+        scope.get("ban_prompt_chat_id") != prompt_chat
+        or scope.get("ban_prompt_msg_id") != prompt_msg
+        or not scope.get("ban_target_id")
+    ):
+        return ConversationHandler.END
+    if not await _cancel_proof_session(scope):
+        # * The flush claimed the session during the answer round trip. It
+        # * owns the prompt and replaces it with the decision, so a late
+        # * cancel must not edit it or cancel the executing ban.
+        return ConversationHandler.END
     await safe_edit_cb(
-        q, t("banning.state.cancelled", await locale_for_update(ctx), plain=False)
+        q,
+        t("banning.state.cancelled", await locale_for_update(ctx), plain=False),
+        clear_markup=True,
     )
-    await clear_markup_cb(q)
     return ConversationHandler.END
 
 
@@ -221,7 +240,9 @@ async def on_proof_timeout(ctx: Ctx) -> int:
         if sess.scope is scope and sess.flushing:
             log.info("Ban proof timeout ignored: the ban is already executing.")
             return ConversationHandler.END
-    await _cancel_proof_session(scope)
+    if not await _cancel_proof_session(scope):
+        log.info("Ban proof timeout ignored: the ban is already executing.")
+        return ConversationHandler.END
     if prompt_chat and prompt_msg_id:
         await clear_markup(ctx.bot, prompt_chat, prompt_msg_id)
     if not had_state:
