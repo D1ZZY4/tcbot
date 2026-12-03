@@ -78,15 +78,18 @@ As of 2026-11-10, TCF Bot uses:
 Recent project additions to keep accurate when editing docs:
 
 - Smart mention system in `tcbot/utils/i18n.py`
-  (`user_ref(user_id, name, username=None)`) which delegates to the native rich
-  mention button in `modules/helper/rich/button.py`. Every user reference is a
-  button: a verified username becomes a `t.me/{username}` URL button, and any
-  other addressable id uses the documented `tg://user?id=` mention URL. A
-  refused profile mention degrades to its label once at the transport. Profile
-  readers return an empty name for an unknown user so a caller can pass the
-  localized `common.action.unknown_user` label instead of showing the ID as a
-  nickname. The numeric ID remains the identity key; a username is only the
-  durable link when available.
+  (`user_ref(user_id, name, username=None, *, mention_url=True)`) which
+  delegates to the native rich mention button in
+  `modules/helper/rich/button.py`. A verified username becomes a
+  `t.me/{username}` URL button, and any other addressable id uses the
+  documented `tg://user?id=` mention URL. A private-chat panel that would have
+  that mention refused passes `mention_url=False`, so only a known username
+  becomes a button and every other id renders as its label. A refused profile
+  mention degrades to its label once at the transport. Profile readers return
+  an empty name for an unknown user so a caller can pass the localized
+  `common.action.unknown_user` label instead of showing the ID as a nickname.
+  The numeric ID remains the identity key; a username is only the durable link
+  when available.
 - Batch query helpers in `tcbot/database/users_cache.py`
   (`get_user_mention_data`, `get_mention_data_batch`,
   `get_first_names_batch`).

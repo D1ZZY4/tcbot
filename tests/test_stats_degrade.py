@@ -106,3 +106,34 @@ async def test_a_failed_count_is_marked_unavailable_not_zero(
     assert "<footer>" in text
     assert "Could not be verified" not in text
     assert "totals above" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_failed_roster_read_is_marked_unavailable_not_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A role read failure must not render as a federation without staff."""
+
+    async def _owner() -> int:
+        return 7
+
+    async def _admins() -> list[dict[str, Any]]:
+        raise RuntimeError("database unavailable")
+
+    async def _role(_role: str) -> list[dict[str, Any]]:
+        return []
+
+    async def _mentions(_ids: list[int]) -> dict[int, tuple[str, str | None]]:
+        return {7: ("Owner", None)}
+
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner)
+    monkeypatch.setattr(db.users_roles, "all_admins", _admins)
+    monkeypatch.setattr(db.users_roles, "all_by_role", _role)
+    monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mentions)
+
+    text, _btn = await Stats.staff_roster(locale="en-US")
+
+    assert "staff count unavailable" in text
+    assert "Some numbers could not be loaded" in text
+    assert "Admins Unavailable" in text
+    assert text.count("No staff assigned") == 2

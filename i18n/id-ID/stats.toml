@@ -14,8 +14,8 @@ body = "Menampilkan ringkasan federasi live: Owner, total staf per peran, jumlah
 [help.drills]
 title = "Rincian"
 body = """
-*Daftar Staf*: Owner, Admin, Developer, dan Moderator, masing dengan mention di bawah garis pemisah.
-*Pengguna*: tabel semua pengguna yang di-cache per halaman dengan ID, username, dan kedua tanggal aktivitas di barisnya (hanya Owner, tombol dan tabelnya disembunyikan dari yang lain).
+*Daftar Staf*: satu tabel berkelompok berisi Owner, Admin, Developer, dan Moderator, diikuti jumlah tiap peran.
+*Pengguna*: tabel semua pengguna yang di-cache per halaman dengan ID, username, dan aktivitas terakhir (hanya Owner, tombol dan tabelnya disembunyikan dari yang lain).
 *Chat Terhubung*: tabel semua grup aktif per halaman dengan ID, penghubung, dan tanggal connect.
 *Ban Pengguna*: tabel semua ban aktif per halaman dengan ID, alasan, dan tanggal, plus pintasan *Cari* untuk mencari pengguna via nama atau ID.
 
@@ -69,7 +69,6 @@ chats = "Chat Terhubung"
 user = "Pengguna"
 id = "ID"
 username = "Username"
-first_seen = "Pertama terlihat"
 last_seen = "Terakhir terlihat"
 group = "Grup"
 connected_by = "Dihubungkan oleh"
@@ -79,19 +78,20 @@ date = "Tanggal"
 time = "Waktu"
 
 [roster]
-title = "*Daftar Staf* - {community}"
+title = "Daftar Staf"
+subtitle = "{community} · {n} staf"
+subtitle_partial = "{community} · jumlah staf tidak tersedia"
 owner = "Owner"
 admins = "Admin"
 developers = "Developer"
 moderators = "Moderator"
-section = "{label}"
-member = "{user}"
 empty = "Belum ada staf"
+footer = "Owner {owner} · Admin {admins} · Developer {developers} · Moderator {moderators}"
 
 [users]
-empty = "*Pengguna*\n\nBelum ada pengguna yang di-cache. Bot meng-cache pengguna saat melihat mereka di grup terhubung."
-header = "*Pengguna* - {n} total - halaman {page}/{pages}"
-item = "{i}. {user}"
+title = "Pengguna"
+empty_body = "Belum ada pengguna yang di-cache. Bot meng-cache pengguna saat melihat mereka di grup terhubung."
+footer = "Halaman {page}/{pages} · {n} total"
 
 [user_detail]
 title = "*Detail Pengguna*"
@@ -105,7 +105,7 @@ last_seen = "Terakhir terlihat: {date}"
 check_hint = "Pakai {command} untuk profil lengkap."
 
 [chats]
-empty = "*Chat Terhubung*\n\nBelum ada grup terhubung."
+empty_body = "Belum ada grup terhubung."
 header = "*Chat Terhubung* - {n} total - halaman {page}/{pages}"
 item = "{i}. {title} - {id}"
 
@@ -117,12 +117,12 @@ connected_by = "Dihubungkan oleh: {user}"
 date = "Tanggal: {date}"
 
 [bans_view]
-empty = "*Ban Pengguna*\n\nTidak ada ban federasi aktif."
-header = "*Ban Pengguna* - {n} total - halaman {page}/{pages}"
-item = "{i}. {name} - {id}"
+title = "Ban Pengguna"
+empty_body = "Tidak ada ban federasi aktif."
+footer = "Halaman {page}/{pages} · {n} total"
 
 [search]
 title = "*Cari Ban Pengguna*\n\nKirim nama atau ID pengguna di chat."
-empty = "*Cari:* \"{query}\"\n\nTidak ada hasil."
-header = "*Cari:* \"{query}\" ({n} ditemukan)"
-item = "{i}. {name} - {id}"
+results_title = "Hasil Pencarian"
+summary = "{n} ditemukan untuk {query}"
+empty_body = "Tidak ada ban federasi aktif yang cocok dengan {query}."

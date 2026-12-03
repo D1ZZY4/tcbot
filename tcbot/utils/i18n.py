@@ -73,18 +73,33 @@ def link(text: object, url: str) -> str:
     return _link(text, url)
 
 
-def user_ref(user_id: int, name: str, username: str | None = None) -> str:
+def user_ref(
+    user_id: int,
+    name: str,
+    username: str | None = None,
+    *,
+    mention_url: bool = True,
+) -> str:
     """Render a native rich mention button for a user ID.
 
     The mention owner renders a shape-valid username as a rich URL button and
-    every other value as escaped plain text. There is no ``tg://user`` form:
-    Telegram would reject the edit for any id without a live account. Keeping
-    the public signature here lets every catalog placeholder use that one safe
-    form.
+    any other addressable id as the documented ``tg://user?id=`` mention URL.
+    Ids that can never address a user (sentinels, chat ids, out-of-range
+    values) render as escaped plain text. The numeric ID remains the identity,
+    so a mention does not depend on the user keeping a username.
+
+    A private-chat panel that would have a profile mention refused passes
+    ``mention_url=False``: a known username stays tappable and every other id
+    renders as its label.
     """
     from tcbot.modules.helper.rich.button import mention_button  # noqa: PLC0415
 
-    return mention_button(user_id, name, username=username)
+    return mention_button(
+        user_id,
+        name,
+        username=username,
+        mention_url=mention_url,
+    )
 
 
 def safe_username(username: str | None) -> str | None:

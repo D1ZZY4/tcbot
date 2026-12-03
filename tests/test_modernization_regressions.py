@@ -275,15 +275,10 @@ def test_staff_roster_resolves_live_on_numeric_fallback(
     assert "stats.roster.founder" not in text.replace("\\", "")
 
 
-def test_staff_roster_renders_separate_rich_blocks(
+def test_staff_roster_renders_one_grouped_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The roster must not collapse into one raw newline-separated run.
-
-    A divider is a rich block tag, so a generic block converter returns the
-    whole fragment verbatim. Telegram then folds the newlines and the '- '
-    prefixes into a single line, which is what the staff panel used to show.
-    """
+    """The roster is one grouped table with role rows, not a run of bullets."""
 
     async def _owner() -> int:
         return 1
@@ -309,11 +304,12 @@ def test_staff_roster_renders_separate_rich_blocks(
 
     text, _ = asyncio.run(stats_panels.Stats.staff_roster("en-US"))
 
-    assert "<hr/>" in text
-    assert "<p><b>Admins (2)</b></p>" in text
-    assert "<ul><li>" in text
-    assert text.count("<ul>") >= 3
-    assert "\n- " not in text
+    assert text.startswith("<h2>Staff Roster</h2>")
+    assert "<table" in text
+    assert '<td colspan="2"><b>Admins</b></td>' in text
+    for name in ("Owner", "Alpha", "Beta", "Gamma"):
+        assert name in text
+    assert "<footer>" in text
 
 
 def test_staff_roster_links_only_users_mtproto_can_resolve(
@@ -351,8 +347,9 @@ def test_staff_roster_links_only_users_mtproto_can_resolve(
 
     assert "https://t.me/live_owner" in text
     assert "Alpha" in text
-    # * A live account without a username still gets a profile button.
-    assert 'url="tg://user?id=2"' in text
+    # * The roster is a private-chat panel: a tg://user button there is
+    # * refused, so only a real username becomes a link.
+    assert "tg://user?id=2" not in text
     assert ">2</tg-button>" not in text
     assert ">3</tg-button>" not in text
 
@@ -443,10 +440,10 @@ def test_sync_user_identity_trusts_a_fresh_complete_profile(
 def test_user_table_renders_the_stored_profile_timestamps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The table reads ``first_seen_at`` and ``last_seen_at``, not old field names.
+    """The table reads ``last_seen_at``, not an old field name.
 
-    A user row carries both dates directly, so no separate detail card is
-    needed and the older field names must not render as unknown fallbacks.
+    The compact list shows the last activity only; the first-seen date stays
+    on the profile card.
     """
     first_seen = utc_now() - timedelta(days=30)
     last_seen = utc_now()
@@ -472,7 +469,7 @@ def test_user_table_renders_the_stored_profile_timestamps(
 
     text, markup = asyncio.run(stats_panels.Stats.users_list(0, "en-US"))
 
-    assert rendered == [first_seen, last_seen]
+    assert rendered == [last_seen]
     assert "<table" in text
     callbacks = {
         b.callback_data

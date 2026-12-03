@@ -28,9 +28,12 @@ A button is built as a Kurigram `InlineKeyboardButton` and converted to a rich
 Convenience wrappers in `rich/button.py` (`url_button`, `copy_button`,
 `web_app_button`, `login_button`, `switch_button`, `switch_current_button`,
 `switch_chosen_button`, `disabled_button`) are thin
-aliases over `button()`. `mention_button()` is the exception: it always emits a
-rich button, using a `https://t.me/{username}` URL when a shape-valid username
-is known and the `tg://user?id=` mention URL otherwise. A refused profile
+aliases over `button()`. `mention_button()` is the exception: it emits a rich
+button whenever Telegram can address the user, using a
+`https://t.me/{username}` URL when a shape-valid username is known and the
+`tg://user?id=` mention URL otherwise. A private-chat caller that would have
+that mention refused passes `mention_url=False`, so only a known username
+becomes a button and every other id renders as its label. A refused profile
 mention degrades to its label once at the transport, never to a second native
 keyboard.
 

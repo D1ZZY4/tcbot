@@ -198,26 +198,31 @@ def mention_button(
     *,
     username: str | None = None,
     style: str | None = None,
+    mention_url: bool = True,
 ) -> str:
     """Render a rich mention button for a Telegram user.
 
-    Every user reference is a real rich button. A shape-valid username becomes
-    a ``https://t.me/{username}`` URL button; any other addressable user id
-    becomes the documented ``tg://user?id=`` mention URL, which Telegram
-    renders as the native profile button. The numeric id is the identity, so a
-    mention never depends on the user still having a username.
+    Every user reference is a real rich button when Telegram can address it.
+    A shape-valid username becomes a ``https://t.me/{username}`` URL button;
+    any other addressable user id becomes the documented ``tg://user?id=``
+    mention URL. The numeric id is the identity, so a mention never depends on
+    the user still having a username.
 
-    Telegram can refuse a particular profile mention (a deleted account or a
-    privacy setting that blocks mentions) with ``BUTTON_USER_INVALID``. That is
-    a per-message condition the renderer cannot know in advance; the transport
+    Telegram can refuse a particular profile mention (a deleted account, a
+    privacy setting that blocks mentions, or a private-chat render where the
+    target is not a participant) with ``BUTTON_USER_INVALID``. That is a
+    per-message condition the renderer cannot know in advance; the transport
     degrades the affected mentions to their labels once instead of losing the
-    whole message. Ids that can never address a user (sentinels, chat ids,
-    out-of-range values) render as plain text because no button can name them.
+    whole message. A caller that renders in a private chat and cannot use the
+    refused URL passes ``mention_url=False``: a known username still becomes a
+    tappable link, and every other id renders as its label instead of a button
+    Telegram will reject. Ids that can never address a user (sentinels, chat
+    ids, out-of-range values) always render as plain text.
     """
     label = name or str(user_id)
     if is_valid_username(username) and is_mentionable_user_id(user_id):
         return url_button(label, f"https://t.me/{username}", style=style)
-    if is_mentionable_user_id(user_id):
+    if mention_url and is_mentionable_user_id(user_id):
         return url_button(label, f"tg://user?id={user_id}", style=style)
     return esc(label)
 

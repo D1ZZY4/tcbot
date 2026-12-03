@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Stats list headers are real rich blocks, not bare text before a table."""
+"""Stats lists lead with a rich heading, one table, and a page footer."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _stub_users(monkeypatch: pytest.MonkeyPatch) -> None:
             {
                 "user_id": 42,
                 "first_name": "Target",
-                "username": None,
+                "username": "target",
                 "first_seen_at": None,
                 "last_seen_at": None,
             }
@@ -57,7 +57,7 @@ def _stub_chats(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mentions)
 
 
-def _stub_bans(monkeypatch: pytest.MonkeyPatch) -> None:
+def _stub_bans(monkeypatch: pytest.MonkeyPatch, *, username: str | None = None) -> None:
     async def _count() -> int:
         return 1
 
@@ -71,20 +71,25 @@ def _stub_bans(monkeypatch: pytest.MonkeyPatch) -> None:
             }
         ]
 
-    async def _names(_ids: list[int]) -> dict[int, str]:
-        return {42: "Target"}
+    async def _mentions(_ids: list[int]) -> dict[int, tuple[str, str | None]]:
+        return {42: ("Target", username)}
 
     monkeypatch.setattr(db.bans_db, "active_ban_count", _count)
     monkeypatch.setattr(db.bans_db, "active_bans_page", _page)
-    monkeypatch.setattr(db.users_cache, "get_first_names_batch", _names)
+    monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mentions)
 
 
-def test_users_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_users_list_leads_with_heading_and_footer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _stub_users(monkeypatch)
     text, _btn = asyncio.run(PeopleViews.users_list(1, locale="en-US"))
-    assert text.startswith("<p>")
-    assert "Users" in text
+    assert text.startswith("<h2>Users</h2>")
     assert "<table" in text
+    assert "<footer>Page 1/1 · 1 total</footer>" in text
+    # * First seen is not part of the compact list.
+    assert "First seen" not in text
+    assert "https://t.me/target" in text
 
 
 def test_chats_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,15 +99,48 @@ def test_chats_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "<table" in text
 
 
-def test_bans_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
-    _stub_bans(monkeypatch)
+def test_chats_empty_state_leads_with_a_heading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty list uses the same titled shape as the other list panes."""
+
+    async def _groups() -> list[dict[str, Any]]:
+        return []
+
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+
+    text, _btn = asyncio.run(ChatViews.chats_list(1, locale="en-US"))
+
+    assert text.startswith("<h2>Connected Chats</h2>")
+    assert "<p>No connected groups yet.</p>" in text
+
+
+def test_bans_list_leads_with_heading_and_footer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_bans(monkeypatch, username="target")
     text, _btn = asyncio.run(BanViews.bans_list(1, locale="en-US"))
-    assert text.startswith("<p>")
+    assert text.startswith("<h2>User Bans</h2>")
     assert "<table" in text
+    assert "<footer>Page 1/1 · 1 total</footer>" in text
+    assert "https://t.me/target" in text
+    assert "tg://user?id=42" not in text
 
 
-def test_search_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
-    _stub_bans(monkeypatch)
+def test_bans_list_skips_a_refused_mention_without_a_username(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A private-chat panel must not send a tg://user button it cannot use."""
+    _stub_bans(monkeypatch, username=None)
+    text, _btn = asyncio.run(BanViews.bans_list(1, locale="en-US"))
+    assert "Target" in text
+    assert "tg://user?id=42" not in text
+
+
+def test_search_results_lead_with_heading_and_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_bans(monkeypatch, username="target")
     results = [
         {
             "target_user_id": 42,
@@ -114,5 +152,7 @@ def test_search_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
     text, _btn = asyncio.run(
         SearchViews.search_results("target", results, locale="en-US")
     )
-    assert text.startswith("<p>")
+    assert text.startswith("<h2>Search Results</h2>")
+    assert "1 found for target" in text
     assert "<table" in text
+    assert "https://t.me/target" in text

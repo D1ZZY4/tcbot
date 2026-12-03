@@ -25,9 +25,9 @@ from tcbot.modules.helper.buttons import (
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.button import is_mentionable_user_id
-from tcbot.modules.helper.rich.formats import footer, paragraph
-from tcbot.modules.helper.rich.list import bullet_list
-from tcbot.modules.helper.rich.table import table, table_cell
+from tcbot.modules.helper.rich.formats import footer, heading, paragraph
+from tcbot.modules.helper.rich.style import truncate
+from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, divider, esc, t, user_ref
 from tcbot.utils.logger import get_logger
@@ -36,7 +36,9 @@ from tcbot.utils.time_and_date import date_or_unknown, monotonic, time_or_unknow
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
-    from tcbot.database.documents import BanDoc
+    from collections.abc import Sequence
+
+    from tcbot.database.documents import AdminDoc, BanDoc, RoleRefDoc
 
 log = get_logger(__name__)
 
@@ -190,6 +192,7 @@ class OverviewViews:
                     owner_id_int,
                     owner_fname or t("common.action.unknown_user", locale, plain=True),
                     owner_uname,
+                    mention_url=False,
                 )
             )
         else:
@@ -288,14 +291,21 @@ class OverviewViews:
             return_exceptions=True,
         )
         throw_if_cancelled((owner_id, admins, developers, moderators))
-        if isinstance(owner_id, BaseException):
+        owner_failed = isinstance(owner_id, BaseException)
+        admins_failed = isinstance(admins, BaseException)
+        developers_failed = isinstance(developers, BaseException)
+        moderators_failed = isinstance(moderators, BaseException)
+        degraded = (
+            owner_failed or admins_failed or developers_failed or moderators_failed
+        )
+        if owner_failed:
             owner_id = None
-        if isinstance(admins, BaseException):
+        if admins_failed:
             admins = []
-        if isinstance(developers, BaseException):
-            developers = [] if isinstance(developers, BaseException) else developers
-        if isinstance(moderators, BaseException):
-            moderators = [] if isinstance(moderators, BaseException) else moderators
+        if developers_failed:
+            developers = []
+        if moderators_failed:
+            moderators = []
         all_user_ids = []
         owner_idx = None
         owner_id_int = 0
@@ -358,56 +368,129 @@ class OverviewViews:
                 fname, uname = live_identity[uid]
             label = fname or unknown
             if uid in absent_ids:
-                return user_ref(0, label, uname)
-            return user_ref(uid, label, uname)
+                return esc(label)
+            # * The roster is normally opened in a private chat, where Telegram
+            # * refuses a tg://user button for someone who is not a participant.
+            return user_ref(uid, label, uname, mention_url=False)
 
-        # * Build real rich blocks here instead of passing a newline fragment
-        # * to blocks(): the divider is itself a block tag, which makes blocks()
-        # * return the whole string verbatim and Telegram then collapses the
-        # * bullet lines and newlines into one unreadable run.
-        blocks_out = [
-            f"<p>{t('stats.roster.title', locale, community=Safe(esc(cfg.community_name)))}</p>",
-            divider(),
-        ]
-        if owner_idx is not None:
-            blocks_out.append(f"<p>{t('stats.roster.owner', locale)}</p>")
-            owner_fname, owner_uname = mention_data_map[owner_id_int]
-            blocks_out.append(
-                bullet_list(
+        owner_count = 1 if owner_idx is not None else 0
+        known_staff = (
+            (0 if owner_failed else owner_count)
+            + (0 if admins_failed else len(admins))
+            + (0 if developers_failed else len(developers))
+            + (0 if moderators_failed else len(moderators))
+        )
+        unavailable = t("stats.main.unavailable", locale, plain=True)
+        rows: list[list[str | TableCell]] = []
+
+        def _role(
+            label: str,
+            docs: Sequence[AdminDoc | RoleRefDoc],
+            *,
+            failed: bool,
+        ) -> None:
+            """Append one role group and its members, marking a failed read."""
+            rows.append([table_cell(bold(label), colspan=2, raw=True)])
+            if failed:
+                # * A failed read is not an empty role: showing "No staff
+                # * assigned" would claim the federation has no staff while
+                # * the database is unreachable.
+                rows.append(
                     [
-                        t(
-                            "stats.roster.member",
-                            locale,
-                            user=Safe(_mention(owner_id_int, owner_fname, owner_uname)),
+                        table_cell(
+                            unavailable,
+                            colspan=2,
+                            align="center",
                         )
                     ]
                 )
-            )
+                return
+            if not docs:
+                rows.append(
+                    [table_cell(t("stats.roster.empty", locale, plain=True), colspan=2)]
+                )
+                return
+            for doc in docs:
+                uid = doc.get("user_id", 0)
+                fname, uname = mention_data_map[uid]
+                rows.append(
+                    [
+                        table_cell(_mention(uid, fname, uname), raw=True),
+                        table_cell(code(str(uid)), align="center", raw=True),
+                    ]
+                )
 
-        def _section(label: str, docs: list) -> None:
-            blocks_out.append(
-                f"<p>{t('stats.roster.section', locale, label=Safe(bold(f'{label} ({len(docs)})')))}</p>"
-            )
-            if docs:
-                members: list[str] = []
-                for doc in docs:
-                    uid = doc.get("user_id", 0)
-                    fname, uname = mention_data_map[uid]
-                    members.append(
-                        t(
-                            "stats.roster.member",
-                            locale,
-                            user=Safe(_mention(uid, fname, uname)),
-                        )
+        if owner_idx is not None:
+            rows.append(
+                [
+                    table_cell(
+                        bold(t("stats.roster.owner", locale, plain=True)),
+                        colspan=2,
+                        raw=True,
                     )
-                blocks_out.append(bullet_list(members))
-            else:
-                blocks_out.append(bullet_list([t("stats.roster.empty", locale)]))
+                ]
+            )
+            owner_fname, owner_uname = mention_data_map[owner_id_int]
+            rows.append(
+                [
+                    table_cell(
+                        _mention(owner_id_int, owner_fname, owner_uname), raw=True
+                    ),
+                    table_cell(code(str(owner_id_int)), align="center", raw=True),
+                ]
+            )
+        _role(
+            t("stats.roster.admins", locale, plain=True),
+            admins,
+            failed=admins_failed,
+        )
+        _role(
+            t("stats.roster.developers", locale, plain=True),
+            developers,
+            failed=developers_failed,
+        )
+        _role(
+            t("stats.roster.moderators", locale, plain=True),
+            moderators,
+            failed=moderators_failed,
+        )
 
-        _section(t("stats.roster.admins", locale, plain=True), admins)
-        _section(t("stats.roster.developers", locale, plain=True), developers)
-        _section(t("stats.roster.moderators", locale, plain=True), moderators)
-        return "".join(blocks_out), stats_back_btn(locale)
+        body = table(
+            [
+                t("stats.table.user", locale, plain=True),
+                t("stats.table.id", locale, plain=True),
+            ],
+            rows,
+            compact=True,
+            striped=True,
+        )
+        subtitle = t(
+            "stats.roster.subtitle_partial" if degraded else "stats.roster.subtitle",
+            locale,
+            community=cfg.community_name,
+            n=known_staff,
+        )
+        parts = [
+            heading(t("stats.roster.title", locale, plain=True), 2),
+            paragraph(subtitle),
+            body,
+        ]
+        if degraded:
+            parts.append(paragraph(t("stats.main.degraded", locale)))
+        parts.append(
+            footer(
+                t(
+                    "stats.roster.footer",
+                    locale,
+                    owner=unavailable if owner_failed else owner_count,
+                    admins=unavailable if admins_failed else len(admins),
+                    developers=unavailable if developers_failed else len(developers),
+                    moderators=unavailable if moderators_failed else len(moderators),
+                    plain=True,
+                )
+            )
+        )
+        return "\n".join(parts), stats_back_btn(locale)
 
 
 # ────────────────────────── Member lists ────────────────────────── #
@@ -433,12 +516,14 @@ class PeopleViews:
             log.warning("stats users_list read failed: %s", exc)
             return t("stats.error.db_fail", locale), stats_back_btn(locale)
         if total == 0:
-            return t("stats.users.empty", locale), stats_back_btn(locale)
-        header = t(
-            "stats.users.header", locale, n=total, page=page + 1, pages=total_pages
-        )
-        rows: list[list[str]] = []
+            return "\n".join(
+                (
+                    heading(t("stats.users.title", locale, plain=True), 2),
+                    paragraph(t("stats.users.empty_body", locale)),
+                )
+            ), stats_back_btn(locale)
         unknown = t("common.action.unknown_user", locale, plain=True)
+        rows: list[list[str | TableCell]] = []
         for u in chunk:
             uid = u.get("user_id", 0)
             stored_name = u.get("first_name") or ""
@@ -448,30 +533,48 @@ class PeopleViews:
                 else stored_name
             )
             uname = u.get("username")
-            first_seen = (
-                f"{date_or_unknown(u.get('first_seen_at'), locale)} "
-                f"{time_or_unknown(u.get('first_seen_at'), locale)}"
-            )
             last_seen = (
                 f"{date_or_unknown(u.get('last_seen_at'), locale)} "
                 f"{time_or_unknown(u.get('last_seen_at'), locale)}"
             )
             rows.append(
                 [
-                    Safe(user_ref(uid, fname, uname)),
-                    Safe(code(str(uid))),
-                    esc(uname or "-"),
-                    esc(first_seen),
-                    esc(last_seen),
+                    table_cell(
+                        user_ref(uid, fname, uname, mention_url=False), raw=True
+                    ),
+                    table_cell(code(str(uid)), align="center", raw=True),
+                    table_cell(uname or "-"),
+                    table_cell(last_seen, align="right"),
                 ]
             )
-        text = (
-            f"{paragraph(header)}\n"
-            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.username', locale, plain=True), t('stats.table.first_seen', locale, plain=True), t('stats.table.last_seen', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+        body = table(
+            [
+                t("stats.table.user", locale, plain=True),
+                t("stats.table.id", locale, plain=True),
+                t("stats.table.username", locale, plain=True),
+                t("stats.table.last_seen", locale, plain=True),
+            ],
+            rows,
+            compact=True,
+            striped=True,
         )
-        return blocks(text), stats_list_nav_btn(
-            page, total_pages, "stats_users", locale=locale
+        text = "\n".join(
+            (
+                heading(t("stats.users.title", locale, plain=True), 2),
+                body,
+                footer(
+                    t(
+                        "stats.users.footer",
+                        locale,
+                        n=total,
+                        page=page + 1,
+                        pages=total_pages,
+                        plain=True,
+                    )
+                ),
+            )
         )
+        return text, stats_list_nav_btn(page, total_pages, "stats_users", locale=locale)
 
 
 # ─────────────────────────── Group lists ────────────────────────── #
@@ -494,7 +597,12 @@ class ChatViews:
             return t("stats.error.db_fail", locale), stats_back_btn(locale)
         chunk, total_pages, page = paginate(groups, page, _PAGE_SIZE)
         if not groups:
-            return t("stats.chats.empty", locale), stats_back_btn(locale)
+            return "\n".join(
+                (
+                    heading(t("stats.button.chats", locale, plain=True), 2),
+                    paragraph(t("stats.chats.empty_body", locale)),
+                )
+            ), stats_back_btn(locale)
         header = t(
             "stats.chats.header",
             locale,
@@ -522,7 +630,9 @@ class ChatViews:
                 [
                     esc(title),
                     Safe(code(str(chat_id))),
-                    Safe(user_ref(added_by, fname or unknown, uname)),
+                    Safe(
+                        user_ref(added_by, fname or unknown, uname, mention_url=False)
+                    ),
                     esc(added_at),
                 ]
             )
@@ -556,42 +666,67 @@ class BanViews:
             log.warning("stats bans_list read failed: %s", exc)
             return t("stats.error.db_fail", locale), stats_back_btn(locale)
         if total == 0:
-            return t("stats.bans_view.empty", locale), stats_back_btn(locale)
+            return "\n".join(
+                (
+                    heading(t("stats.bans_view.title", locale, plain=True), 2),
+                    paragraph(t("stats.bans_view.empty_body", locale)),
+                )
+            ), stats_back_btn(locale)
         uids = [b.get("target_user_id", 0) for b in chunk]
-        fname_map = await db.users_cache.get_first_names_batch(uids) if uids else {}
-        header = t(
-            "stats.bans_view.header",
-            locale,
-            n=total,
-            page=page + 1,
-            pages=total_pages,
-        )
-        rows: list[list[str]] = []
+        mention_map = await db.users_cache.get_mention_data_batch(uids) if uids else {}
+        rows: list[list[str | TableCell]] = []
         unknown = t("common.action.unknown_user", locale, plain=True)
         for ban in chunk:
             uid = ban.get("target_user_id", 0)
-            fname = fname_map.get(uid) or unknown
-            reason = str(ban.get("reason") or "-")
-            if len(reason) > _REASON_PREVIEW_LEN:
-                reason = reason[:_REASON_PREVIEW_LEN].rstrip() + "..."
+            fname, uname = mention_map.get(uid, ("", None))
+            name = fname or unknown
+            reason = truncate(ban.get("reason") or "-", _REASON_PREVIEW_LEN)
             banned_at = (
                 f"{date_or_unknown(ban.get('timestamp'), locale)} "
                 f"{time_or_unknown(ban.get('timestamp'), locale)}"
             )
             rows.append(
                 [
-                    Safe(user_ref(uid, fname)),
-                    Safe(code(str(uid))),
-                    esc(reason),
-                    Safe(code(str(ban.get("ban_id") or "-"))),
-                    esc(banned_at),
+                    table_cell(user_ref(uid, name, uname, mention_url=False), raw=True),
+                    table_cell(code(str(uid)), align="center", raw=True),
+                    table_cell(
+                        code(str(ban.get("ban_id") or "-")),
+                        align="center",
+                        raw=True,
+                    ),
+                    table_cell(reason),
+                    table_cell(banned_at, align="right"),
                 ]
             )
-        text = (
-            f"{paragraph(header)}\n"
-            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+        body = table(
+            [
+                t("stats.table.user", locale, plain=True),
+                t("stats.table.id", locale, plain=True),
+                t("stats.table.ban", locale, plain=True),
+                t("stats.table.reason", locale, plain=True),
+                t("stats.table.date", locale, plain=True),
+            ],
+            rows,
+            compact=True,
+            striped=True,
         )
-        return blocks(text), stats_list_nav_btn(
+        text = "\n".join(
+            (
+                heading(t("stats.bans_view.title", locale, plain=True), 2),
+                body,
+                footer(
+                    t(
+                        "stats.bans_view.footer",
+                        locale,
+                        n=total,
+                        page=page + 1,
+                        pages=total_pages,
+                        plain=True,
+                    )
+                ),
+            )
+        )
+        return text, stats_list_nav_btn(
             page,
             total_pages,
             "stats_bans",
@@ -666,29 +801,53 @@ class SearchViews:
     ) -> tuple[str, InlineKeyboardMarkup]:
         """Render search results as a table: empty state or full hits."""
         if not results:
-            text = t("stats.search.empty", locale, query=query)
-            return blocks(text), stats_search_results_nav_btn(locale)
+            return "\n".join(
+                (
+                    heading(t("stats.search.results_title", locale, plain=True), 2),
+                    paragraph(t("stats.search.empty_body", locale, query=query)),
+                )
+            ), stats_search_results_nav_btn(locale)
         uids = [b.get("target_user_id", 0) for b in results]
-        fname_map = await db.users_cache.get_first_names_batch(uids)
-        header = t("stats.search.header", locale, query=query, n=len(results))
-        rows: list[list[str]] = []
+        mention_map = await db.users_cache.get_mention_data_batch(uids)
+        rows: list[list[str | TableCell]] = []
         unknown = t("common.action.unknown_user", locale, plain=True)
         for ban in results:
             uid = ban.get("target_user_id", 0)
-            fname = fname_map.get(uid) or unknown
+            fname, uname = mention_map.get(uid, ("", None))
+            name = fname or unknown
             rows.append(
                 [
-                    Safe(user_ref(uid, fname)),
-                    Safe(code(str(uid))),
-                    esc(str(ban.get("reason") or "-")),
-                    Safe(code(str(ban.get("ban_id") or "-"))),
+                    table_cell(user_ref(uid, name, uname, mention_url=False), raw=True),
+                    table_cell(code(str(uid)), align="center", raw=True),
+                    table_cell(
+                        code(str(ban.get("ban_id") or "-")),
+                        align="center",
+                        raw=True,
+                    ),
+                    table_cell(truncate(ban.get("reason") or "-", _REASON_PREVIEW_LEN)),
                 ]
             )
-        text = (
-            f"{paragraph(header)}\n"
-            f"{table([t('stats.table.user', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.reason', locale, plain=True), t('stats.table.ban', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+        body = table(
+            [
+                t("stats.table.user", locale, plain=True),
+                t("stats.table.id", locale, plain=True),
+                t("stats.table.ban", locale, plain=True),
+                t("stats.table.reason", locale, plain=True),
+            ],
+            rows,
+            compact=True,
+            striped=True,
         )
-        return blocks(text), stats_search_results_nav_btn(locale)
+        text = "\n".join(
+            (
+                heading(t("stats.search.results_title", locale, plain=True), 2),
+                paragraph(
+                    t("stats.search.summary", locale, query=query, n=len(results))
+                ),
+                body,
+            )
+        )
+        return text, stats_search_results_nav_btn(locale)
 
 
 class Stats(OverviewViews, PeopleViews, ChatViews, BanViews, SearchViews):

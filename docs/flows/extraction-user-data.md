@@ -171,20 +171,23 @@ itself stays instant.
 ## Mention formatting
 
 User mentions are owned by `modules/helper/rich/button.py::mention_button`,
-reached through `utils.i18n.user_ref(user_id, name, username=None)`. Every
-user reference renders as a real rich button. A shape-valid username becomes a
+reached through `utils.i18n.user_ref(user_id, name, username=None)` and its
+`user_ref(..., mention_url=False)` form. A shape-valid username becomes a
 `https://t.me/{username}` URL button; any other addressable user id becomes the
 documented `tg://user?id=` mention URL, which Telegram renders as the native
 profile button. The numeric id is the identity, so a mention never depends on
 the user still having a username.
 
-Telegram can refuse a particular profile mention (a deleted account or a
-privacy setting that blocks mentions) with `BUTTON_USER_INVALID`. That is a
-per-message condition the renderer cannot know in advance, so
-`rich.send_msg.deliver_rich` retries the same payload once with the affected
-mention labels kept as plain text. Ids that can never address a user
-(sentinels, chat ids, out-of-range values) render as text because no button
-can name them.
+Telegram can refuse a particular profile mention (a deleted account, a privacy
+setting that blocks mentions, or a private-chat panel where the target is not a
+participant) with `BUTTON_USER_INVALID`. That is a per-message condition the
+renderer cannot know in advance, so `rich.send_msg.deliver_rich` retries the
+same payload once with the affected mention labels kept as plain text. Panels
+that render in a private chat, such as the statistics lists, pass
+`mention_url=False`: a known username still becomes a tappable link, and every
+other id renders as its label instead of a button Telegram will reject. Ids
+that can never address a user (sentinels, chat ids, out-of-range values)
+render as text because no button can name them.
 
 The profile readers return an empty string for an absent or placeholder name;
 callers pass a localized `common.action.unknown_user` label where the message

@@ -44,6 +44,8 @@ start.
 - **Error reports and console lines share one redaction boundary** (`tcbot/utils/logger.py`, `tcbot/modules/helper/pipelines/errors/`): token-shaped strings, URL credentials, bound SQL parameters, auth-key bytes, and exact configured secrets are scrubbed before a record is logged or shipped.
 - **The Docker image runs as an unprivileged user** (`Dockerfile`): the runtime image contains production and observability packages only, and the build port is the exposed port.
 - **The rich transport has no parse-mode compatibility layer** (`tcbot/modules/helper/rich/`, every command module): send, reply, and edit helpers accept only real transport arguments, and every call site stopped passing `parse_mode`. Behavior changes: passing a parse mode now raises `TypeError` instead of being silently ignored. `MessageHandler` likewise requires an explicit filter and callback instead of accepting either argument order.
+- **A private-chat stats panel links a username instead of a refused mention** (`tcbot/modules/helper/rich/button.py`, `tcbot/utils/i18n.py`, `tcbot/modules/helper/pipelines/stats_panels.py`): `user_ref(..., mention_url=False)` keeps a real username tappable and renders every other name as plain text, so the user, ban, search, and staff lists no longer send a `tg://user` button Telegram refuses outside a shared chat. Behavior changes: users without a username appear as a name, not a rejected profile button.
+- **The stats lists lead with a title and end with a page footer** (`tcbot/modules/helper/pipelines/stats_panels.py`): the users, user-ban, and search views now open with a rich heading, keep one striped table, and move the page and count into a rich footer. The staff roster becomes one grouped table with a role row per section and a count footer; the user list shows the last activity only so the row fits a phone. The ban and user references use `get_mention_data_batch`, so a known username is a real link. Rich navigation buttons are unchanged.
 
 ### Fixed
 
@@ -101,7 +103,7 @@ start.
 
 ### Documentation
 
-- **The mention guide describes the always-button contract** (`docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): every addressable user id becomes a mention button, a refused mention degrades once at the transport, and profile readers return an empty name instead of the ID.
+- **The mention guide describes the addressable-button contract** (`docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): every addressable user id becomes a mention button, a private-chat panel can pass `mention_url=False`, a refused mention degrades once at the transport, and profile readers return an empty name instead of the ID.
 - **The statistics and proof guides match the rendered tables** (`docs/flows/statistics.md`, `docs/flows/proof.md`): detail tables are headerless, record tables keep one date-and-time cell, and the proof caption is a label/value table.
 - **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0028_remove_broadcast_parse_mode` is the revision a restored database is compared against.
 - **The fan-out guide imports the shared Telegram primitives from their canonical owner** (`.agents/rules/asyncio-gather-rules.md`): the example now uses `tcbot.telegram_actions` instead of the removed pipeline module.
@@ -115,6 +117,7 @@ start.
 - **The configuration reference and template list every runtime, test, and Compose setting** (`docs/reference/configuration.md`, `config.env.example`).
 - **The transport and i18n guides match the argument-free rich API** (`docs/flows/transport.md`, `i18n/README.md`, `.agents/rules/code-style.md`): the documented helper signatures no longer list `parse_mode`, the keyboard-omission sentinel is explained, and the translator guide states that every send always carries rich HTML.
 - **The transport guide distinguishes step lists from numbered records** (`docs/flows/transport.md`): the block-conversion table now states when a consecutive run becomes an ordered list and when a paginated history renders one paragraph per record.
+- **The statistics and mention guides match the redesigned lists** (`docs/flows/statistics.md`, `docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): the user, ban, search, and staff panes are titled tables with a footer, and a private-chat mention uses a username link or plain text instead of a refused profile button.
 
 ## Releases
 

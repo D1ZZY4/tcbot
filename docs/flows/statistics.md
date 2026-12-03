@@ -102,19 +102,26 @@ grow a second identical `Time` column.
 The overview gathers the owner id, role counts, active ban count, active group
 count, total users, and the viewer's owner status and effective role in one
 `asyncio.gather(return_exceptions=True)`. A `degraded` notice is added when any
-core count failed. The staff roster lists Owner, Admins, Developers, and
-Moderators with batched mention data; names that are placeholders are resolved
+core count failed. The staff roster is one grouped table: a role row per section
+(Owner, Admins, Developers, Moderators), one member row per person, and a
+count footer. Names come from batched mention data; placeholders are resolved
 live with a bounded lookup and a bounded fan-out.
 
 | Pane | Callback | Renderer |
 |---|---|---|
 | Overview | `stats_main` | `stats_panels.py::OverviewViews.main` |
-| Staff roster | `stats_admins` | `OverviewViews.staff_roster` |
-| Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, First seen, Last seen) |
+| Staff roster | `stats_admins` | `OverviewViews.staff_roster` (grouped role table) |
+| Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last seen) |
 | Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date) |
-| Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Reason, Ban ID, Date) |
-| Ban search | `stats_bans_search` | `SearchViews.open_search`, `search_run`, `search_results` (User, ID, Reason, Ban ID) |
+| Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Ban ID, Reason, Date) |
+| Ban search | `stats_bans_search` | `SearchViews.open_search`, `search_run`, `search_results` (User, ID, Ban ID, Reason) |
 | Search back | `stats_search_back` | `SearchViews.search_results` |
+
+The users, user-ban, and search panes open with a rich heading and end with a
+page or count footer; the keyboard stays the shared navigation row. A
+private-chat pane passes `mention_url=False` to `user_ref`, so a known username
+is a tappable link and every other name is plain text instead of a `tg://user`
+button Telegram would refuse.
 
 `stats_main_btn(show_staff=..., show_users=...)` hides drill-down buttons when
 the viewer lacks the rank; the callbacks re-check rank fresh, so a crafted or
@@ -174,8 +181,8 @@ Every drill-down ends with a back row: `check_main:<target_id>` for `/check`,
 
 | Helper | Owner | Used by |
 |---|---|---|
-| `get_mention_data_batch(user_ids)` | `users_cache.py` | `Stats.staff_roster` resolves every staff name in one call. |
-| `get_first_names_batch(user_ids)` | `users_cache.py` | Warn, kick, mute, ban-list, and search rows resolve actor or target names. |
+| `get_mention_data_batch(user_ids)` | `users_cache.py` | Staff roster, user-ban list, and ban search resolve names and usernames in one call. |
+| `get_first_names_batch(user_ids)` | `users_cache.py` | Warn, kick, and mute rows resolve actor or target names. |
 | `get_user_mention_data(user_id)` | `users_cache.py` | Stats owner line, group detail connected-by line. |
 | `get_group_titles(chat_ids)` | `groups_db.py` | Check warn and event lists, stats group rows. |
 | `user_bans`, `user_appealable_bans`, `user_ban_count`, `user_appeal_count` | `bans_db/_queries.py` | Check ban and appeal pages. |
