@@ -13,7 +13,11 @@ dictionary with `html` as the newline-joined non-empty blocks. It adds `is_rtl`,
 `skip_entity_detection`, and `media` only when supplied. `media` carries the
 `InputRichMessageMedia` objects referenced by `tg://` links in the HTML.
 `blocks_message(blocks)` returns `{"blocks": blocks}` for callers that supply
-explicit block objects.
+explicit block objects. `text_message(text)` is the entry point for rendered
+multiline fragments: it passes the text through `blocks(text, command_table=False)`
+and wraps the result with `html_message()`. Transports use it for sends, replies,
+edits, and logs, so a notice keeps its paragraphs and lists. Structured markup
+that already carries a block tag is returned unchanged by `blocks()`.
 
 `_message_with_buttons(message, reply_markup)` converts the markup with
 `buttons_from_markup()` and, when rows exist and `message["html"]` is a string,
@@ -47,7 +51,7 @@ transport or a plain-text fallback.
 
 ```mermaid
 flowchart TD
-    CALL[reply_rich or send_rich] --> BUILT[html_message payload]
+    CALL[send_text or send_log] --> BUILT[text_message payload]
     BUILT --> CONVERT{buttons_from_markup returns rows and html is a string?}
     CONVERT -->|yes| EMBED[Append tg-button-row markup to html]
     CONVERT -->|no| DROP[Drop keyboard and log ERROR]
@@ -63,6 +67,7 @@ flowchart TD
 | `send_rich` | `send_rich(bot, chat_id, message, *, reply_markup=None, message_thread_id=None, disable_notification=None, reply_to_message_id=None)` | `Message` |
 | `reply_rich` | `reply_rich(msg, text, *, log_label="reply", reply_markup=None, disable_notification=None)` | `None` |
 | `html_message` | `html_message(*blocks, rtl=False, skip_entity_detection=False, media=None)` | payload dictionary; `media` is forwarded to `InputRichMessage` for embedded files |
+| `text_message` | `text_message(text)` | payload dictionary built from a rendered fragment converted by `blocks(text, command_table=False)` |
 | `blocks_message` | `blocks_message(blocks)` | payload dictionary |
 
 `reply_rich` is the single fire-and-forget reply owner for commands and flows. It
@@ -93,6 +98,10 @@ flowchart TD
 | `cb_error_edit` | `cb_error_edit(q, text, *, log_label, log_level="warning")` | `safe_edit_cb` with `catch_all=True` and `clear_markup=True`; a refusal always removes the old keyboard. `clear_markup_cb` stays a standalone helper for other call sites. |
 | `clear_markup` | `clear_markup(bot, chat_id, message_id)` | Removes the inline keyboard by chat and message id; keeps benign gone-target refusals silent. |
 | `clear_markup_cb` | `clear_markup_cb(q)` | Callback-query form of the same keyboard-only edit. |
+
+The three `safe_edit*` helpers convert their text with `text_message()` before
+editing, so a multiline prompt keeps its paragraphs and lists. `send_text()` and
+`send_log()` do the same for sends and log posts.
 
 `utils/dispatch.py` owns the edit-error classifiers. They normalize Telegram
 RPC codes such as `MESSAGE_NOT_MODIFIED` and `MESSAGE_ID_INVALID` as well as the
@@ -125,7 +134,7 @@ flowchart TD
     DICT --> CELLS{inline_keyboard list present and non-empty?}
     CELLS -->|no| DROP[Drop keyboard and log ERROR]
     CELLS -->|yes| EACH[For each cell: button_from_cell]
-    EACH --> TEXT{text is a string?}
+    EACH --> TEXT{text is a non-empty string?}
     TEXT -->|no| DROP
     TEXT -->|yes| DATA{callback_data present?}
     DATA -->|yes| SIZE{len data UTF-8 is at most 64 bytes?}
@@ -154,7 +163,7 @@ and four chat-type flags, so normal keyboards ship as rich buttons.
 |---|---|
 | `callback_data` longer than 64 bytes (`_CALLBACK_MAX_BYTES = 64`) | Whole keyboard is dropped with an ERROR. |
 | `web_app`, `login_url`, `switch_inline_query*`, `switch_inline_query_chosen_chat`, `copy_text`, or `disabled` cell | Converted to the matching rich button type. |
-| Cell without string `text` | `button_from_cell()` returns `None`; whole keyboard is dropped. |
+| Cell without a non-empty string `text` | `button_from_cell()` returns `None`; whole keyboard is dropped. Telegram refuses a button with no label. |
 | Cell with an action that is not one of the mapped types | `button_from_cell()` returns `None`; whole keyboard is dropped. |
 | Cell with no action at all | Rendered as a disabled rich button. |
 | Unsupported Kurigram style value | Style is dropped to `None`; the button still converts. |
@@ -181,16 +190,19 @@ built with `"\n".join(lines)` must be grouped into real blocks before sending.
 
 | Input lines | Rich output |
 |---|---|
-| Consecutive `` `/command` `` lines, optionally followed by a second `` `/alias` `` code span | A two-column table whose second header is Alias if any row carries an alias, otherwise Details. |
+| Consecutive `` `/command` `` lines, optionally followed by a second `` `/alias` `` code span | A two-column table whose second header is Alias if any row carries an alias, otherwise Details. Only when `command_table=True`; `text_message()` sets it to `False` so ordinary notices keep these lines as paragraphs. |
 | `- ...` or `* ...` | A rich bullet list. |
 | `1. ...` | A rich ordered list when the run is consecutive 1..n and no line is indented; otherwise one paragraph per numbered record, keeping its number and its indented fields joined by `<br/>`. |
 | Any other line | Its own `<p>` paragraph. Blank lines only flush a list or command group. |
 | Already-structured markup | Returned verbatim, so owning renderers keep their tables and lists. |
 | A single plain line | Returned verbatim, preserving short notices exactly. |
 
-Help sections use this conversion, so the Admin Commands & Aliases section is
-a table headed by the module name rather than one long bullet. Stats and check
-detail views apply the same helper to their assembled text.
+Help sections use this conversion with `command_table=True`, so the Admin
+Commands & Aliases section is a table headed by the module name rather than one
+long bullet. Stats and check detail views apply the same helper to their
+assembled text. Send, reply, edit, and log transports call `text_message()`,
+which sets `command_table=False` so a command-looking line in a notice is not
+mistaken for a help table.
 
 Key-value cards use richer structure directly. The ban detail card is an `h3`
 heading, a divider, and a compact striped table whose cells are marked raw so
@@ -208,8 +220,13 @@ on one `table_cell()` to keep just that cell's markup. `table_cell()` carries
 (`top`/`middle`/`bottom`), and `raw`; spans are emitted only above one and
 non-positive spans are rejected. `title` becomes a `<caption>` inside the table,
 not an outer heading. A headerless table starts directly with its data rows.
-Telegram allows at most 20 columns per table, counting colspans; `table()` now
-rejects an over-wide grid before it can fail the whole message.
+Telegram allows at most 20 columns per table, counting colspans; `table()`
+rejects an over-wide grid before it can fail the whole message. Data rows must
+also fill the same number of columns as the header, or as the first row for a
+headerless table: Telegram lays the grid out as a rectangle, so a short row
+would shift every later cell. `table()` raises `ValueError` for a ragged grid at
+the call site instead of shipping a broken table. Empty rows are ignored when
+the width is checked.
 
 `rich/list.py` owns `bullet_list()`, `ordered_list()`, `ordered_item()`,
 `checklist()`, and `details(summary, body, open=False)`. Ordered markers are
@@ -269,10 +286,10 @@ Rich HTML escaping for button labels and attributes is `esc()` in
 per-item `ordered_item` labels, `checklist`, `details`), `rich/table.py`
 (`table`), and `rich/media.py` (`photo`, `video`, `document`, `slideshow`,
 `collage`).
-`rich/block.py` owns `html_message`, `blocks_message` and `blocks()`, which
-converts a rendered multiline fragment into rich block markup. Rich
-messages carry their own markup, so sends and edits must use the rich helpers;
-a direct Kurigram send leaves the HTML tags visible to users.
+`rich/block.py` owns `html_message`, `blocks_message`, `text_message` and
+`blocks()`, which converts a rendered multiline fragment into rich block
+markup. Rich messages carry their own markup, so sends and edits must use the
+rich helpers; a direct Kurigram send leaves the HTML tags visible to users.
 
 ## Audit logs and deep links
 

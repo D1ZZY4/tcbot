@@ -35,7 +35,9 @@ button whenever Telegram can address the user, using a
 that mention refused passes `mention_url=False`, so only a known username
 becomes a button and every other id renders as its label. A refused profile
 mention degrades to its label once at the transport, never to a second native
-keyboard.
+keyboard. A degraded mention inside a rich button row leaves the row with its
+remaining buttons and moves the label outside the row; a row with no button
+left becomes plain text, so no text remains inside a button row.
 
 Style names map to API values: `default` to none, `blue` to `primary`, `green`
 to `success`, `red` to `danger`, and `link` to `link`. The `link` style is valid
@@ -67,8 +69,8 @@ Older clients ignore the style field, so color is purely additive.
 that cannot map drops the whole keyboard and logs an ERROR. Empty navigation
 rows from single-page keyboards are dropped losslessly, so they do not trigger
 the error. Every supported cell action has a rich equivalent, so a cell fails to
-map only when its `callback_data` exceeds 64 bytes, its text is not a string, it
-carries a native-only action (profile, payment, game), or its copy text exceeds
+map only when its `callback_data` exceeds 64 bytes, its text is not a non-empty
+string, it carries a native-only action (profile, payment, game), or its copy text exceeds
 the documented limit. A cell with no action is rendered as a disabled rich
 button. Payloads using `blocks` instead of `html` are not embedded. No native
 keyboard is ever sent alongside a rich message. Clearing an old keyboard is a

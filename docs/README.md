@@ -119,8 +119,11 @@ uv sync --frozen
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright .
-uv run pytest tests/ -q
+uv run pytest tests/ -q -m "not postgres and not redis"
 uv run python -m tcbot
 ```
 
-The project targets Python 3.14 and uses `uv` for every dependency and run command.
+The marker expression keeps the PostgreSQL and Redis integration groups out of a
+local run; those groups need dedicated disposable services because they rebuild a
+database schema and write cache keys. The project targets Python 3.14 and uses
+`uv` for every dependency and run command.

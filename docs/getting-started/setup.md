@@ -112,10 +112,13 @@ clients polling the same identity conflict. The Flask keep-alive server only
 serves `/`, `/health` and `/metrics`, and can be bound to `127.0.0.1` behind a
 local reverse proxy when those endpoints are scraped privately.
 
-On shutdown the process releases the shared MTProto lease and disconnects that
-client first, then stops the dispatcher and scheduler and drains error reports,
-identity refreshes, proof uploads, caches and queued Redis mutations. Every step
-runs even if an earlier one is cancelled; Redis and PostgreSQL close last.
+On shutdown the process first drains proof sessions while the shared Kurigram
+client is still connected, so a flush that finishes within the bounded drain can
+upload its proof and enforce. It then disconnects the client and releases the
+shared MTProto lease, stops the dispatcher and scheduler, and drains error
+reports, identity refreshes, caches and queued Redis mutations within their
+bounded budgets. Every step runs even if an earlier one is cancelled; work that
+needs the stopped client is best-effort, and Redis and PostgreSQL close last.
 
 ## Validate
 
@@ -123,11 +126,15 @@ runs even if an earlier one is cancelled; Redis and PostgreSQL close last.
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright .
-uv run pytest tests/ -q
+uv run pytest tests/ -q -m "not postgres and not redis"
 ```
 
-Database-backed tests use the `test` schema and skip when no server is
-configured. See [CI/CD](../operations/ci-cd.md) for the workflows and
+The marker expression excludes the integration groups, so the command above does
+not contact a deployment server. Those groups need `TCBOT_TEST_DATABASE_URL` and
+`TCBOT_TEST_REDIS_URL` pointed at disposable services: the PostgreSQL tests
+rebuild the dedicated `test` schema with `DROP SCHEMA ... CASCADE`, and the Redis
+tests write and delete keys in a `-test` namespace. See
+[CI/CD](../operations/ci-cd.md) for the workflows and
 [Backup and restore](../operations/backup-and-restore.md) for database operations.
 
 ## First-run checklist

@@ -64,8 +64,11 @@ with `max_calls=throttle.limit`, `window=throttle.period`, and
   without calling the handler;
 - otherwise awaits the handler.
 
-A throttle reply uses `replies.rate_limit_text(wait, locale, plain=True)`.
-Cancellation propagates through `_is_exempt()` and the limiter check.
+A callback throttle alert uses
+`replies.rate_limit_text(wait, locale, plain=True)` because Telegram alerts have
+no rich form; a message throttle reply passes `plain=False` so the rich
+transport renders the catalog text. Cancellation propagates through `_is_exempt()`
+and the limiter check.
 
 ## Owner bypass
 
@@ -91,7 +94,7 @@ sequenceDiagram
     alt Client missing or not usable on this loop
         Async->>Local: check(uid)
     else Client available
-        Async->>Redis: EVAL _RL_LUA key=rl:prefix:uid
+        Async->>Redis: EVAL _RL_LUA key=rl:schema:prefix:uid
         Note over Redis: ZREMRANGEBYSCORE old, ZCARD, ZADD now/member, PEXPIRE
         alt count < limit
             Redis-->>Async: 0 (allowed)
@@ -109,7 +112,8 @@ sequenceDiagram
 current time, window, limit, and a unique member (`time.time_ns()` string). It
 returns `0` when allowed, or `ceil(wait * 10)` when denied; the caller converts
 that back to seconds rounded to one decimal. `_AsyncRateLimiter` uses
-`key = f"rl:{prefix}:{uid}"` and `PEXPIRE` of `ceil(window * 1000) + 1000` ms.
+`key = f"rl:{cfg.db_schema}:{prefix}:{uid}"` and `PEXPIRE` of
+`ceil(window * 1000) + 1000` ms.
 
 When Redis is unavailable (no client, a client bound to another event loop, or
 a command error), the call falls through to the synchronous `_RateLimiter`,

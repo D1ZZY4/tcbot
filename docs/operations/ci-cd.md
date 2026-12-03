@@ -42,7 +42,8 @@ them needs real secrets.
 The test suite sets dummy environment values in `tests/conftest.py` at
 collection time and uses the `test` schema only. A collection hook marks any
 test that requests the shared PostgreSQL fixtures so xdist cannot strand it on
-a worker that is not allowed to own that schema.
+a worker that is not allowed to own that schema, and marks any test that
+requests the Redis fixture so a service-free local run cannot reach the cache.
 
 ## Dependency update workflow
 
@@ -117,5 +118,9 @@ Run the same commands locally before pushing:
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright .
-uv run pytest tests/ -q
+uv run pytest tests/ -q -m "not postgres and not redis"
 ```
+
+The marker expression keeps the deployment-backed integration groups out of the
+local run. They rebuild a dedicated database schema and write cache keys, so
+only run them against disposable services.

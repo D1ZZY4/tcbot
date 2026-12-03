@@ -58,11 +58,14 @@ sequenceDiagram
 Module discovery and the `MODULES_LOAD` and `MODULES_NO_LOAD` filters are
 centralized in `tcbot/modules/__init__.py`. All deployments use the same
 Kurigram long-polling transport. Shutdown runs `_shutdown_subsystems()`, which
-disconnects the Kurigram client and then releases the MTProto lease first,
-because a free lease with a still-connected client lets a rolling-restart peer
-reuse the same auth key. It then stops the scheduler and drains error reports,
-identity refreshes, proof uploads and caches. Every step runs even if an earlier
-one is cancelled; Redis and PostgreSQL close last.
+first drains proof sessions while the Kurigram client is still connected, so a
+flush that finishes within the bounded drain can upload its proof and enforce.
+It then disconnects the client and releases the MTProto lease, because a free
+lease with a still-connected client lets a rolling-restart peer reuse the same
+auth key. It stops the dispatcher and scheduler, then drains error reports,
+identity refreshes, member harvests and caches within their bounded budgets.
+Every step runs even if an earlier one is cancelled; work that needs the stopped
+client is best-effort, and Redis and PostgreSQL close last.
 
 ## Update dispatch layers
 

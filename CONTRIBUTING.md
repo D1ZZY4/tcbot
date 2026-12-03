@@ -160,13 +160,18 @@ git diff --check
 When your change touches behavior and the test suite is available, also run:
 
 ```bash
-uv run pytest tests/ -q
+uv run pytest tests/ -q -m "not postgres and not redis"
 ```
 
-Database-backed tests read `TCBOT_TEST_DATABASE_URL`; Redis integration tests
-read `TCBOT_TEST_REDIS_URL`. Both groups skip when their variable is unset, so
-a plain local run exercises the unit suite only. CI supplies both and runs the
-PostgreSQL group in a serial step before the parallel suite.
+The marker expression excludes both integration groups, so this command never
+contacts a deployment server. Database-backed tests read
+`TCBOT_TEST_DATABASE_URL` and Redis integration tests read
+`TCBOT_TEST_REDIS_URL`; those variables skip the tests when unset, and the
+PostgreSQL group also runs only on the worker that owns the test schema. If you
+set them, point them at disposable services: the PostgreSQL tests rebuild the
+dedicated `test` schema with `DROP SCHEMA ... CASCADE`, and the Redis tests write
+and delete keys in a `-test` namespace. CI supplies disposable services and runs
+the PostgreSQL group in a serial step before the parallel suite.
 
 For documentation-only changes, at minimum read the changed files, check
 relative links and stale paths, and run:
