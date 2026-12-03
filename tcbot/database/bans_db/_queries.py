@@ -39,6 +39,7 @@ async def get_active_ban(user_id: int) -> BanDoc | None:
                 moderation_actions.c.target_user_id == user_id,
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 _in_force(),
             )
             .order_by(
@@ -75,6 +76,7 @@ async def active_ban_count() -> int:
             .where(
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 _in_force(),
             )
         )
@@ -96,6 +98,7 @@ async def active_bans_page(skip: int, limit: int) -> list[BanDoc]:
             .where(
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 _in_force(),
             )
             .order_by(
@@ -123,6 +126,7 @@ async def active_bans_for_users(user_ids: list[int]) -> list[BanDoc]:
                 moderation_actions.c.target_user_id.in_(user_ids),
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 _in_force(),
             )
             .order_by(
@@ -177,6 +181,7 @@ async def active_ban_user_ids() -> list[int]:
             .where(
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 _in_force(),
             )
             .distinct()

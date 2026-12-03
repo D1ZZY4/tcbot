@@ -244,6 +244,7 @@ _CONNECT_REPLAY_ACTIONS = text(
       FROM moderation_actions AS a
      WHERE a.status = 'active'
        AND a.action_type IN ('ban', 'mute')
+       AND a.scope_type = 'community'
        AND a.target_user_id = ANY(:user_ids)
        AND (a.expires_at IS NULL OR a.expires_at > now())
     """
@@ -454,6 +455,7 @@ _RUN_ACTION = text(
                  FROM moderation_actions AS n
                 WHERE n.target_user_id = a.target_user_id
                   AND n.action_type = a.action_type
+                  AND n.scope_type = 'community'
                   AND n.status = 'active'
                   AND (n.expires_at IS NULL OR n.expires_at > now())
                   AND n.id > a.id
@@ -463,6 +465,7 @@ _RUN_ACTION = text(
                  FROM moderation_actions AS b
                 WHERE b.target_user_id = a.target_user_id
                   AND b.action_type = 'ban'
+                  AND b.scope_type = 'community'
                   AND b.status = 'active'
                   AND (b.expires_at IS NULL OR b.expires_at > now())
            ) AS active_ban,

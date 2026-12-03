@@ -23,6 +23,32 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.sql.selectable import Select
+
+# * Federation bans live in the ``community`` scope, so a lift must only
+# * see the community decision a command or an appeal read. A chat-scoped
+# * row is a different decision and is never revoked by an unban.
+_SCOPE_COMMUNITY = moderation_actions.c.scope_type == "community"
+
+
+def _open_ban_id_select(user_id: int, expected_action_id: int | None = None) -> Select:
+    """Return the locked select of the live community ban to lift.
+
+    The scope filter keeps a chat-scoped row out of the unban write.
+    """
+    query = (
+        select(moderation_actions.c.id)
+        .where(
+            moderation_actions.c.target_user_id == user_id,
+            moderation_actions.c.action_type == "ban",
+            moderation_actions.c.status == "active",
+            _SCOPE_COMMUNITY,
+        )
+        .with_for_update()
+    )
+    if expected_action_id is not None:
+        query = query.where(moderation_actions.c.id == expected_action_id)
+    return query
 
 
 async def revoke_ban_and_queue_unban(
@@ -43,19 +69,7 @@ async def revoke_ban_and_queue_unban(
     """
 
     async def _work(sess: AsyncSession) -> tuple[int, int | None]:
-        action_query = (
-            select(moderation_actions.c.id)
-            .where(
-                moderation_actions.c.target_user_id == user_id,
-                moderation_actions.c.action_type == "ban",
-                moderation_actions.c.status == "active",
-            )
-            .with_for_update()
-        )
-        if expected_action_id is not None:
-            action_query = action_query.where(
-                moderation_actions.c.id == expected_action_id
-            )
+        action_query = _open_ban_id_select(user_id, expected_action_id)
         action_ids = list((await sess.scalars(action_query)).all())
         if not action_ids:
             return 0, None
@@ -130,6 +144,7 @@ async def approve_appeal_and_queue_unban(
                 moderation_actions.c.external_ref == ban_id,
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                _SCOPE_COMMUNITY,
                 # * A timed ban whose deadline passed is no longer in force,
                 # * even before the daily sweep moves the row. Accepting the
                 # * appeal would record a staff decision about a restriction
@@ -202,6 +217,7 @@ async def reject_appeal(ban_id: str, reviewer_id: int, reviewer_name: str) -> bo
                 moderation_actions.c.external_ref == ban_id,
                 moderation_actions.c.action_type == "ban",
                 moderation_actions.c.status == "active",
+                _SCOPE_COMMUNITY,
                 # * A ban revoked or expired between the card tap and this
                 # * write must not record a rejection about a decision that
                 # * no longer exists. Approve already applies both guards.

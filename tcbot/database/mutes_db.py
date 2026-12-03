@@ -279,6 +279,7 @@ async def revoke_mute_and_queue_unmute(
                 moderation_actions.c.target_user_id == user_id,
                 moderation_actions.c.action_type == "mute",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
             )
             .with_for_update()
         )
@@ -334,6 +335,7 @@ async def get_active_mute(user_id: int) -> ActiveMuteDoc | None:
                 moderation_actions.c.target_user_id == UserId(user_id),
                 moderation_actions.c.action_type == "mute",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 (moderation_actions.c.expires_at.is_(None))
                 | (moderation_actions.c.expires_at > func.now()),
             )
@@ -366,6 +368,7 @@ async def active_mute_docs() -> list[ActiveMuteDoc]:
             ).where(
                 moderation_actions.c.action_type == "mute",
                 moderation_actions.c.status == "active",
+                moderation_actions.c.scope_type == "community",
                 (moderation_actions.c.expires_at.is_(None))
                 | (moderation_actions.c.expires_at > func.now()),
             )
