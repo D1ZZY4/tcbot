@@ -28,7 +28,7 @@ _CODE = r"<code>[^<]+</code>"
 _COMMAND_LINE = re.compile(rf"^({_CODE})(.*)$")
 _BARE_ALIAS = re.compile(rf"^{_CODE}(?:[\s,]+{_CODE})*$")
 _BULLET_LINE = re.compile(r"^[-*]\s+(.*)$")
-_ORDERED_LINE = re.compile(r"^\d+\.\s+(.*)$")
+_ORDERED_LINE = re.compile(r"^(\d+)\.\s*(.*)$")
 # * A profile mention is a URL button carrying ``tg://user?id=``. Telegram may
 # * refuse one (deleted account or a privacy setting that blocks mentions), so
 # * the transport can reduce exactly these buttons to their labels.
@@ -185,11 +185,12 @@ def blocks(
 ) -> str:
     """Render a newline-separated rich fragment as rich block markup.
 
-    Command lines become a two-column table, ``- `` lines a rich bullet list,
-    ``1. `` lines an ordered list, and every other line its own paragraph.
-    ``table_header=False`` omits the column header row for read-only views
-    that already carry a title; the default keeps every existing caller's
-    output unchanged.
+    Command lines become a two-column table and ``- `` lines a rich bullet
+    list. A consecutive 1..n run of ``1. `` lines becomes an ordered list; a
+    numbered record with indented field lines becomes one paragraph per record,
+    keeping its number and joining the fields with ``<br/>``. Every other line
+    is its own paragraph. ``table_header=False`` omits the column header row
+    for read-only views that already carry a title.
     """
     if any(tag in text for tag in _BLOCK_TAGS):
         return text
@@ -202,7 +203,10 @@ def blocks(
 
     parts: list[str] = []
     bullets: list[str] = []
-    ordered: list[str] = []
+    # * A numbered record carries its own number plus the indented lines that
+    # * belong to it. The number stays in the output because a page offset
+    # * (6., 7., ...) is not an ordered-list restart.
+    ordered: list[tuple[str, list[str]]] = []
     commands: list[tuple[str, str]] = []
     any_alias = False
 
@@ -212,9 +216,25 @@ def blocks(
             bullets.clear()
 
     def flush_ordered() -> None:
-        if ordered:
-            parts.append("<ol>" + "".join(f"<li>{x}</li>" for x in ordered) + "</ol>")
-            ordered.clear()
+        if not ordered:
+            return
+        # * A consecutive 1..n run with no continuation lines is a real ordered
+        # * list. Anything else is a record list whose numbers carry meaning (a
+        # * paginated history), so each record keeps its number and its
+        # * indented detail lines together in one paragraph.
+        numbers = [int(number) for number, _ in ordered]
+        plain = all(len(lines) == 1 for _, lines in ordered)
+        if plain and numbers == list(range(1, len(numbers) + 1)):
+            parts.append(
+                "<ol>"
+                + "".join(f"<li>{lines[0]}</li>" for _, lines in ordered)
+                + "</ol>"
+            )
+        else:
+            for number, lines in ordered:
+                head = f"{number}. {lines[0]}" if lines[0] else f"{number}."
+                parts.append(f"<p>{'<br/>'.join([head, *lines[1:]])}</p>")
+        ordered.clear()
 
     def flush_commands() -> None:
         nonlocal any_alias
@@ -239,6 +259,11 @@ def blocks(
             flush_ordered()
             flush_commands()
             continue
+        # * An indented line belongs to the numbered record above it. Help
+        # * steps are not indented, so they still become a real ordered list.
+        if ordered and raw[:1].isspace():
+            ordered[-1][1].append(line)
+            continue
         command = _COMMAND_LINE.match(line)
         if command:
             flush_bullets()
@@ -257,7 +282,7 @@ def blocks(
         if numbered:
             flush_bullets()
             flush_commands()
-            ordered.append(numbered.group(1))
+            ordered.append((numbered.group(1), [numbered.group(2)]))
             continue
         flush_bullets()
         flush_ordered()

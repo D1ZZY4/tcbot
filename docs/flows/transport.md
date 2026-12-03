@@ -183,7 +183,7 @@ built with `"\n".join(lines)` must be grouped into real blocks before sending.
 |---|---|
 | Consecutive `` `/command` `` lines, optionally followed by a second `` `/alias` `` code span | A two-column table whose second header is Alias if any row carries an alias, otherwise Details. |
 | `- ...` or `* ...` | A rich bullet list. |
-| `1. ...` | A rich ordered list. |
+| `1. ...` | A rich ordered list when the run is consecutive 1..n and no line is indented; otherwise one paragraph per numbered record, keeping its number and its indented fields joined by `<br/>`. |
 | Any other line | Its own `<p>` paragraph. Blank lines only flush a list or command group. |
 | Already-structured markup | Returned verbatim, so owning renderers keep their tables and lists. |
 | A single plain line | Returned verbatim, preserving short notices exactly. |

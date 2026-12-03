@@ -346,6 +346,25 @@ def test_text_blocks_groups_other_line_kinds() -> None:
     assert "<th>Command</th><th>Details</th>" in html
 
 
+def test_numbered_records_keep_their_number_and_detail_lines_together() -> None:
+    """A paginated history record is one paragraph, not a renumbered list."""
+    html = rich_text.blocks(
+        "6. Active | BAN-6\n   Date: 01-12-2026 | Time: 10:00\n   spam\n"
+        "7. Lifted | BAN-7\n   Date: 02-12-2026 | Time: 11:00\n   scam"
+    )
+    assert "<ol>" not in html
+    assert (
+        "<p>6. Active | BAN-6<br/>Date: 01-12-2026 | Time: 10:00<br/>spam</p>" in html
+    )
+    assert "<p>7. Lifted | BAN-7<br/>" in html
+
+
+def test_number_only_record_keeps_its_details_below_the_number() -> None:
+    """A record shaped ``1.`` plus indented fields stays in one paragraph."""
+    html = rich_text.blocks("1.\n   Date: 01-12-2026\n   reason")
+    assert html == "<p>1.<br/>Date: 01-12-2026<br/>reason</p>"
+
+
 def test_help_command_section_uses_a_real_table() -> None:
     """The admin Commands & Aliases section is a table, not one long bullet."""
     rendered = rich_text.blocks(

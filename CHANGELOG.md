@@ -47,6 +47,7 @@ start.
 
 ### Fixed
 
+- **`/check` history keeps each record together** (`tcbot/modules/helper/rich/block.py`, `check_panels.py`): a numbered record with indented field lines now renders as one paragraph carrying its original number, date, time, group, reason, and actor, instead of a re-numbered ordered list followed by detached paragraphs. Behavior changes: page 2 of a history starts at its real number (6, 7, ...), and a plain consecutive 1..n step list still renders as an ordered list.
 - **A federation ban log names the person instead of the numeric ID** (`tcbot/modules/helper/pipelines/ban_executor.py`, `tcbot/modules/helper/extraction/`, `tcbot/database/users_cache.py`): the resolver now tries the shared MTProto lookup on a cache miss, the executor resolves a live name before the log is written, the write boundary never stores a placeholder as `first_name`, and the profile readers return an empty name instead of the ID. Behavior changes: a target whose name cannot be resolved shows a localized unknown label while the ID keeps its own row.
 - **Stored placeholder names are cleared once** (`alembic/versions/0027_placeholder_identity_repair.py`): a forward migration removes only the exact fallback shapes the application wrote (a value equal to the row's own ID, the legacy `User <id>` form, or an empty name). Usernames, last names, erasure markers, and history are untouched.
 - **Audit logs no longer repeat the Field/Value header** (`tcbot/modules/helper/messages/audit_logs.py`, `tcbot/modules/helper/ban_info.py`, `tcbot/modules/helper/messages/replies.py`): label/value tables are headerless with bold labels, matching the statistics panels. A multi-section log no longer spends three rows on the same header.
@@ -112,6 +113,7 @@ start.
 - **The Telegram reference records the installed version and authorization layers** (`docs/reference/telegram-api.md`): Kurigram 2.2.28, TL layer 234, bot-token identity, method eligibility, chat rights, target state, and the documented RPC errors. MTProto is not described as an authorization bypass.
 - **The configuration reference and template list every runtime, test, and Compose setting** (`docs/reference/configuration.md`, `config.env.example`).
 - **The transport and i18n guides match the argument-free rich API** (`docs/flows/transport.md`, `i18n/README.md`, `.agents/rules/code-style.md`): the documented helper signatures no longer list `parse_mode`, the keyboard-omission sentinel is explained, and the translator guide states that every send always carries rich HTML.
+- **The transport guide distinguishes step lists from numbered records** (`docs/flows/transport.md`): the block-conversion table now states when a consecutive run becomes an ordered list and when a paginated history renders one paragraph per record.
 
 ## Releases
 

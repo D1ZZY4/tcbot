@@ -84,7 +84,9 @@ def test_ban_list_render_uses_rich_blocks(monkeypatch: pytest.MonkeyPatch) -> No
     text, _markup = asyncio.run(check_panels.Check.bans_list(42, 0, None))
 
     assert "<p>" in text
-    assert "<li>" in text
+    # * One record is one paragraph: its number, status, date/time, and reason
+    # * stay together through <br/> instead of a renumbered list.
+    assert "<br/>" in text
     assert "\n" not in text
 
 
