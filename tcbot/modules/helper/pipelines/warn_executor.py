@@ -230,28 +230,58 @@ async def execute_warn(
             except Exception:
                 demoted = False
                 log.exception("Demote on warn limit failed for role=%s", target_role)
-            exemption_text = (
-                t(
-                    "warnings.exempt.demoted",
-                    locale,
-                    user=Safe(user_ref(target_id, target_name)),
-                    role=target_role,
+            if demoted:
+                await reply_rich(
+                    msg,
+                    t(
+                        "warnings.exempt.demoted",
+                        locale,
+                        user=Safe(user_ref(target_id, target_name)),
+                        role=target_role,
+                    ),
+                    log_label="Warn threshold staff exemption",
+                    reply_markup=proof_btn,
                 )
-                if demoted
-                else t(
-                    "warnings.exempt.failed",
-                    locale,
-                    user=Safe(user_ref(target_id, target_name)),
-                    role=target_role,
+                return
+            # * The conditional demote matched no row. That normally means a
+            # * concurrent demotion already removed the role, in which case the
+            # * target is no longer exempt and the threshold ban must proceed.
+            # * Only a target that still holds a role is treated as exempt.
+            try:
+                live_role = await db.users_roles.get_effective_role(
+                    target_id, fresh=True
                 )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception(
+                    "Warn exemption role re-read failed for target=%d", target_id
+                )
+                await reply_rich(
+                    msg,
+                    replies.err_db_retry(locale, plain=True),
+                    log_label="Warn exemption role re-read failed",
+                    reply_markup=proof_btn,
+                )
+                return
+            if live_role in db.users_roles.STAFF_ROLES or live_role == "owner":
+                await reply_rich(
+                    msg,
+                    t(
+                        "warnings.exempt.failed",
+                        locale,
+                        user=Safe(user_ref(target_id, target_name)),
+                        role=live_role,
+                    ),
+                    log_label="Warn threshold staff exemption failed",
+                    reply_markup=proof_btn,
+                )
+                return
+            log.info(
+                "Warn threshold exemption was a no-op for target=%d: the role "
+                "is already gone, continuing to the threshold ban",
+                target_id,
             )
-            await reply_rich(
-                msg,
-                exemption_text,
-                log_label="Warn threshold staff exemption",
-                reply_markup=proof_btn,
-            )
-            return
         # * The exemption above read the role before the ban was recorded.
         # * A target promoted in that window would keep federation rank
         # * after the ban landed. Re-check and demote at enforcement time,

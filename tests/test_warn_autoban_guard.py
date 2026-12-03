@@ -348,3 +348,138 @@ def test_threshold_ban_demotes_at_enforcement_time(
     # * The enforcement re-check precedes a real threshold ban, so its DM
     # * wording must never claim the target was spared a ban.
     assert demoted == [(42, "ban")]
+
+
+def test_threshold_ban_proceeds_when_the_exemption_demote_is_a_no_op(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrently demoted target is no longer staff and must be banned.
+
+    The staff exemption reads the role before the conditional demote. When
+    another process removes it in that window, the conditional write clears
+    no row; the target is no longer exempt, so the threshold ban must run.
+    """
+    created: list[int] = []
+    role_reads = 0
+
+    async def _locale(_update: Any) -> str:
+        return "en-US"
+
+    async def _add_warn(*args: Any, **kwargs: Any) -> int:
+        return 3
+
+    async def _no_refusal(*args: Any, **kwargs: Any) -> str | None:
+        return None
+
+    async def _role_lookup(user_id: int, *, fresh: bool = False) -> str | None:
+        nonlocal role_reads
+        if user_id != 42:
+            return "moderator" if user_id == 1 else None
+        role_reads += 1
+        return "moderator" if role_reads == 1 else None
+
+    async def _no_demote(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    async def _no_enforcement(*args: Any, **kwargs: Any) -> str | None:
+        return None
+
+    async def _groups() -> list[dict[str, Any]]:
+        return []
+
+    async def _no_ban(user_id: int) -> None:
+        return None
+
+    async def _create_ban(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        created.append(1)
+        return {"ban_id": "b1"}
+
+    async def _send_log(*args: Any, **kwargs: Any) -> Any:
+        return SimpleNamespace(id=9)
+
+    async def _no_set_log(ban_id: str, log_msg_id: int) -> None:
+        return None
+
+    monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
+    monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _no_refusal)
+    monkeypatch.setattr(warn_executor.Demote, "execute", _no_demote)
+    monkeypatch.setattr(warn_executor, "demote_before_enforcement", _no_enforcement)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
+    monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
+    monkeypatch.setattr(db.bans_db, "set_log_message_id", _no_set_log)
+    monkeypatch.setattr(warn_executor, "send_log", _send_log)
+
+    msg = _FakeMsg()
+    ctx = SimpleNamespace(
+        bot=_FakeBot(),
+        user_data={},
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=22, title="Group", type="supergroup"),
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+    )
+    asyncio.run(
+        warn_executor.execute_warn(
+            ctx,  # type: ignore[arg-type]
+            42,
+            "Target",
+            "spam",
+        )
+    )
+
+    assert created == [1]
+
+
+def test_threshold_ban_still_exempts_a_target_that_keeps_the_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed demote for a target that still holds rank must not ban them."""
+    created: list[int] = []
+
+    async def _locale(_update: Any) -> str:
+        return "en-US"
+
+    async def _add_warn(*args: Any, **kwargs: Any) -> int:
+        return 3
+
+    async def _no_refusal(*args: Any, **kwargs: Any) -> str | None:
+        return None
+
+    async def _role_lookup(user_id: int, *, fresh: bool = False) -> str | None:
+        return "moderator" if user_id in (1, 42) else None
+
+    async def _no_demote(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    async def _create_ban(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        created.append(1)
+        return {"ban_id": "b1"}
+
+    monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
+    monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _no_refusal)
+    monkeypatch.setattr(warn_executor.Demote, "execute", _no_demote)
+    monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
+
+    msg = _FakeMsg()
+    ctx = SimpleNamespace(
+        bot=_FakeBot(),
+        user_data={},
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=22, title="Group", type="supergroup"),
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+    )
+    asyncio.run(
+        warn_executor.execute_warn(
+            ctx,  # type: ignore[arg-type]
+            42,
+            "Target",
+            "spam",
+        )
+    )
+
+    assert created == []
+    assert len(msg.replies) == 1
