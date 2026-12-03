@@ -24,6 +24,60 @@ def _msg(chat_type: str = "group", chat_id: int = -1001) -> Any:
     return SimpleNamespace(chat=SimpleNamespace(type=chat_type, id=chat_id))
 
 
+def test_owner_access_survives_a_failed_role_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner id alone admits the operator when the role read fails."""
+
+    async def _owner(_uid: int, **_kwargs: Any) -> bool:
+        return True
+
+    async def _role(_uid: int, **_kwargs: Any) -> str:
+        raise RuntimeError("role store down")
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="owner"))
+
+    assert verdict is guards.StaffAccess.ALLOWED
+
+
+def test_staff_access_survives_a_failed_owner_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed owner read falls back to the role the role store returned."""
+
+    async def _owner(_uid: int, **_kwargs: Any) -> bool:
+        raise RuntimeError("owner store down")
+
+    async def _role(_uid: int, **_kwargs: Any) -> str:
+        return "admin"
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
+
+    assert verdict is guards.StaffAccess.ALLOWED
+
+
+def test_staff_access_reports_a_double_lookup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When neither store answers, the caller must ask the user to retry."""
+
+    async def _boom(_uid: int, **_kwargs: Any) -> bool:
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _boom)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _boom)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
+
+    assert verdict is guards.StaffAccess.LOOKUP_FAILED
+
+
 class _ReplyLog:
     def __init__(self) -> None:
         self.texts: list[str] = []

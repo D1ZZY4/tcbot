@@ -91,14 +91,32 @@ async def staff_access(user_id: int | None, *, min_role: RoleName) -> StaffAcces
         owner_r, role_r = await asyncio.gather(
             db.users_roles.is_owner(user_id, fresh=True),
             db.users_roles.get_effective_role(user_id, fresh=True),
+            return_exceptions=True,
         )
     except asyncio.CancelledError:
         raise
     except Exception as exc:
         log.warning("staff access check failed for %d: %s", user_id, exc)
         return StaffAccess.LOOKUP_FAILED
+    throw_if_cancelled((owner_r, role_r))
+    owner_failed = isinstance(owner_r, BaseException)
+    role_failed = isinstance(role_r, BaseException)
+    if owner_failed and role_failed:
+        log.warning(
+            "staff access check failed for %d: owner=%s role=%s",
+            user_id,
+            owner_r,
+            role_r,
+        )
+        return StaffAccess.LOOKUP_FAILED
+    # * The owner id is enough on its own. A failed role read must not lock
+    # * the operator out; the owner row and the owner role can diverge around
+    # * a transfer anyway.
     if owner_r is True:
         return StaffAccess.ALLOWED
+    if role_failed:
+        log.warning("staff access role lookup failed for %d: %s", user_id, role_r)
+        return StaffAccess.LOOKUP_FAILED
     if required_rank(min_role) > db.users_roles.role_rank(role_r):
         return StaffAccess.DENIED
     return StaffAccess.ALLOWED
