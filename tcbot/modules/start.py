@@ -223,7 +223,6 @@ async def _show_groups(q: CallbackQuery, ctx: Ctx, *, detailed: bool) -> None:
                 locale,
                 community=cfg.community_name,
             ),
-            parse_mode=None,
             reply_markup=buttons.back_to_start_btn(locale),
             log_level="debug",
             log_label="_show_groups no-groups",

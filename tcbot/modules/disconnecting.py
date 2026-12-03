@@ -74,7 +74,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             msg,
             replies.err_group_only(locale, plain=True),
             log_label="cmd_tcdisconnect group-only",
-            parse_mode=None,
         )
         return
 
@@ -87,7 +86,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.infrastructure_refused", locale, plain=True),
             log_label="cmd_tcdisconnect infrastructure-group",
-            parse_mode=None,
         )
         return
 
@@ -99,7 +97,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.status_failed", locale, plain=True),
             log_label="cmd_tcdisconnect status-check-failed",
-            parse_mode=None,
         )
         return
     if not is_connected:
@@ -111,7 +108,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
                 community=cfg.community_name,
             ),
             log_label="cmd_tcdisconnect not-connected",
-            parse_mode=None,
         )
         return
 
@@ -120,9 +116,7 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             msg_text = t("disconnecting.state.anon_admin", locale, plain=True)
         else:
             msg_text = t("disconnecting.state.not_authorized", locale, plain=True)
-        await reply_rich(
-            msg, msg_text, log_label="cmd_tcdisconnect not-authorized", parse_mode=None
-        )
+        await reply_rich(msg, msg_text, log_label="cmd_tcdisconnect not-authorized")
         return
 
     # * Deactivate first: only leave after the DB confirms, otherwise a
@@ -139,7 +133,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.deactivate_failed", locale, plain=True),
             log_label="cmd_tcdisconnect deactivate-failed",
-            parse_mode=None,
         )
         return
     log_r, reply_r, leave_r = await asyncio.gather(
@@ -156,7 +149,6 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
                 locale,
                 community=cfg.community_name,
             ),
-            parse_mode=None,
         ),
         ctx.bot.leave_chat(chat_id_of(chat)),
         return_exceptions=True,
@@ -200,7 +192,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.usage", locale),
             log_label="cmd_rmtc usage",
-            parse_mode=None,
         )
         return
     try:
@@ -210,7 +201,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.usage", locale),
             log_label="cmd_rmtc usage",
-            parse_mode=None,
         )
         return
 
@@ -223,7 +213,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.primary_refused", locale, plain=True),
             log_label="cmd_rmtc primary-group",
-            parse_mode=None,
         )
         return
     # * A legacy connection row must not let /rmtc make the bot leave a
@@ -233,7 +222,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.infrastructure_refused", locale, plain=True),
             log_label="cmd_rmtc infrastructure-chat",
-            parse_mode=None,
         )
         return
 
@@ -247,7 +235,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             t("disconnecting.state.rmtc_failed", locale, plain=True),
             log_label="cmd_rmtc deactivate-failed",
-            parse_mode=None,
         )
         return
     if removed:
@@ -286,7 +273,6 @@ async def cmd_rmtc(ctx: Ctx) -> None:
             msg,
             replies.err_group_not_found(locale, plain=True),
             log_label="cmd_rmtc not-found",
-            parse_mode=None,
         )
 
 

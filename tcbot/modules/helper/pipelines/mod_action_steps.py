@@ -283,7 +283,6 @@ class _FlowBase:
                 q,
                 t("reason.cancel.body", locale, action=self.action, plain=True),
                 reply_markup=None,
-                parse_mode=None,
             ),
             return_exceptions=True,
         )
@@ -309,7 +308,6 @@ class _FlowBase:
                     plain=True,
                 ),
                 log_label=f"{self.action} cancel-via-command",
-                parse_mode=None,
             )
         return ConversationHandler.END
 
@@ -451,7 +449,6 @@ class _ProofStepMixin(_FlowBase):
                     plain=True,
                 ),
                 log_label=f"{self.action} proof-unexpected",
-                parse_mode=None,
             )
         return WAITING_PROOF
 
@@ -486,7 +483,6 @@ class _ReasonStepMixin(_FlowBase):
                 msg,
                 t("reason.empty.text", locale, plain=True),
                 log_label=f"{self.action} reason-empty",
-                parse_mode=None,
             )
             return WAITING_REASON
         if is_reason_too_long(text):
@@ -494,7 +490,6 @@ class _ReasonStepMixin(_FlowBase):
                 msg,
                 reason_too_long_text(len(text), locale),
                 log_label=f"{self.action} reason-too-long",
-                parse_mode=None,
             )
             return WAITING_REASON
         scope[self._reason_key] = text
@@ -563,7 +558,6 @@ class _ReasonStepMixin(_FlowBase):
                     plain=True,
                 ),
                 log_label=f"{self.action} reason-unexpected",
-                parse_mode=None,
             )
         return WAITING_REASON
 

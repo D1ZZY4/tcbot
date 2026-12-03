@@ -31,7 +31,6 @@ async def edit_instruction(
             message_id,
             t("appeals.submit.submitted", locale, plain=True),
             reply_markup=None,
-            parse_mode=None,
         )
     except asyncio.CancelledError:
         raise
@@ -62,7 +61,6 @@ async def report_delivery_failure(
                 instruction_chat_id,
                 instruction_message_id,
                 t("appeals.submit.delivery_failed", locale, plain=True),
-                parse_mode=None,
             )
         except Exception as exc:
             log.debug("submit_appeal delivery-failed reply failed: %s", exc)

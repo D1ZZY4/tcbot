@@ -173,7 +173,6 @@ async def on_proof_unexpected(ctx: Ctx) -> int:
                 plain=True,
             ),
             log_label="Ban proof-unexpected",
-            parse_mode=None,
         )
     return WAITING_PROOF
 
@@ -236,7 +235,6 @@ async def on_proof_timeout(ctx: Ctx) -> int:
                 plain=True,
             ),
             log_label="Ban proof-timeout",
-            parse_mode=None,
         )
     return ConversationHandler.END
 

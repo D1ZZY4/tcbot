@@ -62,7 +62,6 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                         ctx.effective_message,
                         replies.refuse_anon_admin(locale, plain=True),
                         log_label=f"{label} anon-admin",
-                        parse_mode=None,
                     )
                 return None
             uid = ctx.effective_user.id if ctx.effective_user else None
@@ -103,7 +102,6 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                             ctx.effective_message,
                             replies.refuse_role_lookup(locale, plain=True),
                             log_label=f"{label} lookup-fail",
-                            parse_mode=None,
                         )
                     return None
                 if authorized:
@@ -113,7 +111,6 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                     ctx.effective_message,
                     _REFUSAL_BY_LABEL[refusal](locale, plain=True),
                     log_label=f"{label} refusal",
-                    parse_mode=None,
                 )
             return None
 

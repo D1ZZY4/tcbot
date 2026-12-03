@@ -81,7 +81,6 @@ async def execute_kick(
             msg,
             refusal,
             log_label="execute_kick rank-refusal",
-            parse_mode=None,
         )
         return
 
@@ -120,7 +119,6 @@ async def execute_kick(
             msg,
             refusal,
             log_label="execute_kick rank-refusal after proof",
-            parse_mode=None,
         )
         return
 
@@ -172,7 +170,6 @@ async def execute_kick(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_kick log-failed",
-            parse_mode=None,
         )
         return
     try:
@@ -210,7 +207,6 @@ async def execute_kick(
                     line=Safe(user_ref(target_id, target_name)),
                 ),
                 log_label="Kick Owner protection",
-                parse_mode=None,
             )
             return
         # * The demote gate awaits a fresh role read, a role write, a log send
@@ -237,7 +233,6 @@ async def execute_kick(
                 msg,
                 late_refusal,
                 log_label="execute_kick rank-refusal after demote",
-                parse_mode=None,
             )
             return
         try:

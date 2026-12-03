@@ -43,6 +43,7 @@ start.
 - **Permission refusals name the cause** (`tcbot/modules/helper/pipelines/errors/classify.py`): missing rights, a lost chat, an unaddressable target, a flood wait, and a revoked session get distinct operator guidance instead of a generic bad-request label.
 - **Error reports and console lines share one redaction boundary** (`tcbot/utils/logger.py`, `tcbot/modules/helper/pipelines/errors/`): token-shaped strings, URL credentials, bound SQL parameters, auth-key bytes, and exact configured secrets are scrubbed before a record is logged or shipped.
 - **The Docker image runs as an unprivileged user** (`Dockerfile`): the runtime image contains production and observability packages only, and the build port is the exposed port.
+- **The rich transport has no parse-mode compatibility layer** (`tcbot/modules/helper/rich/`, every command module): send, reply, and edit helpers accept only real transport arguments, and every call site stopped passing `parse_mode`. Behavior changes: passing a parse mode now raises `TypeError` instead of being silently ignored. `MessageHandler` likewise requires an explicit filter and callback instead of accepting either argument order.
 
 ### Fixed
 
@@ -110,6 +111,7 @@ start.
 - **The module-splitting rule prohibits forwarding re-exports** (`.agents/rules/code-style.md`): a split now requires updating callers to the focused submodule instead of keeping an old dotted path alive.
 - **The Telegram reference records the installed version and authorization layers** (`docs/reference/telegram-api.md`): Kurigram 2.2.28, TL layer 234, bot-token identity, method eligibility, chat rights, target state, and the documented RPC errors. MTProto is not described as an authorization bypass.
 - **The configuration reference and template list every runtime, test, and Compose setting** (`docs/reference/configuration.md`, `config.env.example`).
+- **The transport and i18n guides match the argument-free rich API** (`docs/flows/transport.md`, `i18n/README.md`, `.agents/rules/code-style.md`): the documented helper signatures no longer list `parse_mode`, the keyboard-omission sentinel is explained, and the translator guide states that every send always carries rich HTML.
 
 ## Releases
 

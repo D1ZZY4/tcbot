@@ -135,15 +135,9 @@ def _wrap(
     return wrapped
 
 
-def MessageHandler(filter_or_callback: Any, callback: Any = None) -> Handler:
-    """Build a Kurigram message handler.
-
-    Accepts both ``(callback, filters)`` and the application's historical
-    ``(filters, callback)`` ordering; the latter is used by existing call sites.
-    """
-    if callback is None:
-        return _MessageHandler(_wrap(filter_or_callback))
-    return _MessageHandler(_wrap(callback), filter_or_callback)
+def MessageHandler(filter_: Any, callback: Callable[..., Awaitable[object]]) -> Handler:
+    """Build a Kurigram message handler from an application filter and callback."""
+    return _MessageHandler(_wrap(callback), filter_)
 
 
 def CallbackQueryHandler(callback: Any, pattern: str | None = None) -> Handler:

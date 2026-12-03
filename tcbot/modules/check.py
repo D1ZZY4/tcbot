@@ -125,7 +125,6 @@ async def cmd_checkme(ctx: Ctx) -> None:
             msg,
             t("checking.error.bot_sender", locale, plain=True),
             log_label="checkme bot-sender",
-            parse_mode=None,
         )
         return
     fname = display_name(user)
@@ -152,7 +151,6 @@ async def cmd_checkme(ctx: Ctx) -> None:
             msg,
             t("checking.error.status_retry", locale, plain=True),
             log_label=f"checkme retry for user {user.id}",
-            parse_mode=None,
         )
         return
 
@@ -243,7 +241,6 @@ async def on_checkme_detail(ctx: Ctx) -> None:
             q,
             t("checking.error.ban_inactive", locale, plain=True),
             log_label="checkme_detail error",
-            parse_mode=None,
         )
         return
 
@@ -331,7 +328,6 @@ async def cmd_check(ctx: Ctx) -> None:
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label="check resolve-fail",
-            parse_mode=None,
         )
         return
 

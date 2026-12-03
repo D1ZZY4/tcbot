@@ -99,7 +99,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             replies.err_supergroup_only(locale, plain=True),
             log_label="cmd_tctc supergroup-required",
-            parse_mode=None,
         )
         return
     if chat_type not in ("supergroup", "forum"):
@@ -107,7 +106,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             replies.err_group_only(locale, plain=True),
             log_label="cmd_tctc group-only",
-            parse_mode=None,
         )
         return
 
@@ -120,7 +118,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.infrastructure_chat", locale, plain=True),
             log_label="cmd_tctc infrastructure",
-            parse_mode=None,
         )
         return
 
@@ -136,7 +133,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.anon_admin", locale, plain=True),
             log_label="cmd_tctc anon-admin",
-            parse_mode=None,
         )
         return
 
@@ -170,7 +166,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_tctc role-verify",
-            parse_mode=None,
         )
         return
 
@@ -182,7 +177,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.admin_required", locale, plain=True),
             log_label="cmd_tctc admin-required",
-            parse_mode=None,
         )
         return
 
@@ -194,7 +188,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.primary_group", locale, plain=True),
             log_label="cmd_tctc primary-group",
-            parse_mode=None,
         )
         return
 
@@ -209,7 +202,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.connect_failed", locale, plain=True),
             log_label="cmd_tctc status-failed",
-            parse_mode=None,
         )
         return
     if isinstance(pending, BaseException):
@@ -220,7 +212,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.connect_failed", locale, plain=True),
             log_label="cmd_tctc pending-failed",
-            parse_mode=None,
         )
         return
 
@@ -229,7 +220,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             connection.already_connected_message(locale),
             log_label="cmd_tctc already-connected",
-            parse_mode=None,
         )
         return
 
@@ -238,7 +228,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.pending_request", locale, plain=True),
             log_label="cmd_tctc pending-request",
-            parse_mode=None,
         )
         return
 
@@ -250,7 +239,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_tctc perms-verify",
-            parse_mode=None,
         )
         return
 
@@ -259,7 +247,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             connection.perms_required_message(locale),
             log_label="cmd_tctc perms-required",
-            parse_mode=None,
         )
         return
 
@@ -277,7 +264,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
             msg,
             t("connecting.state.connect_failed", locale, plain=True),
             log_label="connect failure",
-            parse_mode=None,
         )
         return
     # * A blind replay ran without ban/mute data: say so instead of
@@ -288,7 +274,6 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
         if blind
         else connection.connected_message(locale),
         log_label=f"connected for chat {chat_id_of(chat)}",
-        parse_mode=None,
     )
 
 

@@ -175,7 +175,6 @@ async def _require_staff_input(msg: Message, ctx: Ctx) -> str | None:
             msg,
             t("stats.error.access_retry", locale, plain=True),
             log_label="stats search access-fail",
-            parse_mode=None,
         )
         return None
     if access is not guards.StaffAccess.ALLOWED:
@@ -183,7 +182,6 @@ async def _require_staff_input(msg: Message, ctx: Ctx) -> str | None:
             msg,
             t("stats.error.staff_only", locale, plain=True),
             log_label="stats search staff-only",
-            parse_mode=None,
         )
         return None
     return locale

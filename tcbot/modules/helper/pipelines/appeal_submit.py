@@ -192,7 +192,6 @@ async def handle_group_appeal(
             msg,
             t("appeals.submit.invalid_link", locale, plain=True),
             log_label="Appeal group no-ban",
-            parse_mode=None,
         )
         return
     # * A free-form appeal can contain ordinary words that happen to match
@@ -240,7 +239,6 @@ class SubmitMessageMixin:
                 msg,
                 t("appeals.submit.unexpected", locale, plain=True),
                 log_label="Appeal unexpected-text",
-                parse_mode=None,
             )
             return WAITING_APPEAL
         if len(text) > _MAX_APPEAL_LEN:
@@ -253,7 +251,6 @@ class SubmitMessageMixin:
                     plain=True,
                 ),
                 log_label="Appeal too-long",
-                parse_mode=None,
             )
             return WAITING_APPEAL
         if ctx.user_data is None:
@@ -267,7 +264,6 @@ class SubmitMessageMixin:
                 msg,
                 t("appeals.submit.session_expired", locale, plain=True),
                 log_label="Appeal _on_message session-expired",
-                parse_mode=None,
             )
             return ConversationHandler.END
         try:
@@ -280,7 +276,6 @@ class SubmitMessageMixin:
                 msg,
                 t("appeals.submit.session_expired", locale, plain=True),
                 log_label="Appeal _on_message expired-ban",
-                parse_mode=None,
             )
             clear_appeal_state(scope)
             return ConversationHandler.END
@@ -297,7 +292,6 @@ class SubmitMessageMixin:
                 msg,
                 t("appeals.submit.wrong_account", locale, plain=True),
                 log_label="Appeal _on_message wrong-account",
-                parse_mode=None,
             )
             clear_appeal_state(scope)
             return ConversationHandler.END
@@ -327,7 +321,6 @@ class SubmitMessageMixin:
                                 hours=_STALE_REVIEW_HOURS,
                                 plain=True,
                             ),
-                            parse_mode=None,
                         )
                     clear_appeal_state(scope)
                     return ConversationHandler.END
@@ -341,7 +334,6 @@ class SubmitMessageMixin:
                         plain=True,
                     ),
                     log_label="Appeal _on_message pending-review",
-                    parse_mode=None,
                 )
                 clear_appeal_state(scope)
                 return ConversationHandler.END
@@ -357,7 +349,6 @@ class SubmitMessageMixin:
                     plain=True,
                 ),
                 log_label="Appeal _on_message cooldown",
-                parse_mode=None,
             )
             clear_appeal_state(scope)
             return ConversationHandler.END
@@ -377,7 +368,6 @@ class SubmitMessageMixin:
                     plain=True,
                 ),
                 log_label="Appeal _on_message invalid-log",
-                parse_mode=None,
             )
             return WAITING_APPEAL
         return await post_appeal(ctx, msg, user, user.id, str(ban_id), locale, text)
@@ -425,7 +415,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                 msg,
                 t("appeals.submit.not_private", locale, plain=True),
                 log_label="Appeal not-private",
-                parse_mode=None,
             )
             return ConversationHandler.END
         try:
@@ -436,7 +425,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                 await reply_rich(
                     msg,
                     t("appeals.submit.invalid_link", locale, plain=True),
-                    parse_mode=None,
                 )
             return ConversationHandler.END
         if not ban or not ban.get("is_active"):
@@ -444,7 +432,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                 msg,
                 t("appeals.submit.invalid_link", locale, plain=True),
                 log_label=f"Appeal invalid-link for ban_id={ban_id}",
-                parse_mode=None,
             )
             return ConversationHandler.END
         if ban.get("target_user_id") != uid:
@@ -452,7 +439,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                 msg,
                 t("appeals.submit.wrong_account", locale, plain=True),
                 log_label=f"Appeal wrong-account for user {uid}",
-                parse_mode=None,
             )
             return ConversationHandler.END
         if ban.get("review_message_id"):
@@ -480,7 +466,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                                 hours=_STALE_REVIEW_HOURS,
                                 plain=True,
                             ),
-                            parse_mode=None,
                         )
                     return ConversationHandler.END
                 log.info(
@@ -498,7 +483,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                         plain=True,
                     ),
                     log_label=f"Appeal pending-review for user {uid}",
-                    parse_mode=None,
                 )
                 return ConversationHandler.END
         remaining_h = _cooldown_remaining_h(ban.get("rejected_at"))
@@ -513,7 +497,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                     plain=True,
                 ),
                 log_label=f"Appeal cooldown for user {uid}",
-                parse_mode=None,
             )
             return ConversationHandler.END
         if ctx.user_data is None:
@@ -590,7 +573,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
             await safe_edit_cb(
                 q,
                 t("appeals.submit.cancelled", locale, plain=True),
-                parse_mode=None,
                 clear_markup=True,
             )
         except Exception:
@@ -617,7 +599,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                     plain=True,
                 ),
                 log_label="Appeal _end",
-                parse_mode=None,
             )
         return ConversationHandler.END
 
@@ -637,7 +618,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
                     plain=True,
                 ),
                 log_label="Appeal unexpected-type",
-                parse_mode=None,
             )
         return WAITING_APPEAL
 

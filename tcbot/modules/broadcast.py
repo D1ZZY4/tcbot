@@ -96,7 +96,6 @@ async def cmd_broadcast(ctx: Ctx) -> None:
             msg,
             t("broadcasting.send.circuit_busy", locale, plain=True),
             log_label="cmd_broadcast circuit",
-            parse_mode=None,
         )
         return
 

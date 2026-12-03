@@ -155,7 +155,6 @@ class ConnectionDecisionMixin:
                     q,
                     t("connecting.state.bot_perms_verify", locale, plain=True),
                     log_label="Join decision perms-verify",
-                    parse_mode=None,
                 )
                 return
             if not self.check_perms(bot_member):
@@ -170,14 +169,12 @@ class ConnectionDecisionMixin:
                         q,
                         t("connecting.state.complete_join", locale, plain=True),
                         log_label="Join decision db-error",
-                        parse_mode=None,
                     )
                     return
                 await cb_error_edit(
                     q,
                     self.perms_required_message(locale),
                     log_label="Join decision perms-required",
-                    parse_mode=None,
                 )
                 return
             try:
@@ -191,7 +188,6 @@ class ConnectionDecisionMixin:
                         q,
                         t("connecting.state.complete_join", locale, plain=True),
                         reply_markup=None,
-                        parse_mode=None,
                     )
                 return
             if already_connected:
@@ -199,7 +195,6 @@ class ConnectionDecisionMixin:
                     q,
                     self.already_connected_message(locale),
                     log_label="Join decision already-connected",
-                    parse_mode=None,
                 )
                 return
             with contextlib.suppress(Exception):
@@ -221,7 +216,6 @@ class ConnectionDecisionMixin:
                         q,
                         t("connecting.state.complete_join", locale, plain=True),
                         reply_markup=None,
-                        parse_mode=None,
                     )
                 return
             welcome_note = await welcome_permission_note(

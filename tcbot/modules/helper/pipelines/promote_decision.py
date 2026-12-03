@@ -113,7 +113,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         await cb_error_edit(
             q,
             t("admins.error.request_not_found", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="promote_decision db-error",
         )
@@ -123,7 +122,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         await cb_error_edit(
             q,
             t("admins.error.request_not_found", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="promote_decision not-found",
         )
@@ -136,7 +134,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             q,
             t("admins.error.request_not_found", locale, plain=True),
             log_label="promote_decision resolved",
-            parse_mode=None,
         )
         return
     target_id = req.get("target_user_id", 0)
@@ -171,7 +168,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
                 q,
                 ban_refusal,
                 log_label="promo_approve banned-target",
-                parse_mode=None,
             )
             return
         # * A queued request can outlive the target becoming a bot (or the
@@ -203,7 +199,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
                 q,
                 t("admins.decision.approve_fail", locale, plain=True),
                 log_label="promo_approve db-fail",
-                parse_mode=None,
             )
             return
         if not granted:
@@ -212,7 +207,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
                 q,
                 t("admins.error.request_not_found", locale, plain=True),
                 log_label="promo_approve already-resolved",
-                parse_mode=None,
             )
             return
         await answer_ack(q)
@@ -279,7 +273,6 @@ async def execute_promo_decision(ctx: Ctx) -> None:
                 q,
                 t("admins.decision.reject_fail", locale, plain=True),
                 log_label="promo_reject db-fail",
-                parse_mode=None,
             )
             return
         await answer_ack(q)

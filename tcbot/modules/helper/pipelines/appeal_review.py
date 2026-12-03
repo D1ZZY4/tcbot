@@ -720,7 +720,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 q,
                 t("appeals.review.ban_not_found", locale, plain=True),
                 log_label="Appeal ban-not-found (empty)",
-                parse_mode=None,
             )
             return
         ban: BanDoc = ban_result
@@ -739,7 +738,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
                     q,
                     t("appeals.review.already_resolved", locale, plain=True),
                     log_label="Appeal already-resolved",
-                    parse_mode=None,
                 )
             else:
                 # * A decided card must lose its buttons even when its id is
@@ -750,7 +748,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
                     q,
                     t("appeals.review.already_resolved", locale, plain=True),
                     log_label="Appeal already-resolved",
-                    parse_mode=None,
                 )
             return
         if ban.get("rejected_at") is not None or not ban.get("review_message_id"):
@@ -759,7 +756,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 q,
                 t("appeals.review.already_resolved", locale, plain=True),
                 log_label="Appeal already-resolved",
-                parse_mode=None,
             )
             return
         expected_review_id = int(ban.get("review_message_id") or 0)
@@ -778,7 +774,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 q,
                 t("appeals.review.stale_card", locale, plain=True),
                 log_label="Appeal stale-card",
-                parse_mode=None,
             )
             return
         review_ts = ban.get("review_timestamp")

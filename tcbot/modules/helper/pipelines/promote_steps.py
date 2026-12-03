@@ -309,7 +309,6 @@ async def role_change_prompt(
             msg,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="role_change_prompt role-lookup",
-            parse_mode=None,
         )
         return
     if current_role == "owner":
@@ -317,7 +316,6 @@ async def role_change_prompt(
             msg,
             t("admins.promote.target_is_owner", locale, plain=True),
             log_label="role_change_prompt owner-target",
-            parse_mode=None,
         )
         return
     if (
@@ -329,7 +327,6 @@ async def role_change_prompt(
             msg,
             t("admins.role_change.not_outranked", locale, plain=True),
             log_label="role_change_prompt not-outranked",
-            parse_mode=None,
         )
         return
     available = Promote.available_roles_for(executor_role)
@@ -338,7 +335,6 @@ async def role_change_prompt(
             msg,
             t("admins.error.no_assign_perms", locale, plain=True),
             log_label="role_change_prompt no-perms",
-            parse_mode=None,
         )
         return
     await reply_rich(
@@ -417,7 +413,6 @@ async def cmd_setrole(ctx: Ctx) -> None:
             msg,
             t("admins.error.bot_target", locale, plain=True),
             log_label="cmd_setrole bot-target",
-            parse_mode=None,
         )
         return
     await role_change_prompt(
@@ -462,7 +457,6 @@ async def on_role_change_btn(ctx: Ctx) -> None:
             q,
             replies.err_unknown_role(await locale_for_update(ctx), plain=True),
             log_label="on_role_change_btn unknown-role",
-            parse_mode=None,
         )
         return
     locale = await locale_for_update(ctx)
@@ -476,7 +470,6 @@ async def on_role_change_btn(ctx: Ctx) -> None:
             q,
             t("admins.error.bot_target", locale, plain=True),
             log_label="on_role_change_btn bot-target",
-            parse_mode=None,
         )
         return
     # * The callback reaches the same role write as /tcsetrole, so it needs
@@ -491,7 +484,6 @@ async def on_role_change_btn(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_role_change_btn classify-failed",
-            parse_mode=None,
         )
         return
     refusal = identity.refuse_message("demote", ident, locale)
@@ -536,7 +528,6 @@ async def on_role_change_cancel(ctx: Ctx) -> None:
         q,
         t("admins.error.cancelled", await locale_for_update(ctx), plain=True),
         reply_markup=None,
-        parse_mode=None,
         log_level="debug",
         log_label="on_role_change_cancel",
         catch_all=True,

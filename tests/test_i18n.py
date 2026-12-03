@@ -1403,7 +1403,7 @@ def test_cmd_language_pm_panel(monkeypatch: pytest.MonkeyPatch) -> None:
         await language.cmd_language(update, SimpleNamespace(user_data={}))
         assert len(message.sent) == 1
         text, kwargs = message.sent[0]
-        assert kwargs.get("parse_mode") is None
+        assert "parse_mode" not in kwargs
         _assert_v2_render_clean(text, "language command panel")
         assert "<tg-button" in text
         assert "lang:set:user:" in text
@@ -1453,7 +1453,7 @@ async def test_on_lang_set_user_saves(
     assert query.answers
     assert len(query.edits) == 1
     text, kwargs = query.edits[0]
-    assert kwargs.get("parse_mode") is None
+    assert "parse_mode" not in kwargs
     _assert_v2_render_clean(text, "language set confirmation")
     assert await settings_db.get_user_locale(1) == "en-US"
 

@@ -65,10 +65,8 @@ async def send_rich(
     message_thread_id: int | None = None,
     disable_notification: bool | None = None,
     reply_to_message_id: int | None = None,
-    parse_mode: Any = None,
 ) -> Message:
     """Send a rich message through Kurigram's native MTProto transport."""
-    _ = parse_mode
     payload = _message_with_buttons(message, reply_markup)
     sent = await deliver_rich(
         payload,
@@ -97,7 +95,6 @@ async def send_text(
     *,
     reply_markup: Any | None = None,
     message_thread_id: int | None = None,
-    parse_mode: Any = None,
 ) -> Message:
     """Send text as a rich message, keeping the transport decision here."""
     return await send_rich(

@@ -471,7 +471,6 @@ async def _reply_repair_list(msg: Message, locale: str) -> None:
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="tcrepair list-failed",
-            parse_mode=None,
         )
         return
     if not runs:
@@ -479,7 +478,6 @@ async def _reply_repair_list(msg: Message, locale: str) -> None:
             msg,
             t("maintenance.repair.none", locale, plain=True),
             log_label="tcrepair none",
-            parse_mode=None,
         )
         return
     await reply_rich(
@@ -514,7 +512,6 @@ async def cmd_repair(ctx: Ctx) -> None:
             msg,
             t("maintenance.repair.usage", locale),
             log_label="tcrepair usage",
-            parse_mode=None,
         )
         return
     if len(args) < 2:
@@ -522,7 +519,6 @@ async def cmd_repair(ctx: Ctx) -> None:
             msg,
             t("maintenance.repair.usage", locale),
             log_label="tcrepair usage",
-            parse_mode=None,
         )
         return
     run_id = as_int(args[1])
@@ -532,7 +528,6 @@ async def cmd_repair(ctx: Ctx) -> None:
             msg,
             t("maintenance.repair.usage", locale),
             log_label="tcrepair invalid",
-            parse_mode=None,
         )
         return
     try:
@@ -547,7 +542,6 @@ async def cmd_repair(ctx: Ctx) -> None:
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="tcrepair retry-failed",
-            parse_mode=None,
         )
         return
 
@@ -604,7 +598,6 @@ async def cmd_forget(ctx: Ctx) -> None:
             msg,
             t("maintenance.forget.usage", locale),
             log_label="tcforget usage",
-            parse_mode=None,
         )
         return
     try:
@@ -617,7 +610,6 @@ async def cmd_forget(ctx: Ctx) -> None:
             msg,
             t("maintenance.forget.usage", locale),
             log_label="tcforget invalid",
-            parse_mode=None,
         )
         return
     try:
@@ -628,7 +620,6 @@ async def cmd_forget(ctx: Ctx) -> None:
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="tcforget owner-lookup-failed",
-            parse_mode=None,
         )
         return
     if owner_id == user_id:
@@ -639,7 +630,6 @@ async def cmd_forget(ctx: Ctx) -> None:
             msg,
             t("maintenance.forget.owner", locale, plain=True),
             log_label="tcforget current-owner",
-            parse_mode=None,
         )
         return
     try:
@@ -650,7 +640,6 @@ async def cmd_forget(ctx: Ctx) -> None:
             msg,
             t("maintenance.forget.failed", locale, plain=True),
             log_label="tcforget failed",
-            parse_mode=None,
         )
         return
     await reply_rich(

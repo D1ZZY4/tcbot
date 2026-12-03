@@ -81,7 +81,6 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             prompt_chat,
             prompt_id,
             refusal,
-            parse_mode=None,
             log_level="debug",
             log_label="execute_mute rank-refusal",
             catch_all=True,
@@ -136,7 +135,6 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             prompt_chat,
             prompt_id,
             refusal,
-            parse_mode=None,
             reply_markup=None,
             log_level="debug",
             log_label="execute_mute rank-refusal after proof",
@@ -189,7 +187,6 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             prompt_chat,
             prompt_id,
             late_refusal,
-            parse_mode=None,
             reply_markup=None,
             log_level="debug",
             log_label="execute_mute rank-refusal after demote",
@@ -387,7 +384,6 @@ async def execute_unmute(
             msg,
             refusal,
             log_label="execute_unmute rank-refusal",
-            parse_mode=None,
         )
         return
     try:
@@ -398,7 +394,6 @@ async def execute_unmute(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute DB-fail",
-            parse_mode=None,
         )
         return
     if active_mute is None:
@@ -423,7 +418,6 @@ async def execute_unmute(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute groups-fail",
-            parse_mode=None,
         )
         return
     groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,))
@@ -449,7 +443,6 @@ async def execute_unmute(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute DB-fail",
-            parse_mode=None,
         )
         return
     if revoked == 0 or run_id is None:

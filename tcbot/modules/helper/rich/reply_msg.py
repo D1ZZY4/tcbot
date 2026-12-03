@@ -46,18 +46,17 @@ async def reply_rich(
     text: str,
     *,
     log_label: str = "reply",
-    parse_mode: Any = None,
-    **kwargs: Any,
+    reply_markup: Any | None = None,
+    disable_notification: bool | None = None,
 ) -> None:
     """Send a rich reply, logging a transport failure instead of raising."""
-    _ = parse_mode
-    payload = _message_with_buttons(html_message(text), kwargs.get("reply_markup"))
+    payload = _message_with_buttons(html_message(text), reply_markup)
     try:
         await deliver_rich(
             payload,
             lambda rich: msg.reply_rich(
                 rich,
-                disable_notification=kwargs.get("disable_notification"),
+                disable_notification=disable_notification,
             ),
             label=log_label,
         )

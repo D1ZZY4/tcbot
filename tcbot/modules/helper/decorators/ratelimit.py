@@ -279,7 +279,6 @@ def ratelimiter[R](
                                 wait, await locale_for_update(ctx), plain=True
                             ),
                             log_label="Message rate-limit",
-                            parse_mode=None,
                         )
                         return None
                     # * No surface exists to tell the user why, so block the

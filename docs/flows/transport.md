@@ -61,15 +61,16 @@ flowchart TD
 | Helper | Signature summary | Returns |
 |---|---|---|
 | `send_rich` | `send_rich(bot, chat_id, message, *, reply_markup=None, message_thread_id=None, disable_notification=None, reply_to_message_id=None)` | `Message` |
-| `reply_rich` | `reply_rich(msg, text, *, log_label="reply", parse_mode=None, **kwargs)` | `None` |
+| `reply_rich` | `reply_rich(msg, text, *, log_label="reply", reply_markup=None, disable_notification=None)` | `None` |
 | `html_message` | `html_message(*blocks, rtl=False, skip_entity_detection=False, media=None)` | payload dictionary; `media` is forwarded to `InputRichMessage` for embedded files |
 | `blocks_message` | `blocks_message(blocks)` | payload dictionary |
 
 `reply_rich` is the single fire-and-forget reply owner for commands and flows. It
 calls `msg.reply_rich()` with a native `InputRichMessage` carrying the HTML, so
 Telegram renders the payload and Kurigram only transports it. There is no bot
-lookup, no test-double fallback and no capability check. `parse_mode` is accepted
-for call-site compatibility and discarded with `_ = parse_mode`.
+lookup, no test-double fallback and no capability check. The signature names
+only the reply target, the label, an optional rich keyboard, and the
+notification flag; a parse mode is not accepted.
 
 ## Edits
 
@@ -86,10 +87,10 @@ flowchart TD
 | Helper | Signature summary | Notes |
 |---|---|---|
 | `edit_rich` | `edit_rich(bot, chat_id, message_id, message, *, reply_markup=None, clear_markup=False)` | Calls `bot.edit_message_text(..., rich_message=InputRichMessage(...))` and returns the edited `Message`. `clear_markup` forwards an empty keyboard so decided buttons are stripped. |
-| `safe_edit` | `safe_edit(msg, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, parse_mode=None, **kwargs)` | Edits via `msg.edit_text(rich_message=...)`; `clear_markup` sends an empty keyboard. |
-| `safe_edit_cb` | `safe_edit_cb(q, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, parse_mode=None, **kwargs)` | Edits via `q.edit_message_text(rich_message=...)`; `clear_markup` strips old buttons. |
-| `safe_edit_message` | `safe_edit_message(bot, chat_id, message_id, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, parse_mode=None, **kwargs)` | Edits by id via `bot.edit_message_text(rich_message=...)`; `clear_markup` strips old buttons. |
-| `cb_error_edit` | `cb_error_edit(q, text, *, log_label, parse_mode=None, log_level="warning")` | `safe_edit_cb` with `catch_all=True` and `clear_markup=True`; a refusal always removes the old keyboard. `clear_markup_cb` stays a standalone helper for other call sites. |
+| `safe_edit` | `safe_edit(msg, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits via `msg.edit_text(rich_message=...)`; omitting `reply_markup` keeps the keyboard, an explicit `None` or empty markup clears it. |
+| `safe_edit_cb` | `safe_edit_cb(q, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits via `q.edit_message_text(rich_message=...)`; same keyboard rule. |
+| `safe_edit_message` | `safe_edit_message(bot, chat_id, message_id, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits by id via `bot.edit_message_text(rich_message=...)`; same keyboard rule. |
+| `cb_error_edit` | `cb_error_edit(q, text, *, log_label, log_level="warning")` | `safe_edit_cb` with `catch_all=True` and `clear_markup=True`; a refusal always removes the old keyboard. `clear_markup_cb` stays a standalone helper for other call sites. |
 | `clear_markup` | `clear_markup(bot, chat_id, message_id)` | Removes the inline keyboard by chat and message id; keeps benign gone-target refusals silent. |
 | `clear_markup_cb` | `clear_markup_cb(q)` | Callback-query form of the same keyboard-only edit. |
 
@@ -99,8 +100,8 @@ older spaced prose, so a real no-op edit is treated as success. `_edit_via()`
 and `safe_edit_message()` return `True` on success or an unchanged message, and
 `False` when the target message is gone so a caller that owns a durable slot can
 send a fresh post instead of re-editing a dead id. Unexpected exceptions are
-logged and return `False`, or are re-raised when `catch_all` is false.
-`parse_mode` is accepted and ignored by the safe helpers.
+logged and return `False`, or are re-raised when `catch_all` is false. The safe
+helpers accept no parse mode and no arbitrary keyword arguments.
 
 ## Forward
 
@@ -242,11 +243,11 @@ on `:` and return `None` on malformed payloads.
 
 ## Parse mode
 
-No parse mode is selected anywhere in the application. `reply_rich`,
-`safe_edit`, `safe_edit_cb`, `safe_edit_message`, and `cb_error_edit` accept a
-`parse_mode` argument and discard it. Every text send, reply, and edit carries an
-`InputRichMessage`; the only remaining direct Kurigram calls are keyboard-only
-edits (`clear_markup`, `clear_markup_cb`), which send no text and select no mode.
+No parse mode is selected or accepted anywhere in the application. Every text
+send, reply, and edit carries an `InputRichMessage`; the only remaining direct
+Kurigram calls are keyboard-only edits (`clear_markup`, `clear_markup_cb`),
+which send no text and select no mode. Passing `parse_mode=` to a transport
+helper raises `TypeError` instead of being silently ignored.
 The decided-appeal card closure uses `edit_rich` with an explicitly empty
 keyboard, as traced in [Appeals](appeals.md#durable-card-edits).
 There is no application-level default parse-mode setting in `__main__.py`.

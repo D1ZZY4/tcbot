@@ -34,6 +34,10 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+# * Distinguishes "the caller passed no markup, keep the current keyboard" from
+# * an explicit ``reply_markup=None`` that must remove it.
+_KEEP_MARKUP = object()
+
 
 def _keyboard_must_clear(markup: object | None) -> bool:
     """Return True when an edit must clear the old keyboard.
@@ -47,6 +51,20 @@ def _keyboard_must_clear(markup: object | None) -> bool:
         and _markup_has_buttons(markup)
         and buttons_from_markup(markup) is None
     )
+
+
+def _markup_extra(markup: object) -> dict[str, Any]:
+    """Return the keyboard override for one safe edit.
+
+    No markup argument leaves the current keyboard untouched. An explicit
+    ``None`` or an empty/unconvertible markup removes it, because omitting the
+    field would silently keep buttons the caller meant to replace.
+    """
+    if markup is _KEEP_MARKUP:
+        return {}
+    if not _markup_has_buttons(markup) or _keyboard_must_clear(markup):
+        return {"reply_markup": InlineKeyboardMarkup([])}
+    return {}
 
 
 async def edit_rich(
@@ -123,20 +141,13 @@ async def safe_edit(
     log_label: str | None = None,
     catch_all: bool = False,
     clear_markup: bool = False,
-    parse_mode: Any = None,
-    **kwargs: Any,
+    reply_markup: Any = _KEEP_MARKUP,
 ) -> None:
     """Edit a message as a rich message; swallow harmless not-modified errors."""
-    _ = parse_mode
-    markup = kwargs.get("reply_markup")
-    payload = _message_with_buttons(html_message(text), markup)
-    extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and (
-        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
-    ):
-        # * Omitting the key leaves the old keyboard; an explicit None or empty
-        # * markup is the caller's request to remove it.
-        extra["reply_markup"] = InlineKeyboardMarkup([])
+    payload = _message_with_buttons(
+        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+    )
+    extra = _markup_extra(reply_markup)
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     await _edit_via(
@@ -157,18 +168,13 @@ async def safe_edit_cb(
     log_label: str | None = None,
     catch_all: bool = False,
     clear_markup: bool = False,
-    parse_mode: Any = None,
-    **kwargs: Any,
+    reply_markup: Any = _KEEP_MARKUP,
 ) -> bool:
     """Edit a callback-query message, returning whether the edit landed."""
-    _ = parse_mode
-    markup = kwargs.get("reply_markup")
-    payload = _message_with_buttons(html_message(text), markup)
-    extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and (
-        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
-    ):
-        extra["reply_markup"] = InlineKeyboardMarkup([])
+    payload = _message_with_buttons(
+        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+    )
+    extra = _markup_extra(reply_markup)
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
@@ -191,20 +197,15 @@ async def safe_edit_message(
     log_label: str | None = None,
     catch_all: bool = False,
     clear_markup: bool = False,
-    parse_mode: Any = None,
-    **kwargs: Any,
+    reply_markup: Any = _KEEP_MARKUP,
 ) -> bool:
     """Edit a message by chat/message ID, returning whether it landed."""
-    _ = parse_mode
     if chat_id is None or message_id is None:
         return False
-    markup = kwargs.get("reply_markup")
-    payload = _message_with_buttons(html_message(text), markup)
-    extra: dict[str, Any] = {}
-    if "reply_markup" in kwargs and (
-        not _markup_has_buttons(markup) or _keyboard_must_clear(markup)
-    ):
-        extra["reply_markup"] = InlineKeyboardMarkup([])
+    payload = _message_with_buttons(
+        html_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
+    )
+    extra = _markup_extra(reply_markup)
     if clear_markup:
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
@@ -354,11 +355,9 @@ async def cb_error_edit(
     text: str,
     *,
     log_label: str,
-    parse_mode: Any = None,
     log_level: str = "warning",
 ) -> None:
     """Replace a callback message with a terminal notice and clear its buttons."""
-    _ = parse_mode
     # * A refusal closes the prompt. Sending no markup leaves the old buttons
     # * attached, so a decided card still looks actionable to the tapper.
     await safe_edit_cb(
@@ -371,7 +370,9 @@ async def cb_error_edit(
     )
 
 
-async def send_log(bot: Client, text: str, **kwargs: Any) -> Message:
+async def send_log(
+    bot: Client, text: str, *, reply_markup: Any | None = None
+) -> Message:
     """Post a federation log message to the configured logs destination."""
     chat_id, thread_id = cfg.logs
     return await send_rich(
@@ -379,7 +380,7 @@ async def send_log(bot: Client, text: str, **kwargs: Any) -> Message:
         chat_id,
         html_message(text),
         message_thread_id=thread_id,
-        reply_markup=kwargs.get("reply_markup"),
+        reply_markup=reply_markup,
     )
 
 

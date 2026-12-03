@@ -185,21 +185,21 @@ def test_only_rich_owner_modules_call_delivery_methods() -> None:
     assert not offenders, "delivery calls outside rich owners: " + ", ".join(offenders)
 
 
-def test_every_parse_mode_keyword_is_literal_none() -> None:
-    """A variable or database-sourced parse mode must not slip past the text rule."""
+def test_no_parse_mode_keyword_reaches_the_transport() -> None:
+    """The rich payload owns formatting; a parse mode is not accepted at all."""
     offenders: list[str] = []
     for path in sorted(_python_files()):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            for keyword in node.keywords:
-                if keyword.arg != "parse_mode":
-                    continue
-                value = keyword.value
-                if not (isinstance(value, ast.Constant) and value.value is None):
-                    offenders.append(f"{path}:{node.lineno}: non-None parse_mode")
-    assert not offenders, "parse_mode must be literal None: " + ", ".join(offenders)
+        offenders.extend(
+            f"{path}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            for keyword in node.keywords
+            if keyword.arg == "parse_mode"
+        )
+    assert not offenders, "parse_mode is not part of the transport: " + ", ".join(
+        offenders
+    )
 
 
 def test_no_local_rich_payload_assembly_outside_block_owner() -> None:

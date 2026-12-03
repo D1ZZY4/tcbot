@@ -659,7 +659,6 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         await safe_edit(
             notice,
             t("netspeed.status.busy", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="cmd_speedtest busy-edit",
             catch_all=True,
@@ -688,7 +687,6 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         await safe_edit(
             notice,
             t("netspeed.status.timeout", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="cmd_speedtest timeout-edit",
             catch_all=True,
@@ -706,7 +704,6 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         await safe_edit(
             notice,
             t("netspeed.status.failed", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="cmd_speedtest failure-edit",
             catch_all=True,
@@ -727,7 +724,6 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         await safe_edit(
             notice,
             t("netspeed.status.parse_failed", locale, plain=True),
-            parse_mode=None,
             log_level="debug",
             log_label="cmd_speedtest parse-fail",
             catch_all=True,

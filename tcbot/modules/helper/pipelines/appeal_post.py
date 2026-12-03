@@ -190,7 +190,6 @@ async def post_appeal(
                     plain=True,
                 ),
                 log_label="Appeal race-loser",
-                parse_mode=None,
             )
             clear_appeal_state(scope)
             return ConversationHandler.END

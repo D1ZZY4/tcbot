@@ -171,7 +171,7 @@ def perm_moderator_above(locale: str | None = None, *, plain: bool) -> str:
 
 
 # ─────────────────────── Authorization refusals ─────────────────────── #
-# * Full-sentence refusals sent as plain text (parse_mode=None replies).
+# * Full-sentence authorization refusals delivered as plain notices.
 
 
 def refuse_owner_only(locale: str | None = None, *, plain: bool) -> str:

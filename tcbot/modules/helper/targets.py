@@ -111,7 +111,6 @@ async def resolve_executor_target(
             msg,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label=f"cmd_{action} lookup-fail",
-            parse_mode=None,
         )
         return None
     executor_role = _exec_r
@@ -125,7 +124,6 @@ async def resolve_executor_target(
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label=f"cmd_{action} no-target",
-            parse_mode=None,
         )
         return None
     target_id, target_fname = _target_r
@@ -134,7 +132,6 @@ async def resolve_executor_target(
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label=f"cmd_{action} no-target-id",
-            parse_mode=None,
         )
         return None
     return executor_role, target_id, target_fname
@@ -173,7 +170,6 @@ async def classify_and_load_role(
             msg,
             t("admins.error.classify_failed", locale, plain=True),
             log_label=f"cmd_{action} classify-failed",
-            parse_mode=None,
         )
         return None
     if isinstance(role_r, BaseException):
@@ -188,7 +184,6 @@ async def classify_and_load_role(
             msg,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label=f"cmd_{action} role-lookup-failed",
-            parse_mode=None,
         )
         return None
     return ident_r, role_r
@@ -211,7 +206,6 @@ async def require_moderation_supergroup(
         msg,
         replies.err_supergroup_only(locale, plain=True),
         log_label=f"{log_prefix} supergroup-required",
-        parse_mode=None,
     )
     return False
 
@@ -257,7 +251,6 @@ async def resolve_staff_target(
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label=f"{log_prefix} no-target",
-            parse_mode=None,
         )
         return None
     classified = await guards.classify_and_check(
@@ -331,7 +324,6 @@ async def resolve_mod_target(
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label=f"{log_prefix} no-target",
-            parse_mode=None,
         )
         return None
     # * Warn needs a verified bot check before classifying so a proven bot
@@ -396,7 +388,6 @@ async def run_staff_action(
             msg,
             t("banning.state.reentry", await locale_for_update(ctx), plain=True),
             log_label=f"{log_prefix} re-entry",
-            parse_mode=None,
         )
         return
     resolved = await resolve_staff_target(

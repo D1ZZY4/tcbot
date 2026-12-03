@@ -74,7 +74,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             msg,
             t("banning.state.reentry", locale, plain=True),
             log_label="cmd_unban re-entry",
-            parse_mode=None,
         )
         return
     if not await targets.require_moderation_supergroup(
@@ -97,7 +96,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label="unban no-target",
-            parse_mode=None,
         )
         return
 
@@ -124,7 +122,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="unban classify-fail",
-            parse_mode=None,
         )
         return
     if isinstance(pre_ban, BaseException):
@@ -145,7 +142,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="unban rank-check-fail",
-            parse_mode=None,
         )
         return
     if role_result == (None, None):
@@ -229,7 +225,6 @@ async def cmd_unban(ctx: Ctx) -> None:
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="unban DB-fail",
-            parse_mode=None,
         )
 
 

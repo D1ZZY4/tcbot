@@ -64,7 +64,6 @@ async def execute_unban(
                 msg,
                 t("common.refuse.anon_admin", locale, plain=True),
                 log_label="Unban anonymous-admin refusal",
-                parse_mode=None,
             )
         return
 
@@ -183,7 +182,6 @@ async def execute_unban(
                 msg,
                 refusal,
                 log_label="Unban rank-refusal",
-                parse_mode=None,
             )
         return
     if live_role in db.users_roles.STAFF_ROLES:
@@ -226,7 +224,6 @@ async def execute_unban(
                 msg,
                 refusal,
                 log_label="Unban post-demote rank-refusal",
-                parse_mode=None,
             )
         return
     try:

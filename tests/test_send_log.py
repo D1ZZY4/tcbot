@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from typing import Any
 
 import pytest
@@ -52,7 +53,7 @@ async def test_send_log_posts_to_the_configured_destination(
     assert "parse_mode" not in kwargs
 
 
-async def test_send_log_forwards_extra_keyword_arguments(
+async def test_send_log_forwards_the_reply_markup(
     _logs_destination: tuple[int, int],
 ) -> None:
     """A keyboard on the log post must reach Telegram unchanged."""
@@ -67,14 +68,12 @@ async def test_send_log_forwards_extra_keyword_arguments(
     assert '<tg-button type="callback_data"' in bot.calls[0][1]
 
 
-async def test_send_log_does_not_duplicate_the_parse_mode(
-    _logs_destination: tuple[int, int],
-) -> None:
-    """A caller cannot force a parse mode onto the rich log delivery."""
-    bot = _FakeBot()
-    await send_log(
-        bot,  # type: ignore[arg-type]
-        "audit text",
-        parse_mode="HTML",
-    )
-    assert "parse_mode" not in bot.calls[0][2]
+def test_send_log_has_no_parse_mode(_logs_destination: tuple[int, int]) -> None:
+    """The rich transport owns formatting; a parse mode is not accepted."""
+    assert "parse_mode" not in inspect.signature(send_log).parameters
+    with pytest.raises(TypeError):
+        send_log(
+            _FakeBot(),  # type: ignore[arg-type]
+            "audit text",
+            parse_mode="HTML",  # type: ignore[call-arg]
+        )

@@ -120,7 +120,6 @@ async def cmd_promote(ctx: Ctx) -> None:
             msg,
             t("admins.error.promote_needs_target", locale, plain=True),
             log_label="cmd_promote needs-target",
-            parse_mode=None,
         )
         return
     resolved = await resolve_executor_target(
@@ -153,7 +152,6 @@ async def cmd_promote(ctx: Ctx) -> None:
             msg,
             t("admins.error.bot_target", locale, plain=True),
             log_label="cmd_promote bot-target",
-            parse_mode=None,
         )
         return
 
@@ -212,7 +210,6 @@ async def cmd_promote(ctx: Ctx) -> None:
             msg,
             t("admins.error.no_assign_perms", locale, plain=True),
             log_label="cmd_promote no-perms",
-            parse_mode=None,
         )
         return
     await reply_rich(
@@ -274,7 +271,6 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
             q,
             t("admins.error.bot_target", locale, plain=True),
             log_label="on_promote_role_btn bot-target",
-            parse_mode=None,
         )
         return
 
@@ -283,7 +279,6 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
             q,
             replies.err_unknown_role(locale, plain=True),
             log_label="admins promote unknown-role",
-            parse_mode=None,
         )
         return
     target_fname_r, current_role = await asyncio.gather(
@@ -325,7 +320,6 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_promote_role_btn role-lookup-failed",
-            parse_mode=None,
         )
         return
 
@@ -342,7 +336,6 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_promote_role_btn classify-failed",
-            parse_mode=None,
         )
         return
     refusal = identity.refuse_message("promote", ident, locale)
@@ -403,7 +396,6 @@ async def on_promote_role_cancel(ctx: Ctx) -> None:
             plain=True,
         ),
         reply_markup=None,
-        parse_mode=None,
         log_level="debug",
         log_label="on_promote_role_cancel",
         catch_all=True,
@@ -470,7 +462,6 @@ async def cmd_demote(ctx: Ctx) -> None:
             msg,
             t("admins.error.no_removable_role", locale, plain=True),
             log_label="cmd_demote no-role",
-            parse_mode=None,
         )
         return
 
@@ -479,7 +470,6 @@ async def cmd_demote(ctx: Ctx) -> None:
             msg,
             t("admins.error.owner_demote_only", locale, plain=True),
             log_label="cmd_demote owner-only",
-            parse_mode=None,
         )
         return
 
@@ -555,7 +545,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_demote_confirm role-lookup-failed",
-            parse_mode=None,
         )
         return
     if isinstance(mention_data, BaseException):
@@ -568,7 +557,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.no_longer_removable", locale, plain=True),
             log_label="on_demote_confirm no-longer-removable",
-            parse_mode=None,
         )
         return
 
@@ -577,7 +565,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.owner_demote_only", locale, plain=True),
             log_label="on_demote_confirm owner-only",
-            parse_mode=None,
         )
         return
 
@@ -594,7 +581,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_demote_confirm classify-failed",
-            parse_mode=None,
         )
         return
     refusal = identity.refuse_message("demote", ident, locale)
@@ -637,7 +623,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="on_demote_confirm role-reread-failed",
-            parse_mode=None,
         )
         return
     live_executor_role, live_target_role = executor_result, target_result
@@ -646,7 +631,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.no_longer_removable", locale, plain=True),
             log_label="on_demote_confirm role-gone",
-            parse_mode=None,
         )
         return
     if not can_demote_staff(live_executor_role, live_target_role):
@@ -654,7 +638,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.owner_demote_only", locale, plain=True),
             log_label="on_demote_confirm rank-changed",
-            parse_mode=None,
         )
         return
 
@@ -678,7 +661,6 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             q,
             t("admins.error.role_clear_failed", locale, plain=True),
             log_label="on_demote_confirm role-clear-failed",
-            parse_mode=None,
         )
         return
 
@@ -724,7 +706,6 @@ async def on_demote_cancel(ctx: Ctx) -> None:
         q,
         t("admins.error.cancelled", await locale_for_update(ctx), plain=True),
         reply_markup=None,
-        parse_mode=None,
         log_level="debug",
         log_label="on_demote_cancel",
         catch_all=True,
@@ -791,7 +772,6 @@ async def cmd_promote_request(ctx: Ctx) -> None:
             msg,
             t("admins.request.anon_admin", locale, plain=True),
             log_label="cmd_promote_request anon-admin",
-            parse_mode=None,
         )
         return
     if user.is_bot:
@@ -799,7 +779,6 @@ async def cmd_promote_request(ctx: Ctx) -> None:
             msg,
             t("admins.error.bot_target", locale, plain=True),
             log_label="cmd_promote_request bot-target",
-            parse_mode=None,
         )
         return
 
@@ -824,7 +803,6 @@ async def cmd_promote_request(ctx: Ctx) -> None:
             msg,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="cmd_promote_request lookup-fail",
-            parse_mode=None,
         )
         return
     if existing_role:
@@ -833,7 +811,6 @@ async def cmd_promote_request(ctx: Ctx) -> None:
             msg,
             t("admins.request.already_role", locale, role=label),
             log_label="cmd_promote_request already-role",
-            parse_mode=None,
         )
         return
 
@@ -884,7 +861,6 @@ async def cmd_promote_list(ctx: Ctx) -> None:
             msg,
             t("admins.error.role_lookup_failed", locale, plain=True),
             log_label="cmd_promote_list db-error",
-            parse_mode=None,
         )
         return
     pending, total_pending = pending_r, total_r
@@ -893,7 +869,6 @@ async def cmd_promote_list(ctx: Ctx) -> None:
             msg,
             t("admins.error.no_pending", locale, plain=True),
             log_label="cmd_promote_list no-pending",
-            parse_mode=None,
         )
         return
     lines = [

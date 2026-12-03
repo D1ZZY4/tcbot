@@ -66,7 +66,6 @@ async def cmd_tcfgroups(ctx: Ctx) -> None:
             msg,
             replies.err_groups_load_failed(locale, plain=True),
             log_label="tcgroups groups-failed",
-            parse_mode=None,
         )
         return
     if not groups:
@@ -74,7 +73,6 @@ async def cmd_tcfgroups(ctx: Ctx) -> None:
             msg,
             t("groups.menu.empty", locale, community=cfg.community_name),
             log_label="tcgroups no-groups",
-            parse_mode=None,
         )
         return
 

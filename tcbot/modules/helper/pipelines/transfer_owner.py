@@ -52,7 +52,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_transfer extract-failed",
-            parse_mode=None,
         )
         return
     if not target_id:
@@ -60,7 +59,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label="cmd_transfer no-target",
-            parse_mode=None,
         )
         return
 
@@ -74,7 +72,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_transfer classify-failed",
-            parse_mode=None,
         )
         return
     refusal = identity.refuse_message("transfer", ident, locale)
@@ -91,7 +88,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             t("admins.error.bot_target", locale, plain=True),
             log_label="cmd_transfer bot-target",
-            parse_mode=None,
         )
         return
     if verified_human is None:
@@ -99,7 +95,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_transfer unverified-target",
-            parse_mode=None,
         )
         return
 
@@ -115,7 +110,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_transfer ban-lookup-failed",
-            parse_mode=None,
         )
         return
     if target_ban is not None:
@@ -123,7 +117,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             t("admins.error.banned_target", locale, plain=True),
             log_label="cmd_transfer banned-target",
-            parse_mode=None,
         )
         return
 
@@ -143,7 +136,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label="cmd_transfer owner-check-failed",
-            parse_mode=None,
         )
         return
     if not still_owner:
@@ -151,7 +143,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             replies.err_perm_expired(locale, plain=True),
             log_label="cmd_transfer owner-changed",
-            parse_mode=None,
         )
         return
 
@@ -172,7 +163,6 @@ async def execute_transfer(ctx: Ctx) -> None:
             msg,
             t("admins.transfer.set_owner_fail", locale, plain=True),
             log_label="cmd_transfer transfer-failed",
-            parse_mode=None,
         )
         return
     # * Point infra error DMs at the new owner from here on.

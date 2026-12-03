@@ -6,13 +6,10 @@
 
 ``cb_error_edit`` is the single owner of the "a tap was refused" shape: it
 drops the keyboard so the button cannot be pressed again and it never lets a
-failed edit escape into the handler. Its render mode is the part that is easy
-to get wrong, because the mode has to match how the notice text was produced.
-
-All notices travel in a rich message payload through the rich edit transport.
-``plain=True`` only controls how the catalog renders its text; the transport
-never selects a parse mode because rich messages own formatting. A refusal is
-terminal, so the keyboard on the edited card is removed.
+failed edit escape into the handler. All notices travel in a rich message
+payload through the rich edit transport, which owns formatting; no helper
+selects a parse mode. A refusal is terminal, so the keyboard on the edited
+card is removed.
 """
 
 from __future__ import annotations
@@ -29,7 +26,7 @@ _TCBOT_ROOT = Path(__file__).resolve().parent.parent / "tcbot"
 # * The keywords the helper accepts. A call site that passes anything else
 # * raises TypeError at runtime, which is how a helper signature change can
 # * leave the tree green under pytest and still break every refusal.
-_ACCEPTED_KEYWORDS = frozenset({"log_label", "parse_mode", "log_level"})
+_ACCEPTED_KEYWORDS = frozenset({"log_label", "log_level"})
 
 
 def _call_name(node: ast.Call) -> str:
@@ -50,11 +47,6 @@ def _keyword(node: ast.Call, name: str) -> ast.expr | None:
     return None
 
 
-def _is_true_literal(node: ast.expr | None) -> bool:
-    """Return True when ``node`` is the literal ``True``."""
-    return isinstance(node, ast.Constant) and node.value is True
-
-
 def _cb_error_calls() -> list[tuple[Path, ast.Call]]:
     """Return every ``cb_error_edit`` call site in the package."""
     found: list[tuple[Path, ast.Call]] = []
@@ -66,33 +58,6 @@ def _cb_error_calls() -> list[tuple[Path, ast.Call]]:
             if isinstance(node, ast.Call) and _call_name(node) == "cb_error_edit"
         )
     return found
-
-
-def _text_is_plain(text: ast.expr | None) -> bool | None:
-    """Return True when the notice text is raw, False for MarkdownV2.
-
-    ``None`` means the source could not be resolved statically, so the call
-    site is skipped rather than guessed at.
-    """
-    if not isinstance(text, ast.Call):
-        return None
-    name = _call_name(text)
-    if name == "t":
-        plain = _keyword(text, "plain")
-        if plain is None:
-            return False
-        return _is_true_literal(plain)
-    if name == "refuse_message":
-        # * The identity refusal is rendered for MarkdownV2 on purpose.
-        return False
-    if isinstance(text.func, ast.Attribute):
-        attr = text.func.attr
-        if attr.startswith(("err_", "perm_")):
-            plain = _keyword(text, "plain")
-            if plain is None:
-                return None
-            return _is_true_literal(plain)
-    return None
 
 
 def test_cb_error_edit_clears_the_keyboard_and_swallows_failures() -> None:
@@ -118,10 +83,10 @@ def test_cb_error_edit_clears_the_keyboard_and_swallows_failures() -> None:
     assert "parse_mode" not in calls[0]
 
 
-def test_cb_error_edit_default_render_mode_is_markdown() -> None:
+def test_cb_error_edit_has_no_parse_mode() -> None:
     """The helper never selects a parse mode; rich messages own formatting."""
     signature = inspect.signature(cb_error_edit)
-    assert signature.parameters["parse_mode"].default is None
+    assert "parse_mode" not in signature.parameters
 
 
 def test_cb_error_edit_call_sites_only_pass_accepted_keywords() -> None:
@@ -149,74 +114,18 @@ def test_cb_error_edit_call_sites_do_not_manage_the_keyboard() -> None:
     )
 
 
-def test_cb_error_edit_render_mode_matches_the_notice_text() -> None:
-    """The render mode must match how the notice text was produced."""
+def test_no_delivery_call_passes_a_parse_mode() -> None:
+    """Rich messages own formatting; no call site may select a parse mode."""
     offenders: list[str] = []
-    for path, node in _cb_error_calls():
-        if len(node.args) < 2:
-            continue
-        plain = _text_is_plain(node.args[1])
-        if plain is None:
-            continue
-        mode = _keyword(node, "parse_mode")
-        if mode is None:
-            resolved = "MarkdownV2"
-        elif isinstance(mode, ast.Constant) and mode.value is None:
-            resolved = "plain"
-        else:
-            resolved = ast.unparse(mode)
-        expected = "plain" if plain else "MarkdownV2"
-        if resolved != expected:
-            offenders.append(
-                f"{path.relative_to(_TCBOT_ROOT)}:{node.lineno} "
-                f"sends {resolved} text as {expected}"
-            )
-    assert not offenders, "notice render modes must match the text:" + "\n  ".join(
-        offenders
-    )
-
-
-# * The same rule applies to every safe delivery helper, so the check runs
-# * over the whole package instead of one helper.
-_SAFE_HELPERS = frozenset(
-    {"safe_edit", "safe_edit_cb", "safe_edit_message", "reply_rich"}
-)
-
-
-def _safe_calls() -> list[tuple[Path, ast.Call]]:
-    """Return every call to one of the safe delivery helpers."""
-    found: list[tuple[Path, ast.Call]] = []
     for path in sorted(_TCBOT_ROOT.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        found.extend(
-            (path, node)
+        offenders.extend(
+            f"{path.relative_to(_TCBOT_ROOT)}:{node.lineno}"
             for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and _call_name(node) in _SAFE_HELPERS
+            if isinstance(node, ast.Call)
+            for keyword in node.keywords
+            if keyword.arg == "parse_mode"
         )
-    return found
-
-
-def test_every_plain_notice_is_sent_as_plain_text() -> None:
-    """Raw notice text must never be sent as MarkdownV2.
-
-    Telegram rejects an unescaped MarkdownV2 message outright, so the edit
-    never lands and the user gets no feedback at all. The failure only
-    shows up as a warning in the log, which is why the pairing is pinned
-    here instead of being left to each call site.
-    """
-    offenders: list[str] = []
-    for path, node in _safe_calls():
-        if len(node.args) < 2:
-            continue
-        if _text_is_plain(node.args[1]) is not True:
-            continue
-        mode = _keyword(node, "parse_mode")
-        if mode is not None and isinstance(mode, ast.Constant) and mode.value is None:
-            continue
-        offenders.append(
-            f"{path.relative_to(_TCBOT_ROOT)}:{node.lineno} "
-            f"sends raw text as MarkdownV2"
-        )
-    assert not offenders, "raw notices must use parse_mode=None:" + "\n  ".join(
+    assert not offenders, "parse_mode is not part of the transport: " + ", ".join(
         offenders
     )

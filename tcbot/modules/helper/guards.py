@@ -257,7 +257,6 @@ async def resolve_and_check(
                 msg,
                 replies.refuse_role_lookup(locale, plain=True),
                 log_label="resolve_and_check role-lookup",
-                parse_mode=None,
             )
             return None, None
         executor_role = executor_role_r
@@ -277,7 +276,6 @@ async def resolve_and_check(
                 msg,
                 replies.refuse_role_lookup(locale, plain=True),
                 log_label="resolve_and_check role-lookup",
-                parse_mode=None,
             )
             return None, None
     if required_rank(min_role) > db.users_roles.role_rank(executor_role):
@@ -285,7 +283,6 @@ async def resolve_and_check(
             msg,
             replies.refuse_rank_insufficient(locale, plain=True),
             log_label="resolve_and_check rank-insufficient",
-            parse_mode=None,
         )
         return None, None
 
@@ -295,7 +292,6 @@ async def resolve_and_check(
             msg,
             replies.refuse_outranked(label, locale, plain=True),
             log_label="resolve_and_check outrank",
-            parse_mode=None,
         )
         return None, None
 
@@ -352,7 +348,6 @@ async def classify_and_check(
             msg,
             replies.err_role_verify(locale, plain=True),
             log_label=f"classify_and_check {action} failed",
-            parse_mode=None,
         )
         return None
     executor_role, target_role = await resolve_and_check(
@@ -396,7 +391,6 @@ async def recheck_executor_rank(
             msg,
             replies.refuse_role_lookup(locale, plain=True),
             log_label="recheck role-lookup",
-            parse_mode=None,
         )
         return False
     if required_rank(min_role) > db.users_roles.role_rank(role):
@@ -404,7 +398,6 @@ async def recheck_executor_rank(
             msg,
             replies.refuse_rank_insufficient(locale, plain=True),
             log_label="recheck rank-insufficient",
-            parse_mode=None,
         )
         return False
     return True
@@ -443,7 +436,6 @@ async def require_federation_origin(
             msg,
             replies.err_group_only(locale, plain=True),
             log_label=log_label,
-            parse_mode=None,
         )
         return False
     if cfg.is_primary_group(chat_id):
@@ -465,7 +457,6 @@ async def require_federation_origin(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label=log_label,
-            parse_mode=None,
         )
         return False
     if not connected:
@@ -473,7 +464,6 @@ async def require_federation_origin(
             msg,
             replies.err_group_not_found(locale, plain=True),
             log_label=log_label,
-            parse_mode=None,
         )
         return False
     return True
@@ -507,7 +497,6 @@ async def check_callback_staff(
             q,
             replies.err_perm_expired(await locale_for_update(ctx), plain=True),
             log_label="callback perm-expired",
-            parse_mode=None,
         )
         return None
     return role_r
@@ -536,7 +525,6 @@ async def check_callback_executor(
             q,
             replies.refuse_anon_admin(await locale_for_update(ctx), plain=True),
             log_label="callback anon-admin",
-            parse_mode=None,
         )
         return None
     if admin is None:
@@ -545,7 +533,6 @@ async def check_callback_executor(
             q,
             replies.err_perm_expired(await locale_for_update(ctx), plain=True),
             log_label="callback perm-expired",
-            parse_mode=None,
         )
         return None
     return await check_callback_staff(admin.id, q, ctx, min_role=min_role)

@@ -110,7 +110,6 @@ async def cmd_kick(ctx: Ctx) -> int:
             msg,
             reason_too_long_text(len(inline_reason), locale),
             log_label="cmd_kick reason-too-long",
-            parse_mode=None,
         )
         return ConversationHandler.END
 
@@ -124,7 +123,6 @@ async def cmd_kick(ctx: Ctx) -> int:
             msg,
             t("banning.state.reentry", locale, plain=True),
             log_label="cmd_kick re-entry",
-            parse_mode=None,
         )
         return ConversationHandler.END
     scope = flow_scope(ctx)

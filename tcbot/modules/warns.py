@@ -132,7 +132,6 @@ async def cmd_warn(ctx: Ctx) -> int:
             msg,
             reason_too_long_text(len(inline_reason), locale),
             log_label="cmd_warn reason-too-long",
-            parse_mode=None,
         )
         return ConversationHandler.END
 
@@ -145,7 +144,6 @@ async def cmd_warn(ctx: Ctx) -> int:
             msg,
             t("banning.state.reentry", await locale_for_update(ctx), plain=True),
             log_label="cmd_warn re-entry",
-            parse_mode=None,
         )
         return ConversationHandler.END
     scope = flow_scope(ctx)
@@ -234,7 +232,6 @@ async def cmd_warnlist(ctx: Ctx) -> None:
             msg,
             t("banning.state.reentry", locale, plain=True),
             log_label="cmd_warnlist re-entry",
-            parse_mode=None,
         )
         return
     if not await guards.require_federation_origin(
@@ -253,7 +250,6 @@ async def cmd_warnlist(ctx: Ctx) -> None:
             msg,
             replies.err_cannot_resolve(locale, plain=True),
             log_label="cmd_warnlist no-target",
-            parse_mode=None,
         )
         return
 

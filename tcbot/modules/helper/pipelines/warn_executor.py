@@ -76,7 +76,6 @@ async def execute_warn(
             msg,
             refusal,
             log_label="execute_warn rank-refusal",
-            parse_mode=None,
         )
         return
     proof_task: asyncio.Task[ProofUpload] | None = None
@@ -110,7 +109,6 @@ async def execute_warn(
             msg,
             refusal,
             log_label="execute_warn rank-refusal after proof",
-            parse_mode=None,
         )
         return
     try:
@@ -134,7 +132,6 @@ async def execute_warn(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_warn DB-fail",
-            parse_mode=None,
         )
         return
     proof_link: str | None = proof_upload.link if proof_upload else None
@@ -191,7 +188,6 @@ async def execute_warn(
                 msg,
                 replies.err_db_retry(locale, plain=True),
                 log_label="Warn threshold lookup-fail",
-                parse_mode=None,
             )
             return
         # * Staff are exempt from warn threshold ban; demoted first so rank never survives.
@@ -212,7 +208,6 @@ async def execute_warn(
                     msg,
                     refusal,
                     log_label="Warn staff exemption rank-refusal",
-                    parse_mode=None,
                 )
                 return
             demoted = False
@@ -277,7 +272,6 @@ async def execute_warn(
                 msg,
                 refusal,
                 log_label="Warn threshold demote rank-refusal",
-                parse_mode=None,
             )
             return
         enforced_role = await demote_before_enforcement(
@@ -349,7 +343,6 @@ async def execute_warn(
                     msg,
                     refusal,
                     log_label="Warn threshold rank-refusal before ban",
-                    parse_mode=None,
                 )
                 return
             try:
@@ -599,7 +592,6 @@ async def execute_unwarn(
             msg,
             refusal,
             log_label="execute_unwarn rank-refusal",
-            parse_mode=None,
         )
         return
     try:
@@ -612,7 +604,6 @@ async def execute_unwarn(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unwarn DB-fail",
-            parse_mode=None,
         )
         return
     if count == 0:
@@ -643,7 +634,6 @@ async def execute_unwarn(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unwarn db_retry",
-            parse_mode=None,
         )
         return
     if not removed:
@@ -725,7 +715,6 @@ async def execute_warnlist(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_warnlist DB-fail",
-            parse_mode=None,
         )
         return
     try:
@@ -800,7 +789,6 @@ async def execute_resetwarns(
             msg,
             refusal,
             log_label="execute_resetwarns rank-refusal",
-            parse_mode=None,
         )
         return
     removed = 0
@@ -812,7 +800,6 @@ async def execute_resetwarns(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_resetwarns DB-fail",
-            parse_mode=None,
         )
         return
     if removed == 0:

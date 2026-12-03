@@ -118,7 +118,6 @@ async def cmd_ban_start(ctx: Ctx) -> int:
             msg,
             t("banning.error.reason_required", locale),
             log_label="cmd_ban_start no-reason",
-            parse_mode=None,
         )
         return ConversationHandler.END
 
@@ -129,7 +128,6 @@ async def cmd_ban_start(ctx: Ctx) -> int:
             msg,
             reason_too_long_text(len(ban_reason), locale),
             log_label="cmd_ban_start reason-too-long",
-            parse_mode=None,
         )
         return ConversationHandler.END
 
@@ -143,7 +141,6 @@ async def cmd_ban_start(ctx: Ctx) -> int:
             msg,
             t("banning.state.reentry", locale),
             log_label="cmd_ban_start re-entry",
-            parse_mode=None,
         )
         return ConversationHandler.END
     scope["ban_target_id"] = target_id
@@ -167,7 +164,6 @@ async def cmd_ban_start(ctx: Ctx) -> int:
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="cmd_ban_start lookup-failed",
-            parse_mode=None,
         )
         for key in BAN_USER_DATA_KEYS:
             scope.pop(key, None)
