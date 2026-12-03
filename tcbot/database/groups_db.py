@@ -195,23 +195,27 @@ async def ensure_destinations(
     A channel the bot posts to is not a connected group, so nothing else
     creates its ``telegram_chats`` row. The evidence archive and the run
     targets reference that table, and a fresh deployment would fail its
-    first ban on an unregistered proof channel. Existing rows keep their
-    type: a destination that is also a managed group is not rewritten.
+    first ban on an unregistered proof channel. An existing non-threaded
+    row keeps its type, because a destination that is also a managed group
+    is not rewritten; a threaded destination is corrected to a forum
+    supergroup so the evidence trigger accepts its thread.
     """
+    pairs = dict.fromkeys(
+        (int(chat_id), bool(is_forum))
+        for chat_id, is_forum in destinations
+        if chat_id and int(chat_id) < 0
+    )
     rows = [
         {
             "chat_id": chat_id,
             "chat_type": "supergroup" if is_forum else "channel",
             "is_forum": is_forum,
         }
-        for chat_id, is_forum in dict.fromkeys(
-            (int(chat_id), bool(is_forum))
-            for chat_id, is_forum in destinations
-            if chat_id and int(chat_id) < 0
-        )
+        for chat_id, is_forum in pairs
     ]
     if not rows:
         return
+    forum_ids = [chat_id for chat_id, is_forum in pairs if is_forum]
 
     async def _work(sess: AsyncSession) -> None:
         await sess.execute(
@@ -219,6 +223,25 @@ async def ensure_destinations(
             .values(rows)
             .on_conflict_do_nothing(index_elements=["chat_id"])
         )
+        # * A threaded destination is a forum supergroup. Revision 0003
+        # * pre-registered evidence and log destinations as channels, so an
+        # * insert that only does nothing leaves the stale row and the
+        # * evidence trigger rejects every threaded proof. Correct only the
+        # * threaded rows: a non-forum row may be a channel, and a connected
+        # * group keeps its own type.
+        if forum_ids:
+            await sess.execute(
+                telegram_chats.update()
+                .where(
+                    telegram_chats.c.chat_id.in_(forum_ids),
+                    telegram_chats.c.is_forum.is_(False),
+                )
+                .values(
+                    chat_type="supergroup",
+                    is_forum=True,
+                    updated_at=utc_now(),
+                )
+            )
 
     await run_transaction(_work)
 
