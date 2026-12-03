@@ -92,6 +92,25 @@ def owns_test_schema() -> bool:
     return not worker or worker == "gw0"
 
 
+def external_fixture_groups(fixturenames: object) -> tuple[str, ...]:
+    """Return the integration marker groups a test's fixtures request.
+
+    Both groups must be auto-marked. A future test that takes the Redis
+    fixture without declaring a marker would otherwise run under
+    ``-m "not redis"`` and reach the dedicated cache configured by
+    ``TCBOT_TEST_REDIS_URL``.
+    """
+    if not isinstance(fixturenames, (list, tuple, set, frozenset)):
+        return ()
+    names = set(fixturenames)
+    groups: list[str] = []
+    if "postgres_db" in names or "postgres_url" in names:
+        groups.append("postgres")
+    if "redis_server" in names:
+        groups.append("redis")
+    return tuple(groups)
+
+
 def worker_schema(prefix: str) -> str:
     """Return the schema a dedicated worker owns.
 

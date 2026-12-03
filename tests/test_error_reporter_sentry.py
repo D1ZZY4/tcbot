@@ -6,16 +6,20 @@
 
 from __future__ import annotations
 
-from tcbot import cfg
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 
 
 def test_sentry_event_strings_are_redacted_recursively() -> None:
+    # * Synthetic values only: a regression must never print a live credential
+    # * from the developer or CI environment into the test log.
+    fake_token = "999888:ABCDEFghij1234567890XY"
+    fake_dsn = "https://public:dsnsecret@example.invalid/1"
+    fake_url = "postgresql://user:hunter2@host/db"
     event = {
         "level": "error",
-        "message": {"formatted": f"failed with {cfg.bot_token}"},
-        "exception": {"values": [{"value": f"dsn {cfg.sentry_dsn}"}]},
-        "breadcrumbs": {"values": [{"message": f"url {cfg.database_url}"}]},
+        "message": {"formatted": f"failed with {fake_token}"},
+        "exception": {"values": [{"value": f"dsn {fake_dsn}"}]},
+        "breadcrumbs": {"values": [{"message": f"url {fake_url}"}]},
         "extra": {"attempt": 3},
     }
 
@@ -23,10 +27,9 @@ def test_sentry_event_strings_are_redacted_recursively() -> None:
 
     assert scrubbed["level"] == "error"
     assert scrubbed["extra"] == {"attempt": 3}
-    assert cfg.bot_token not in scrubbed["message"]["formatted"]
-    assert cfg.database_url not in scrubbed["breadcrumbs"]["values"][0]["message"]
-    if cfg.sentry_dsn:
-        assert cfg.sentry_dsn not in scrubbed["exception"]["values"][0]["value"]
+    assert fake_token not in scrubbed["message"]["formatted"]
+    assert "hunter2" not in scrubbed["breadcrumbs"]["values"][0]["message"]
+    assert "dsnsecret" not in scrubbed["exception"]["values"][0]["value"]
 
 
 def test_sentry_scrubber_replaces_credential_shaped_patterns() -> None:

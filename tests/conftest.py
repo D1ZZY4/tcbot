@@ -42,6 +42,7 @@ from tcbot.utils.logger import setup as setup_logging
 from tests.postgres_support import (
     build_test_schema,
     drop_test_schema,
+    external_fixture_groups,
     require_test_database,
     reset_postgres_circuit,
     use_test_engine,
@@ -365,19 +366,19 @@ async def _fake_send_rich(self: Any, chat_id: Any, payload: Any, **kwargs: Any) 
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark every test that owns the shared PostgreSQL schema.
+    """Mark tests that own the shared PostgreSQL schema or Redis namespace.
 
-    CI runs the marked group in one serial step and the rest in parallel.
-    The collection hook also catches tests that request the shared
-    ``postgres_db`` or ``postgres_url`` fixture without declaring the
-    marker themselves, so xdist cannot strand them on a worker that is not
-    allowed to own the test schema.
+    CI runs the ``postgres`` group in one serial step and the ``redis`` group
+    with the parallel suite. The collection hook also catches tests that
+    request a shared integration fixture without declaring its marker, so a
+    local ``-m "not postgres and not redis"`` run cannot reach either service
+    and xdist cannot strand a schema-owning test on the wrong worker.
     """
     seen: set[type] = set()
     for item in items:
         fixturenames = getattr(item, "fixturenames", ())
-        if "postgres_db" in fixturenames or "postgres_url" in fixturenames:
-            item.add_marker(pytest.mark.postgres)
+        for group in external_fixture_groups(fixturenames):
+            item.add_marker(getattr(pytest.mark, group))
         module = getattr(item, "module", None)
         if module is None:
             continue

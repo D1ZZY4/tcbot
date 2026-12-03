@@ -7,9 +7,10 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 
-from tcbot import cfg
+from tcbot.modules.helper.pipelines.errors import redaction
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 
 
@@ -35,11 +36,35 @@ def test_payload_uses_a_collapsible_details_list() -> None:
 
 
 def test_payload_scrubs_secrets() -> None:
-    payload = _report(ValueError(f"token {cfg.bot_token}"), context=cfg.database_url)
+    # * Synthetic values only: a regression must never print a live credential
+    # * from the developer or CI environment into the test log.
+    fake_token = "999888:ABCDEFghij1234567890XY"
+    fake_url = "postgresql://user:hunter2@host/db"
+    payload = _report(ValueError(f"token {fake_token}"), context=fake_url)
 
     html = payload["html"]
-    assert cfg.bot_token not in html
-    assert cfg.database_url not in html
+    assert fake_token not in html
+    assert "hunter2" not in html
+
+
+def test_scrubber_replaces_exact_configured_values(monkeypatch: Any) -> None:
+    """The configured-value pass redacts a secret that has no credential shape."""
+    monkeypatch.setattr(
+        redaction,
+        "cfg",
+        SimpleNamespace(
+            bot_token="exact-secret-value",
+            database_url="",
+            api_hash="",
+            redis_url="",
+            sentry_dsn="",
+        ),
+    )
+
+    scrubbed = redaction.scrub_text("prefix exact-secret-value suffix")
+
+    assert "exact-secret-value" not in scrubbed
+    assert "[REDACTED]" in scrubbed
 
 
 def test_payload_scrubs_arbitrary_credential_assignments() -> None:

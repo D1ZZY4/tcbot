@@ -16,12 +16,12 @@ the database.
 from __future__ import annotations
 
 import logging
-import os
 from typing import TYPE_CHECKING
 
 import pytest
 
 from tcbot.database import migrations
+from tcbot.utils import logger as logger_mod
 from tcbot.utils.logger import TelegramErrorHandler, set_record_sink
 from tests.postgres_support import (
     configured_database_url,
@@ -45,11 +45,10 @@ _MIGRATION_SCHEMA: str = worker_schema("tcbot_logging_check")
 def migrated_schema() -> Iterator[str]:
     """Apply the migrations to an empty schema, then drop the schema.
 
-    The schema scope stays in place for the whole test, not only for the
-    first migration run: the Alembic environment builds its own engine
-    from the URL, so a later call without the scope would apply the
-    revisions to the database's default schema and write the bot schema
-    into it.
+    The schema is passed explicitly to every migration call, because the
+    Alembic environment builds its own engine from the URL; a bare call
+    would apply the revisions to the database's default schema and write
+    the bot schema into it.
     """
     url = configured_database_url()
     if url is None:
@@ -57,19 +56,13 @@ def migrated_schema() -> Iterator[str]:
             "TCBOT_TEST_DATABASE_URL is not set; skipping the startup logging check."
         )
     create_empty_schema(url, _MIGRATION_SCHEMA)
-
-    # * The Alembic environment builds its own engine from the URL, so the
-    # * schema scope travels through the libpq connection options.
-    previous_options = os.environ.get("PGOPTIONS")
-    os.environ["PGOPTIONS"] = f"-c search_path={_MIGRATION_SCHEMA}"
     try:
-        migrations.upgrade_head(url)
+        # * Pass the scratch schema explicitly. The Alembic environment builds
+        # * its own engine from the URL; a bare call would migrate the
+        # * database's default schema instead of this disposable one.
+        migrations.upgrade_head(url, _MIGRATION_SCHEMA)
         yield _MIGRATION_SCHEMA
     finally:
-        if previous_options is None:
-            os.environ.pop("PGOPTIONS", None)
-        else:
-            os.environ["PGOPTIONS"] = previous_options
         drop_schema(url, _MIGRATION_SCHEMA)
 
 
@@ -86,7 +79,7 @@ def test_the_migration_keeps_the_root_logging_configuration(
     # * exact code path the bot takes at startup.
     url = configured_database_url()
     assert url is not None
-    migrations.upgrade_head(url)
+    migrations.upgrade_head(url, migrated_schema)
 
     assert list(root.handlers) == handlers_before
     assert root.level == level_before
@@ -103,7 +96,7 @@ def test_a_record_still_reaches_the_sink_after_the_migration(
 ) -> None:
     """An error raised after the migration still reaches the error sink."""
     shipped: list[str] = []
-    previous_sink = None
+    previous_sink = logger_mod._record_sink
     set_record_sink(lambda record: shipped.append(record.getMessage()))
     try:
         logging.getLogger("tcbot.probe").error("after the migration")
