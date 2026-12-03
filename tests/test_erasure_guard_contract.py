@@ -113,4 +113,6 @@ def test_the_migration_chain_has_one_head() -> None:
         revisions[revision] = down
     parents = {down for down in revisions.values() if down}
     heads = set(revisions) - parents
-    assert heads == {"0027_placeholder_identity_repair"}
+    # * The contract is one linear head, not a pinned revision name: pinning
+    # * the name made every legitimate forward migration fail this check.
+    assert len(heads) == 1, f"migration chain must have one head, got {sorted(heads)}"

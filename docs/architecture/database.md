@@ -81,7 +81,7 @@ The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 40), permissions, and other reference data.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0027_placeholder_identity_repair`.
+`0028_remove_broadcast_parse_mode`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at

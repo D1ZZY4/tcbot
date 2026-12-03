@@ -90,7 +90,7 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0027_placeholder_identity_repair`). The bot applies any pending revisions at
+`0028_remove_broadcast_parse_mode`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
 
 ## Post-restore checks

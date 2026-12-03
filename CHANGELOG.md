@@ -5,7 +5,7 @@ All notable changes to this project are documented here. For workflow details, s
 ## [Unreleased]
 
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
-must apply Alembic revision `0027_placeholder_identity_repair` on the next
+must apply Alembic revision `0028_remove_broadcast_parse_mode` on the next
 start.
 
 ### Added
@@ -94,12 +94,13 @@ start.
 - **The webhook transport and its settings** (`tcbot/alive.py`, `config.env.example`, `.github/workflows/run-bot.yml`): the bot uses Kurigram long polling only; `WEBHOOK_URL` and `WEBHOOK_SECRET` are no longer read.
 - **`python-telegram-bot`, MarkdownV2 helpers, Mongo-era code, Replit/Kilo deployment files, and the auto-fix workflow**: these paths are deleted, not wrapped. No compatibility module or forwarding import was added.
 - **The static `COMMUNITY_*_URL` settings**: use the chat ids instead.
+- **The last parse-mode remnant in persistence** (`tcbot/database/base/broadcast.py`, `tcbot/database/schema/functions/automation.sql`, `alembic/versions/0028_remove_broadcast_parse_mode.py`): `broadcast_campaigns.parse_mode`, its check constraint, and the campaign-guard clause that compared it are gone. No application code wrote or read the column; the rich message payload owns every format decision. Migration `0028` drops the column and reinstalls the campaign guard so a deployed trigger cannot reference a dropped field.
 
 ### Documentation
 
 - **The mention guide describes the always-button contract** (`docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): every addressable user id becomes a mention button, a refused mention degrades once at the transport, and profile readers return an empty name instead of the ID.
 - **The statistics and proof guides match the rendered tables** (`docs/flows/statistics.md`, `docs/flows/proof.md`): detail tables are headerless, record tables keep one date-and-time cell, and the proof caption is a label/value table.
-- **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0027_placeholder_identity_repair` clears the stored placeholder names and is the revision a restored database is compared against.
+- **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0028_remove_broadcast_parse_mode` is the revision a restored database is compared against.
 - **The fan-out guide imports the shared Telegram primitives from their canonical owner** (`.agents/rules/asyncio-gather-rules.md`): the example now uses `tcbot.telegram_actions` instead of the removed pipeline module.
 - **The scheduler guides name the resolvability purge boundary** (`docs/architecture/runtime.md`, `docs/flows/persistence.md`, `docs/operations/backup-and-restore.md`): a persisted row is removed when its stored `module:function` reference no longer resolves, and the restore guide names the current purge helper.
 - **The persistence guide records the join-repair target and cancelled-retry contracts** (`docs/flows/persistence.md`): reuse re-runs the idempotent queue write, cancellation clears a retry deadline the terminal run cannot consume, and connect replay does not lift a revoked or expired decision.

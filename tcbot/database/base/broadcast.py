@@ -38,7 +38,6 @@ broadcast_campaigns = Table(
     ),
     Column("title", Text, nullable=False),
     Column("message_text", Text, nullable=True),
-    Column("parse_mode", Text, nullable=True),
     Column("message_payload", JSONB, nullable=False, server_default=EMPTY_OBJECT),
     Column(
         "audience_filter",
@@ -72,10 +71,6 @@ broadcast_campaigns = Table(
     UniqueConstraint("public_id", name="uq_broadcast_campaigns_public_id"),
     UniqueConstraint("idempotency_key", name="uq_broadcast_campaigns_idempotency"),
     CheckConstraint("btrim(title) <> ''", name="ck_broadcast_campaigns_title"),
-    CheckConstraint(
-        "parse_mode IS NULL OR parse_mode IN ('HTML', 'Markdown', 'MarkdownV2')",
-        name="ck_broadcast_campaigns_parse_mode",
-    ),
     enum_check(
         "ck_broadcast_campaigns_status",
         "status",

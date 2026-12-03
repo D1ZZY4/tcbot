@@ -374,7 +374,6 @@ BEGIN
   IF OLD.status <> 'draft' AND (
     NEW.title IS DISTINCT FROM OLD.title
     OR NEW.message_text IS DISTINCT FROM OLD.message_text
-    OR NEW.parse_mode IS DISTINCT FROM OLD.parse_mode
     OR NEW.message_payload IS DISTINCT FROM OLD.message_payload
     OR NEW.audience_filter IS DISTINCT FROM OLD.audience_filter
     OR NEW.scheduled_at IS DISTINCT FROM OLD.scheduled_at
