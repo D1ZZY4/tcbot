@@ -245,10 +245,12 @@ class ConnectionAddedMixin:
                 and new_status == ChatMemberStatus.ADMINISTRATOR
                 and pending.get("owner_id")
             ):
-                # * Re-promotion is a fast path back into the wizard, not an
-                # * implicit Connect. The actor must still be the group owner;
+                # * An owner's re-promotion is the documented fast path: the
+                # * actor must prove they are the group owner, because
                 # * pending.owner_id only names the original bot-adder and an
-                # * administrator can be a different person.
+                # * administrator can be a different person. Once proven, the
+                # * connection completes and replays the federation so a
+                # * re-promoted group is enforced without a second wizard pass.
                 actor_id = by_user.id if by_user is not None else 0
                 if not actor_id:
                     return
@@ -402,7 +404,7 @@ class BuildConnection(
         intro = t(
             "connecting.verify.welcome_intro", locale, community=self.community_name
         )
-        points_title = t("connecting.verify.welcome_points_title", locale, plain=True)
+        points_title = t("connecting.verify.welcome_points_title", locale)
         points = [
             t(f"connecting.verify.welcome_point_{number}", locale)
             for number in (1, 2, 3)

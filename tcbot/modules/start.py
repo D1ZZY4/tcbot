@@ -68,10 +68,10 @@ def _start_blocks(botname: str, locale: str | None, *, private: bool) -> str:
         fragments["capabilities"] = Safe(
             bullet_list(
                 [
-                    t("start.private.cap_bans", locale, plain=True),
-                    t("start.private.cap_mutes", locale, plain=True),
-                    t("start.private.cap_kicks", locale, plain=True),
-                    t("start.private.cap_moderation", locale, plain=True),
+                    t("start.private.cap_bans", locale),
+                    t("start.private.cap_mutes", locale),
+                    t("start.private.cap_kicks", locale),
+                    t("start.private.cap_moderation", locale),
                 ]
             )
         )
