@@ -42,3 +42,20 @@ def test_sentry_scrubber_replaces_credential_shaped_patterns() -> None:
     text = scrubbed["message"]["formatted"]
     assert "AAABBBCCCDDDEEEFFFGGGHHHIIIJJJKKK" not in text
     assert "user:pass" not in text
+
+
+def test_sentry_scrubber_replaces_credential_assignments() -> None:
+    """The same assignment and header shapes are redacted for Sentry."""
+    event = {
+        "message": {
+            "formatted": "token=abc123&password=hunter2 "
+            "authorization: Bearer eyJhbGciOiJIUzI1NiJ9"
+        }
+    }
+
+    scrubbed = error_reporter.scrub_sentry_event(event, None)
+
+    text = scrubbed["message"]["formatted"]
+    assert "abc123" not in text
+    assert "hunter2" not in text
+    assert "eyJhbGciOiJIUzI1NiJ9" not in text

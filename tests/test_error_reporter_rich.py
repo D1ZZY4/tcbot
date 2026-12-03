@@ -42,6 +42,21 @@ def test_payload_scrubs_secrets() -> None:
     assert cfg.database_url not in html
 
 
+def test_payload_scrubs_arbitrary_credential_assignments() -> None:
+    """A provider or HTTP error can spell a secret as a key/value pair."""
+    payload = _report(
+        ValueError(
+            "token=abc123&password=hunter2 authorization: Bearer eyJhbGciOiJIUzI1NiJ9"
+        )
+    )
+
+    html = payload["html"]
+    assert "abc123" not in html
+    assert "hunter2" not in html
+    assert "eyJhbGciOiJIUzI1NiJ9" not in html
+    assert "[REDACTED]" in html
+
+
 def test_delivery_sends_rich_with_markdown_fallback(monkeypatch: Any) -> None:
     calls: list[dict[str, Any]] = []
 
