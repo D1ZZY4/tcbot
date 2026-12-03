@@ -415,18 +415,20 @@ async def _shutdown_subsystems() -> None:
     # ! CRITICAL: a second cancellation during an early drain used to jump
     # ! straight to client disposal, abandoning the remaining drains. Every
     # ! step now runs; the first cancellation is re-raised only at the end.
-    # * Release the shared MTProto lease before the long drains: the runner's
-    # * graceful-stop window can expire during a proof flush, and a lease
-    # * released afterwards strands the session until its TTL expires.
+    # * Drain proof sessions first: a flush calls execute_ban, which needs the
+    # * connected client for the proof upload and enforcement. Stopping the
+    # * client first would make the drain unable to finish a pending ban. The
+    # * lease stays held during this bounded drain and is released only after
+    # * the client disconnects.
     cancelled: BaseException | None = None
     steps: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
+        ("proof sessions", drain_proof_sessions),
         ("MTProto lease", mtproto_mod.stop),
         ("dispatcher", shutdown_dispatcher),
         ("scheduler", sched_mod.stop),
         ("error reports", _asyncio_report_tasks.drain),
         ("identity refresh", identity_refresh.identity_refresh_tasks.drain),
         ("member harvest", connect_common.harvest_tasks.drain),
-        ("proof sessions", drain_proof_sessions),
         ("pending reports", report.drain_pending),
         ("member cache", _member_cache_tasks.drain),
         ("startup warm-up", _startup_tasks.drain),

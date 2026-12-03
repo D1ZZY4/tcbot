@@ -445,7 +445,9 @@ def test_the_heartbeat_defers_quietly_on_circuit_open(
 
         async def _do() -> None:
             task = asyncio.create_task(
-                mtproto._heartbeat_lease(_Client(), _Store(), "owner")  # type: ignore[arg-type]
+                mtproto._heartbeat_lease(
+                    _Client(), _Store(), "owner", mtproto.monotonic()
+                )  # type: ignore[arg-type]
             )
             await asyncio.sleep(0.05)
             task.cancel()
@@ -492,7 +494,7 @@ def test_the_heartbeat_retries_after_a_database_failure(
 
         async def _do() -> None:
             task = asyncio.create_task(
-                mtproto._heartbeat_lease(client, _Store(), "owner")  # type: ignore[arg-type]
+                mtproto._heartbeat_lease(client, _Store(), "owner", mtproto.monotonic())  # type: ignore[arg-type]
             )
             await asyncio.sleep(0.05)
             task.cancel()
@@ -525,7 +527,7 @@ def test_the_heartbeat_parks_the_client_when_refresh_keeps_failing(
 
     async def _do() -> None:
         task = asyncio.create_task(
-            mtproto._heartbeat_lease(client, _Store(), "owner")  # type: ignore[arg-type]
+            mtproto._heartbeat_lease(client, _Store(), "owner", mtproto.monotonic())  # type: ignore[arg-type]
         )
         for _ in range(20):
             if task.done():
@@ -541,3 +543,72 @@ def test_the_heartbeat_parks_the_client_when_refresh_keeps_failing(
     assert mtproto._client is None
     assert mtproto._lease_owner is None
     assert mtproto.is_available() is False
+
+
+def test_the_heartbeat_fences_before_the_lease_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed refresh must not let the lease age reach its TTL."""
+    calls = 0
+    now = 0.0
+
+    class _Store:
+        async def refresh_owner(self, owner: str, *, ttl_s: float) -> bool:
+            nonlocal calls
+            _ = (owner, ttl_s)
+            calls += 1
+            raise CircuitOpenError("Circuit [postgres] is OPEN; call rejected.")
+
+    def _monotonic() -> float:
+        nonlocal now
+        now += 40.0
+        return now
+
+    monkeypatch.setattr(mtproto, "_HEARTBEAT_S", 0.0)
+    monkeypatch.setattr(mtproto, "monotonic", _monotonic)
+    client = _FakeClient(connected=True)
+    monkeypatch.setattr(mtproto, "_client", client)
+    monkeypatch.setattr(mtproto, "_lease_owner", "owner")
+
+    async def _do() -> None:
+        task = asyncio.create_task(
+            mtproto._heartbeat_lease(client, _Store(), "owner", 0.0)  # type: ignore[arg-type]
+        )
+        for _ in range(20):
+            if task.done():
+                break
+            await asyncio.sleep(0)
+        assert task.done()
+        await task
+
+    asyncio.run(_do())
+
+    assert calls == 1
+    assert client.stopped is True
+    assert mtproto._client is None
+
+
+def test_the_heartbeat_fences_an_already_old_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow client start must not hide the lease age from the first beat."""
+    calls = 0
+
+    class _Store:
+        async def refresh_owner(self, owner: str, *, ttl_s: float) -> bool:
+            nonlocal calls
+            _ = (owner, ttl_s)
+            calls += 1
+            return True
+
+    monkeypatch.setattr(mtproto, "_HEARTBEAT_S", 0.0)
+    monkeypatch.setattr(mtproto, "monotonic", lambda: 80.0)
+    client = _FakeClient(connected=True)
+    monkeypatch.setattr(mtproto, "_client", client)
+    monkeypatch.setattr(mtproto, "_lease_owner", "owner")
+
+    asyncio.run(mtproto._heartbeat_lease(client, _Store(), "owner", 0.0))  # type: ignore[arg-type]
+
+    assert calls == 0
+    assert client.stopped is True
+    assert mtproto._client is None

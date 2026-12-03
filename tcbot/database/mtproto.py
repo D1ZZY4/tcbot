@@ -61,6 +61,11 @@ _HEARTBEAT_S: float = 30.0
 # * last successful refresh, so a peer could claim the lease at any moment;
 # * park our client while there is still a heartbeat of margin left.
 _LEASE_MAX_MISSED_BEATS: int = 2
+# * A single refresh may not consume a third of the lease TTL.
+_LEASE_REFRESH_TIMEOUT_S: float = 10.0
+# * Fence one heartbeat before expiry so a peer cannot claim a lease that is
+# * still serving a connected client.
+_LEASE_FENCE_MARGIN_S: float = _HEARTBEAT_S
 
 # * Wall-clock cap for one harvest_group_members scan: the loop is up to
 # * ``limit`` sequential DB writes on the event loop, so an unbounded scan
@@ -168,6 +173,7 @@ async def start() -> bool:
             "session."
         )
         return False
+    claimed_at = monotonic()
     _lease_owner = owner
     try:
         async with asyncio.timeout(_START_TIMEOUT_S):
@@ -229,7 +235,7 @@ async def start() -> bool:
             raise RuntimeError(f"MTProto bot session failed: {exc}") from exc
     log.info("MTProto connected (bot session).")
     _heartbeat_task = asyncio.get_running_loop().create_task(
-        _heartbeat_lease(c, store, owner)
+        _heartbeat_lease(c, store, owner, claimed_at)
     )
     return True
 
@@ -263,7 +269,12 @@ async def _fence_leased_client(c: Client) -> None:
     _lease_owner = None
 
 
-async def _heartbeat_lease(c: Client, store: PostgresStorage, owner: str) -> None:
+async def _heartbeat_lease(
+    c: Client,
+    store: PostgresStorage,
+    owner: str,
+    claimed_at: float,
+) -> None:
     """Renew the owner lease until cancelled; park the client when fenced out.
 
     Owned by start()/stop(): stop() cancels this task on shutdown. A lost
@@ -273,16 +284,32 @@ async def _heartbeat_lease(c: Client, store: PostgresStorage, owner: str) -> Non
     A failed refresh is not proof of a takeover, but a database partition
     that outlasts the lease is indistinguishable from one from this process.
     After the configured number of consecutive failed beats the client is
-    parked while the lease still has a heartbeat of margin left.
+    parked while the lease still has a heartbeat of margin left. ``claimed_at``
+    is the monotonic instant of the successful claim, so a slow client start
+    cannot hide the lease age from the first heartbeat.
     """
     missed = 0
+    last_success = claimed_at
     try:
         while True:
             await asyncio.sleep(_HEARTBEAT_S)
+            # * Fence by lease age, not only by beat count: a refresh that
+            # * consumes its timeout can make two missed beats outlast the TTL.
+            if monotonic() - last_success >= _LEASE_TTL_S - _LEASE_FENCE_MARGIN_S:
+                log.error(
+                    "MTProto lease age reached the fence margin; parking the "
+                    "client before a peer can claim the lease."
+                )
+                await _fence_leased_client(c)
+                return
             try:
-                held = await store.refresh_owner(owner, ttl_s=_LEASE_TTL_S)
+                async with asyncio.timeout(_LEASE_REFRESH_TIMEOUT_S):
+                    held = await store.refresh_owner(owner, ttl_s=_LEASE_TTL_S)
             except asyncio.CancelledError:
                 raise
+            except TimeoutError as exc:
+                log.warning("MTProto lease heartbeat refresh timed out: %s", exc)
+                held = None
             except CircuitOpenError as exc:
                 # * Expected outage shape: keep the error-level shipper
                 # * quiet by logging at warning without a traceback.
@@ -293,6 +320,7 @@ async def _heartbeat_lease(c: Client, store: PostgresStorage, owner: str) -> Non
                 held = None
             if held is True:
                 missed = 0
+                last_success = monotonic()
                 continue
             if held is False:
                 log.error(
@@ -303,7 +331,10 @@ async def _heartbeat_lease(c: Client, store: PostgresStorage, owner: str) -> Non
                 await _fence_leased_client(c)
                 return
             missed += 1
-            if missed >= _LEASE_MAX_MISSED_BEATS:
+            if (
+                missed >= _LEASE_MAX_MISSED_BEATS
+                or monotonic() - last_success >= _LEASE_TTL_S - _LEASE_FENCE_MARGIN_S
+            ):
                 log.error(
                     "MTProto lease refresh failed for %d consecutive beats; "
                     "parking the client before a peer can claim the lease.",

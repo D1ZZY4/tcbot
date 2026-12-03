@@ -167,10 +167,12 @@ def test_remaining_drains_run_after_an_early_cancellation(
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(main_mod._shutdown_subsystems())
 
+    # * Proof flushes need the connected client, so they drain before the
+    # * MTProto client is stopped.
     assert reached == [
+        "proof",
         "mtproto",
         "dispatcher",
-        "proof",
         "reports",
         "redis",
         "database",
