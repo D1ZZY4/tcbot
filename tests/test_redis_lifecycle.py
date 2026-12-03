@@ -29,9 +29,15 @@ class _FakePool:
 class _FakeClient:
     """Redis client double: a reachable PING and a closable handle."""
 
-    def __init__(self, pool: _FakePool) -> None:
-        self.pool = pool
+    def __init__(self, connection_pool: _FakePool) -> None:
+        self.pool = connection_pool
         self.closed = False
+
+    @classmethod
+    def from_url(cls, url: str, **kwargs: Any) -> _FakeClient:
+        """Return a standalone probe client, like the production probe."""
+        _ = (url, kwargs)
+        return cls(_FakePool())
 
     async def ping(self) -> bool:
         await asyncio.sleep(0)
@@ -73,7 +79,7 @@ def pools(monkeypatch: pytest.MonkeyPatch) -> list[_FakePool]:
     monkeypatch.setattr(
         redis_client_mod.aioredis,
         "Redis",
-        lambda connection_pool: _FakeClient(connection_pool),
+        _FakeClient,
     )
     return created
 

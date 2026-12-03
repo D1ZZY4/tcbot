@@ -40,6 +40,12 @@ def _reset_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(redis_client_mod, "_client", None)
     monkeypatch.setattr(redis_client_mod, "_pool", None)
     monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+    monkeypatch.setattr(
+        redis_client_mod,
+        "_reconnect_backoff_s",
+        redis_client_mod._RECONNECT_BACKOFF_S,
+    )
+    monkeypatch.setattr(redis_client_mod, "_reconnect_failures", 0)
     monkeypatch.setattr(redis_client_mod, "_liveness", None)
 
 
@@ -103,6 +109,28 @@ def test_reconnect_failure_degrades_instead_of_raising(
     monkeypatch.setattr(redis_client_mod, "connect", _boom)
 
     assert asyncio.run(redis_client_mod.ensure_connected()) is None
+
+
+def test_reconnect_backs_off_further_after_repeated_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long outage is probed less often, not every base window."""
+    monkeypatch.setattr(
+        redis_client_mod,
+        "cfg",
+        dataclasses.replace(cfg, redis_url="redis://localhost:6379"),
+    )
+
+    async def _boom(url: str) -> None:
+        _ = url
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(redis_client_mod, "connect", _boom)
+
+    for expected in (60.0, 120.0, 240.0, 300.0):
+        monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+        assert asyncio.run(redis_client_mod.ensure_connected()) is None
+        assert redis_client_mod._reconnect_backoff_s == expected
 
 
 def test_cache_resolves_the_client_through_the_reconnect_path(

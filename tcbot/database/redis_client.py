@@ -73,13 +73,22 @@ _liveness: bool | None = None
 
 _SOCKET_CONNECT_TIMEOUT_S: float = 5.0
 _SOCKET_TIMEOUT_S: float = 2.0
+# * The first PING may wait for a provider that has to wake a sleeping
+# * database. A longer read budget there surfaces the provider's own message
+# * instead of a generic socket timeout; ordinary cache operations keep the
+# * short timeout so a dead Redis cannot stall a request.
+_PROBE_TIMEOUT_S: float = 5.0
 _MAX_CONNECTIONS: int = 20
 _HEALTH_CHECK_INTERVAL_S: int = 30
 
 # * Backoff between reconnect attempts after a failed connection. The
 # * shared cache is optional, so a dead Redis must never delay a request;
-# * the reconnect runs on the cache's own schedule instead.
+# * the reconnect runs on the cache's own schedule instead. A long outage
+# * backs off further so a dead endpoint is not probed every 30 seconds.
 _RECONNECT_BACKOFF_S: float = 30.0
+_RECONNECT_BACKOFF_MAX_S: float = 300.0
+_reconnect_backoff_s: float = _RECONNECT_BACKOFF_S
+_reconnect_failures: int = 0
 # * monotonic() starts near zero on a fresh host. Zero would make the first
 # * reconnect look recent and skip it for the whole backoff window on a
 # * short-lived process, so the sentinel must predate any reading.
@@ -122,6 +131,26 @@ async def _connect_locked(url: str) -> None:
     # * passed pool the client does not own it, so close first (silent
     # * when nothing is connected yet).
     await _close_locked()
+    # * Probe on a dedicated client with a longer read budget. A hosted
+    # * cache can answer a PING with a provider message (for example a free
+    # * plan that sleeps an idle database) after the ordinary two-second
+    # * cache timeout, which used to surface only as "Timeout reading".
+    probe = aioredis.Redis.from_url(
+        url,
+        decode_responses=True,
+        socket_connect_timeout=_SOCKET_CONNECT_TIMEOUT_S,
+        socket_timeout=_PROBE_TIMEOUT_S,
+    )
+    try:
+        await probe.ping()
+    except BaseException:
+        mark_op(ok=False)
+        raise
+    finally:
+        try:
+            await probe.aclose()
+        except Exception as exc:
+            log.debug("Redis probe cleanup failed: %s", exc)
     pool = aioredis.ConnectionPool.from_url(
         url,
         decode_responses=True,
@@ -196,7 +225,7 @@ async def ensure_connected() -> aioredis.Redis | None:
     back is picked up without a bot restart. Never raises: the cache
     degrades to its in-memory layer instead.
     """
-    global _client, _reconnect_attempted_at
+    global _client, _reconnect_attempted_at, _reconnect_backoff_s, _reconnect_failures
     if _client is not None:
         if client_is_usable():
             return _client
@@ -210,14 +239,26 @@ async def ensure_connected() -> aioredis.Redis | None:
     if not url:
         return None
     now = monotonic()
-    if now - _reconnect_attempted_at < _RECONNECT_BACKOFF_S:
+    if now - _reconnect_attempted_at < _reconnect_backoff_s:
         return None
     _reconnect_attempted_at = now
     try:
         await connect(url)
     except Exception as exc:
-        log.warning("Redis reconnect failed; running in-memory only: %s", exc)
+        _reconnect_failures += 1
+        _reconnect_backoff_s = min(_reconnect_backoff_s * 2, _RECONNECT_BACKOFF_MAX_S)
+        # * One warning names the outage; the following attempts stay at INFO
+        # * so a dead endpoint does not flood the log every backoff window.
+        level = log.warning if _reconnect_failures == 1 else log.info
+        level(
+            "Redis reconnect failed; running in-memory only "
+            "(next attempt in %.0fs): %s",
+            _reconnect_backoff_s,
+            exc,
+        )
         return None
+    _reconnect_failures = 0
+    _reconnect_backoff_s = _RECONNECT_BACKOFF_S
     return _client
 
 

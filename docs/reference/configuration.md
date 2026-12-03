@@ -58,7 +58,7 @@ remain.
 | `DB_SCHEMA` | `public` | Only `public`, `test`, and `development` are accepted; any other value falls back to `public` instead of creating a fourth schema. |
 | `DB_POOL_SIZE` | `5` | Minimum 1. Must fit the server's connection limit. |
 | `DB_MAX_OVERFLOW` | `5` | Minimum 0. |
-| `REDIS_URL` | empty | Optional Redis L2 cache; empty runs on in-memory L1 only. |
+| `REDIS_URL` | empty | Optional Redis L2 cache; empty runs on in-memory L1 only. A provider that sleeps an idle database degrades to L1; the startup log names the provider response instead of a generic timeout. |
 | `PG_CRON_ENABLED` | `false` | Let pg_cron own database-only jobs when the extension exists. |
 | `MTPROTO_SESSION` | `tcbot_mtproto` | Namespace for the shared MTProto session. |
 
