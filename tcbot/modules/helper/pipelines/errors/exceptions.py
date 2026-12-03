@@ -285,10 +285,6 @@ def is_mtproto_auth_error(exc: object) -> bool:
 
 def is_auth_key_duplicated(exc: object) -> bool:
     """Check whether *exc* is Telegram's 406 AUTH_KEY_DUPLICATED."""
-    try:
-        from pyrogram.errors import AuthKeyDuplicated  # noqa: PLC0415
-    except ImportError:
-        return type(exc).__name__ == "AuthKeyDuplicated"
     return isinstance(exc, AuthKeyDuplicated)
 
 
@@ -308,10 +304,6 @@ def is_auth_key_not_found(exc: object) -> bool:
 
 def is_session_revoked(exc: object) -> bool:
     """Check whether Telegram revoked the stored session (401 SESSION_REVOKED)."""
-    try:
-        from pyrogram.errors import SessionRevoked  # noqa: PLC0415
-    except ImportError:
-        return type(exc).__name__ == "SessionRevoked"
     return isinstance(exc, SessionRevoked)
 
 

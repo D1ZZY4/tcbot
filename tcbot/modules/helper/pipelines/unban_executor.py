@@ -12,11 +12,11 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.database import documents as docs
 from tcbot.modules.helper import guards, identity, messages
-from tcbot.modules.helper.buttons import mention_button
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import reply_rich, send_log
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
+from tcbot.modules.helper.rich.button import mention_button
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t, user_ref
 from tcbot.utils.logger import get_logger
