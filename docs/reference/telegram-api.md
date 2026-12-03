@@ -69,7 +69,7 @@ material, not a claim that MTProto grants privileges.
 |---|---|---|---|---|
 | Ban in supergroup/channel | `telegram_actions.ban_member` | `channels.editBanned` with a fully resolved target peer | users and bots | `CHAT_ADMIN_REQUIRED`, `PEER_ID_INVALID`, `USER_ADMIN_INVALID`, `INPUT_USER_DEACTIVATED`, `BANNED_RIGHTS_INVALID`, plus universal `FLOOD_WAIT_X` |
 | Ban in basic group | wrapper exists (`messages.deleteChatUser`) but is **not used** | `messages.DeleteChatUser` | users and bots | `CHAT_ADMIN_REQUIRED`, `CHAT_ID_INVALID`. A basic-group "ban" only removes the member and cannot prevent a rejoin, so the bot refuses to connect a basic group. |
-| Unban / kick rejoin | `telegram_actions.unban_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; no `only_if_banned` option in this version. A basic group is refused because `EditBanned` needs a channel peer. |
+| Unban / kick rejoin | `telegram_actions.unban_member` | `channels.editBanned` with empty banned rights | users and bots | same `editBanned` family; the wrapper exposes no `only_if_banned` parameter, while the HTTP Bot API method does. A basic group is refused because `EditBanned` needs a channel peer. |
 | Mute / unmute | `telegram_actions.mute_member` / `unmute_member` | `channels.editBanned` with `ChatBannedRights` | users and bots | same `editBanned` family; finite durations must be at least 30 seconds. Per-user restrictions are not available in a basic group, which is why it is refused. |
 | Promote Telegram admin | `Client.promote_chat_member` exists but is **not called** | `channels.editAdmin` | users and bots | `BOT_CHANNELS_NA`, `BOT_GROUPS_BLOCKED`, `ADMIN_RANK_INVALID`, rights errors |
 | Read one member | `Client.get_chat_member` | `channels.getParticipant` / `messages.getFullChat` | users and bots | `USER_NOT_PARTICIPANT`, `CHAT_ADMIN_REQUIRED` |
@@ -86,11 +86,16 @@ material, not a claim that MTProto grants privileges.
 | Export an invite link | `Client.export_chat_invite_link` | `messages.ExportChatInvite` | users and bots | requires administrator rights; exporting the primary link revokes the previous one |
 | Bound rich reply | `Message.reply_rich` | `messages.SendMessage` with a rich message | users and bots | same chat-write checks as a rich send |
 
-The error column names the errors Telegram documents for each raw method. The
-installed generated TL functions carry no per-method error lists, so the names
-are cross-checked against the official method pages and mapped by Kurigram's
-global `RPCError` table. General Kurigram errors such as `RIGHT_FORBIDDEN` and
-`USER_NOT_PARTICIPANT` are not specific to `channels.editBanned`.
+The error column lists a representative subset of the errors Telegram documents
+for each raw method, not a complete table. The installed generated TL functions
+carry no per-method error lists, so the names are cross-checked against the
+official method pages and mapped by Kurigram's global `RPCError` table. General
+Telegram RPC errors such as `RIGHT_FORBIDDEN` and `USER_NOT_PARTICIPANT` are not
+specific to `channels.editBanned`. The Identity column names the eligibility of
+the wrapper used here; where a wrapper is narrower than its raw method, the row
+names the wrapper. The public method pages lag installed layer 234 for the
+rich-message fields, so the installed generated TL is the deciding evidence for
+those rows.
 
 Federation roles in `users_roles` are database roles. Demotion before
 enforcement removes a federation role; it does not call `channels.editAdmin` and
@@ -160,6 +165,18 @@ marks the method as callable by both users and bots while listing
 `CHAT_ADMIN_REQUIRED` and `USER_ADMIN_INVALID`, which confirms that method
 eligibility and chat-level authorization are separate checks. No live Telegram
 RPC was sent for this re-check.
+
+Re-checked on 2026-12-03 against the installed 2.2.28 source and the official
+Telegram method pages. A pinned Context7 query for `/kurigram-org/kurigram`
+version 2.2.28 returned no exact 2.2.28 index and served v2.2.27 as the closest
+indexed release; the unpinned query returned current branch snippets with no
+version field and was used only as corroboration. The
+reachable Kurigram documentation host is `docs.kurigram.dev`, where the
+MTProto-versus-Bot-API topic was read; the older `.icu` host named in the
+package metadata did not answer. The capability conclusions are unchanged:
+eligibility for a bot identity and Telegram's chat-level authorization are
+separate checks, and MTProto does not supply an administrator right the bot was
+not granted.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed
