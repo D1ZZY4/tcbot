@@ -12,6 +12,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.rich.formats import divider, heading, paragraph
 from tcbot.modules.helper.rich.style import bold as rich_bold
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.i18n import code, esc, link, safe_username, user_ref
 from tcbot.utils.logger import get_logger
@@ -27,17 +28,6 @@ _MAX_BROADCAST_PREVIEW_LEN: int = 100
 # * Enough for a reviewer to judge an appeal when the forwarded original
 # * could not be posted to the appeals destination.
 _APPEAL_EXCERPT_MAX: int = 600
-
-
-def _truncated(text: str, limit: int) -> str:
-    """Return ``text`` capped to ``limit`` characters with an explicit ellipsis.
-
-    A silent cut reads as if the stored value were complete. The marker tells
-    the reader that the record holds more.
-    """
-    if len(text) <= limit:
-        return text
-    return text[:limit].rstrip() + "..."
 
 
 # ───────────────────────── Audit-log builder ────────────────────────── #
@@ -489,7 +479,7 @@ def appeal_received_log(
     elif appeal_excerpt:
         b.field(
             "Appeal excerpt",
-            _truncated(appeal_excerpt, _APPEAL_EXCERPT_MAX),
+            truncate(appeal_excerpt, _APPEAL_EXCERPT_MAX),
         )
     else:
         b.field("Appeal", "N/A")
@@ -858,7 +848,7 @@ def broadcast_log(
     failed: int,
 ) -> str:
     """Broadcast audit-log message."""
-    preview = _truncated(message_preview, _MAX_BROADCAST_PREVIEW_LEN)
+    preview = truncate(message_preview, _MAX_BROADCAST_PREVIEW_LEN)
     return (
         LogBuilder(f"{cfg.community_name} Broadcast Sent")
         .mention_field("Admin", admin_id, admin_fname)

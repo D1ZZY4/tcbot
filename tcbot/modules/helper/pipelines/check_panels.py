@@ -34,6 +34,7 @@ from tcbot.modules.helper.extraction import (
 from tcbot.modules.helper.identity import recognition_note
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.formats import divider, footer, heading
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, esc, italic, t, user_ref
@@ -530,7 +531,12 @@ async def _ban_list_render(
             # * rendering it in plain mode would show the literal tilde markers.
             reason_short = (
                 Safe(
-                    italic(str(stored_reason).replace("\n", " ")[:_BAN_LIST_REASON_LEN])
+                    italic(
+                        truncate(
+                            str(stored_reason).replace("\n", " "),
+                            _BAN_LIST_REASON_LEN,
+                        )
+                    )
                 )
                 if stored_reason is not None
                 else Safe(t("checking.events.no_reason", locale))
@@ -702,7 +708,12 @@ class CheckEventsMixin:
             stored_reason = w.get("reason", None)
             reason_short = (
                 Safe(
-                    italic(str(stored_reason).replace("\n", " ")[:_REASON_PREVIEW_LEN])
+                    italic(
+                        truncate(
+                            str(stored_reason).replace("\n", " "),
+                            _REASON_PREVIEW_LEN,
+                        )
+                    )
                 )
                 if stored_reason is not None
                 else Safe(t("checking.events.no_reason", locale))
@@ -838,7 +849,14 @@ async def _per_chat_event_list(
         time_s = time_or_unknown(raw_ts, locale)
         stored_reason = rec.get("reason", None)
         reason_short = (
-            Safe(italic(str(stored_reason).replace("\n", " ")[:_REASON_PREVIEW_LEN]))
+            Safe(
+                italic(
+                    truncate(
+                        str(stored_reason).replace("\n", " "),
+                        _REASON_PREVIEW_LEN,
+                    )
+                )
+            )
             if stored_reason is not None
             else Safe(t("checking.events.no_reason", locale))
         )

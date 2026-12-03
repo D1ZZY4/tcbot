@@ -87,6 +87,7 @@ start.
 - **Overlong numeric targets are rejected instead of raising** (`tcbot/modules/helper/extraction/resolve.py`): a pasted token beyond Python's integer conversion limit resolves to no target.
 - **Health reports polling, transport, and dependency state honestly** (`tcbot/alive.py`): a stopped polling loop, a parked Kurigram client, or an open circuit returns 503 instead of a green check.
 - **Schema migrations preserve configured data and land in the configured schema** (`tcbot/database/migrations.py`, `alembic/env.py`, `tcbot/database/schema/`): a bootstrapped database receives views, functions, triggers, policies, and seed rows; operator-tuned retention and schedule rows are not reset; advisory lock scopes include the schema.
+- **Every preview uses one width-aware truncation rule** (`tcbot/modules/helper/rich/style.py`, `stats_panels.py`, `check_panels.py`, `audit_logs.py`, `buttons/check.py`): list, log, and button previews now cap wide (CJK) and combining characters by display columns instead of raw character count, the ban search result table applies the same 60-column reason limit as the ban list, and the warn group button uses the same marker. Behavior changes: long reasons and group titles are clipped consistently in every surface that previews them.
 
 ### Removed
 

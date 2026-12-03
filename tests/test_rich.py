@@ -49,12 +49,14 @@ from tcbot.modules.helper.rich.link import link
 from tcbot.modules.helper.rich.list import bullet_list, details, ordered_list
 from tcbot.modules.helper.rich.style import (
     bold,
+    display_width,
     esc,
     italic,
     spoiler,
     strike,
     subscript,
     superscript,
+    truncate,
     underline,
 )
 from tcbot.modules.helper.rich.table import table, table_cell
@@ -96,6 +98,25 @@ def test_escaping_is_html_safe() -> None:
     assert esc('<b>&"') == "&lt;b&gt;&amp;&quot;"
     assert bold("<x>") == "<b>&lt;x&gt;</b>"
     assert bold("") == ""
+
+
+def test_display_width_counts_wide_and_zero_width_characters() -> None:
+    assert display_width("abc") == 3
+    assert display_width("漢字") == 4
+    assert display_width("e\u0301") == 1
+    assert display_width("a\u200db") == 2
+
+
+def test_truncate_keeps_short_text_and_marks_a_cut() -> None:
+    assert truncate("short", 10) == "short"
+    assert truncate("abcdef", 5) == "ab..."
+    assert truncate("漢字漢字", 6) == "漢..."
+    assert truncate("abcdef", 2) == ".."
+
+
+def test_truncate_rejects_a_non_positive_limit() -> None:
+    with pytest.raises(ValueError):
+        truncate("x", 0)
 
 
 def test_inline_helpers_cover_modern_formatting() -> None:

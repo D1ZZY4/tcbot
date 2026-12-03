@@ -11,6 +11,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from tcbot.modules.helper.buttons.common import back_button, back_row
 from tcbot.modules.helper.messages import appeal_deep_link
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.i18n import Safe, t
 
 # * Warn button titles embed the group name; cap it so a long title cannot
@@ -63,7 +64,7 @@ def check_warn_groups_btn(
                 t(
                     "checking.warns.group_button",
                     locale,
-                    title=title[:_WARN_GROUP_TITLE_MAX],
+                    title=truncate(title, _WARN_GROUP_TITLE_MAX),
                     n=count,
                     plain=True,
                 ),
