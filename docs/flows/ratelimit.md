@@ -69,14 +69,15 @@ Cancellation propagates through `_is_exempt()` and the limiter check.
 
 ## Owner bypass
 
-`_is_exempt(uid)` resolves the current Owner with `get_owner_id(fresh=True)` and
-skips every per-handler quota for that one user. The read must be fresh: a
-process-local 300 s cache could keep exempting a former Owner after a transfer
-in another process. It fails closed: a lookup error or a missing owner row means
-not exempt, so an outage never disables throttling. Cancellation propagates. A
-synchronous compare against the configured initial owner is deliberately
-avoided, because after a transfer that account is no longer the Owner and would
-stay exempt forever.
+`_is_exempt(uid)` resolves the current Owner through the shared two-level cache
+and skips every per-handler quota for that one user. A throttle bypass is not an
+authorization decision: a transfer in another process can leave the former
+Owner unthrottled for the 300 s owner TTL, while every real permission gate
+re-reads the owner fresh. It fails closed: a lookup error or a missing owner row
+means not exempt, so an outage never disables throttling. Cancellation
+propagates. A synchronous compare against the configured initial owner is
+deliberately avoided, because after a transfer that account is no longer the
+Owner and would stay exempt forever.
 
 ## Redis sorted-set window and in-process fallback
 
