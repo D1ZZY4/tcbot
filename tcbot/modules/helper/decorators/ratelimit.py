@@ -274,10 +274,12 @@ def ratelimiter[R](
                             log.debug("Callback rate-limit answer failed: %s", exc)
                         return None
                     if ctx.effective_message:
+                        # * A rich reply renders catalog markup; only the
+                        # * callback alert above needs plain text.
                         await reply_rich(
                             ctx.effective_message,
                             replies.rate_limit_text(
-                                wait, await locale_for_update(ctx), plain=True
+                                wait, await locale_for_update(ctx), plain=False
                             ),
                             log_label="Message rate-limit",
                         )
