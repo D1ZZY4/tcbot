@@ -117,9 +117,10 @@ before the decision write, and the caller's later gate re-reads the target at
 the mutation point. Unban and appeal approval fail closed because a staff holder
 must never keep rank after a ban lifts. A no-op demote re-reads the live role: a
 target that became Owner during the proof window is returned as `owner` and
-refused, a different staff role is reported as the live role while enforcement
-continues, and the unban gate treats a surviving Owner as protected because the
-Owner row is not demotable. See [Roles](../flows/roles.md) and
+refused, a different staff role is retried once against the live role, and a
+role that still survives is reported loudly while enforcement continues. The
+unban gate treats a surviving Owner as protected because the Owner row is not
+demotable. See [Roles](../flows/roles.md) and
 [Connection](../flows/connection.md).
 
 ## Role cache freshness

@@ -148,6 +148,30 @@ def test_a_no_op_demote_reports_a_different_staff_role(
     assert result == "moderator"
 
 
+def test_a_no_op_demote_retries_the_live_staff_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A role promoted during the conditional revoke is removed on retry."""
+    roles = iter(("admin", "moderator"))
+    calls: list[str] = []
+
+    async def _read(user_id: int, *, fresh: bool = False) -> str | None:
+        return next(roles)
+
+    async def _execute(*args: Any, **kwargs: Any) -> bool:
+        calls.append(str(args[3]))
+        return len(calls) == 2
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _read)
+    monkeypatch.setattr(Demote, "execute", staticmethod(_execute))
+    result = asyncio.run(
+        demote_before_enforcement(object(), 9, "Target", trigger="ban")  # type: ignore[arg-type]
+    )
+
+    assert result == "moderator"
+    assert calls == ["admin", "moderator"]
+
+
 def test_enforcement_dm_uses_the_localized_verb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

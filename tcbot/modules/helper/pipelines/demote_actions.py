@@ -336,6 +336,44 @@ async def demote_before_enforcement(
                 target_id,
             )
             return "owner"
+        if live_role in db.users_roles.STAFF_ROLES:
+            # * A promotion landed between the conditional revoke and this
+            # * re-read. Retry once against the live role; a single no-op
+            # * must not leave a known staff holder with rank after a ban.
+            try:
+                removed_again = await Demote.execute(
+                    bot,
+                    target_id,
+                    await _demote_display_name(bot, target_id, target_fname),
+                    live_role,
+                    executor_id,
+                    executor_fname,
+                    trigger=trigger,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception(
+                    "Retry demote before %s failed for target=%d role=%s",
+                    trigger,
+                    target_id,
+                    live_role,
+                )
+            else:
+                if removed_again:
+                    log.info(
+                        "Demoted target %d (role=%s) on retry before %s",
+                        target_id,
+                        live_role,
+                        trigger,
+                    )
+                    return live_role
+            log.error(
+                "Role %s survived the demote retry for target=%d before %s",
+                live_role,
+                target_id,
+                trigger,
+            )
         log.warning(
             "Demote before %s was a no-op for target %d (role now %s); proceeding",
             trigger,
