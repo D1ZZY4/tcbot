@@ -136,7 +136,8 @@ The marker expression excludes the integration groups, so the command above does
 not contact a deployment server. Those groups need `TCBOT_TEST_DATABASE_URL` and
 `TCBOT_TEST_REDIS_URL` pointed at disposable services: the PostgreSQL tests
 rebuild the dedicated `test` schema with `DROP SCHEMA ... CASCADE`, and the Redis
-tests write and delete keys in a `-test` namespace. See
+tests write and delete keys in the `test` schema namespace (`tcbot:test:...`),
+never the deployment `tcbot:public:...` keys. See
 [CI/CD](../operations/ci-cd.md) for the workflows and
 [Backup and restore](../operations/backup-and-restore.md) for database operations.
 

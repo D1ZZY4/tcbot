@@ -143,7 +143,7 @@ Chat destinations accept a chat ID or a `chat_id/thread_id` pair.
 | Variable | Required | Description |
 |---|---|---|
 | `TCBOT_TEST_DATABASE_URL` | No | PostgreSQL URL for the `postgres`-marked tests; those tests skip when it is unset. The suite rebuilds only the `test` schema and its own `tcbot_*` scratch schemas, never `public` or `development`. Prefer a disposable database. |
-| `TCBOT_TEST_REDIS_URL` | No | Dedicated Redis URL for the Redis integration tests; those tests skip when it is unset. Keep it separate from `REDIS_URL`. |
+| `TCBOT_TEST_REDIS_URL` | No | Redis URL for the Redis integration tests; those tests skip when it is unset. Keep it separate from `REDIS_URL` where possible; the suite always uses the `test` schema namespace (`tcbot:test:...`). |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Compose only | Local `docker-compose.yml` PostgreSQL service settings. The bot reads `DATABASE_URL`, never these values. |
 
 ### Community links

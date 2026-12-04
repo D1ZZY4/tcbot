@@ -78,7 +78,7 @@ remain.
 | Variable | Default | Notes |
 |---|---|---|
 | `TCBOT_TEST_DATABASE_URL` | unset | Database used by the `postgres`-marked tests. When unset those tests skip. The suite rebuilds only `test` and its own `tcbot_*` scratch schemas; prefer a disposable database anyway. |
-| `TCBOT_TEST_REDIS_URL` | unset | Redis used by the Redis integration tests. When unset those tests skip. Use a dedicated test instance, never the deployment cache. |
+| `TCBOT_TEST_REDIS_URL` | unset | Redis used by the Redis integration tests. When unset those tests skip. Use a dedicated test instance where possible; the suite always writes the `test` schema namespace (`tcbot:test:...`), never the deployment `tcbot:public:...` keys. |
 
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` are `docker-compose.yml`
 variables, not read by the bot. Compose refuses to start the local PostgreSQL

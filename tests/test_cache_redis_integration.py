@@ -65,17 +65,27 @@ def _uid(base: int) -> int:
 
 @pytest.fixture(autouse=True)
 def _redis_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the cache and the client at the test server.
+    """Point the cache and the client at the test server and test namespace.
 
     The shared caches stay on their in-memory layer for the rest of the
     suite, because the Redis half of a cache is eventually consistent.
     This module is the one that checks the Redis half, so it restores the
     Redis configuration with the test URL in place of the runtime one.
+
+    ``db_schema`` also moves to ``test``: the cache namespace is derived
+    from the schema, so a test run whose URL happens to equal the deployed
+    cache still writes ``tcbot:test:...`` keys instead of the live
+    ``tcbot:public:...`` entries.
     """
     url = os.environ.get(REDIS_URL_ENV, "").strip()
-    test_cfg = dataclasses.replace(cfg, redis_url=url or None)
+    test_cfg = dataclasses.replace(cfg, redis_url=url or None, db_schema="test")
     monkeypatch.setattr(twolevel, "cfg", test_cfg)
     monkeypatch.setattr(redis_client_mod, "cfg", test_cfg)
+
+
+def test_the_integration_namespace_is_isolated() -> None:
+    """The Redis tests never write the deployment cache namespace."""
+    assert twolevel.cfg.db_schema == "test"
 
 
 @pytest.fixture
@@ -117,6 +127,7 @@ async def test_a_write_reaches_the_second_layer(redis_server: str) -> None:
 
     stored = await client.get(_key(uid))
     assert stored is not None
+    await _drop(client, uid)
 
 
 async def test_a_batch_read_finds_a_value_only_in_redis(redis_server: str) -> None:
@@ -130,6 +141,7 @@ async def test_a_batch_read_finds_a_value_only_in_redis(redis_server: str) -> No
     found = await user_mention_cache.peek_many([uid])
 
     assert found == {uid: ["Ann", "ann", None]}
+    await _drop(client, uid)
 
 
 async def test_the_batch_mention_reader_reaches_redis(redis_server: str) -> None:
@@ -143,6 +155,7 @@ async def test_the_batch_mention_reader_reaches_redis(redis_server: str) -> None
     names = await users_cache.get_first_names_batch([uid])
 
     assert names == {uid: "Ann"}
+    await _drop(client, uid)
 
 
 async def test_a_missing_key_is_a_miss(redis_server: str) -> None:
@@ -169,6 +182,7 @@ async def test_a_large_batch_is_read_in_chunks(redis_server: str) -> None:
     found = await user_mention_cache.peek_many(ids)
 
     assert len(found) == len(ids)
+    await _drop(client, *ids)
 
 
 async def test_an_invalidation_clears_both_layers(redis_server: str) -> None:
