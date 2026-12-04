@@ -114,11 +114,14 @@ local reverse proxy when those endpoints are scraped privately.
 
 On shutdown the process first drains proof sessions while the shared Kurigram
 client is still connected, so a flush that finishes within the bounded drain can
-upload its proof and enforce. It then disconnects the client and releases the
-shared MTProto lease, stops the dispatcher and scheduler, and drains error
-reports, identity refreshes, caches and queued Redis mutations within their
-bounded budgets. Every step runs even if an earlier one is cancelled; work that
-needs the stopped client is best-effort, and Redis and PostgreSQL close last.
+upload its proof and enforce. It then stops the scheduler, extends the shared
+MTProto lease, stops the heartbeat, and disconnects the client. The lease is
+released only after the client is confirmed disconnected; a free lease with a
+still-connected client would let a rolling-restart peer reuse the same auth key.
+Detached park teardowns and the dispatcher, error reports, identity refreshes,
+caches and queued Redis mutations drain within their bounded budgets. Every step
+runs even if an earlier one is cancelled; work that needs the stopped client is
+best-effort, and Redis and PostgreSQL close last.
 
 ## Validate
 

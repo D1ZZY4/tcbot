@@ -217,6 +217,7 @@ class _FakeClient:
 
     async def stop(self) -> None:
         self.stopped = True
+        self.is_connected = False
 
     async def get_users(self, _user_id: int) -> Any:
         if self._error is not None:
@@ -251,6 +252,9 @@ async def test_stop_releases_lease_when_cancelled_during_heartbeat(
     fake = _FakeClient()
     monkeypatch.setattr(mtproto, "_client", fake)
     monkeypatch.setattr(mtproto, "_lease_owner", "owner-1")
+    monkeypatch.setattr(
+        "tcbot.database.mtproto_store.PostgresStorage.refresh_owner", _refresh_ok
+    )
     released: list[str] = []
     ordered: list[bool] = []
 

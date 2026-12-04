@@ -423,9 +423,12 @@ async def _shutdown_subsystems() -> None:
     cancelled: BaseException | None = None
     steps: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
         ("proof sessions", drain_proof_sessions),
+        # * Stop producing scheduled work before the client disconnects; a
+        # * tick that starts after the client stops only burns retry attempts.
+        ("scheduler", sched_mod.stop),
         ("MTProto lease", mtproto_mod.stop),
         ("dispatcher", shutdown_dispatcher),
-        ("scheduler", sched_mod.stop),
+        ("MTProto park tasks", mtproto_mod.drain_park_tasks),
         ("error reports", _asyncio_report_tasks.drain),
         ("identity refresh", identity_refresh.identity_refresh_tasks.drain),
         ("member harvest", connect_common.harvest_tasks.drain),
@@ -475,7 +478,35 @@ async def _run_polling() -> None:
             )
         log.info("Bot initialised. Running Kurigram polling loop...")
         set_polling_active(active=True)
-        await idle()
+        idle_task = asyncio.create_task(idle(), name="tcbot-polling-idle")
+        fatal_task = asyncio.create_task(
+            mtproto_mod.wait_for_fatal_shutdown(), name="tcbot-mtproto-fatal"
+        )
+        try:
+            done, _pending = await asyncio.wait(
+                {idle_task, fatal_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if idle_task in done:
+                fatal_task.cancel()
+                await asyncio.gather(fatal_task, return_exceptions=True)
+                if idle_task.cancelled():
+                    raise asyncio.CancelledError
+                error = idle_task.exception()
+                if error is not None:
+                    raise error
+            else:
+                reason = fatal_task.result()
+                idle_task.cancel()
+                await asyncio.gather(idle_task, return_exceptions=True)
+                # * The process must exit non-zero: supervisors restart an
+                # * exited process, not one that stays alive without polling.
+                raise RuntimeError(f"MTProto polling stopped: {reason}")
+        finally:
+            for task in (idle_task, fatal_task):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(idle_task, fatal_task, return_exceptions=True)
     except asyncio.CancelledError:
         log.info("Polling cancelled.")
         raise

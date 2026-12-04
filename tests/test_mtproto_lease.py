@@ -61,12 +61,18 @@ class _LeaseSpy:
     def __init__(self, *, claimed: bool = True) -> None:
         self.claimed = claimed
         self.claims: list[str] = []
+        self.refreshes: list[float] = []
         self.releases: list[str] = []
 
     async def claim(self, _store: Any, owner: str, *, ttl_s: float) -> bool:
         _ = ttl_s
         self.claims.append(owner)
         return self.claimed
+
+    async def refresh(self, _store: Any, owner: str, *, ttl_s: float) -> bool:
+        _ = owner
+        self.refreshes.append(ttl_s)
+        return True
 
     async def release(self, _store: Any, owner: str) -> None:
         self.releases.append(owner)
@@ -94,6 +100,10 @@ def _reset_mtproto_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mtproto, "_lease_owner", None)
     monkeypatch.setattr(mtproto, "_heartbeat_task", None)
     monkeypatch.setattr(mtproto, "_auth_dead", False)
+    monkeypatch.setattr(mtproto, "_fatal_event", None)
+    monkeypatch.setattr(mtproto, "_fatal_reason", None)
+    monkeypatch.setattr(mtproto, "_stopping", False)
+    monkeypatch.setattr(mtproto, "_park_tasks", set())
     monkeypatch.setattr(
         mtproto,
         "cfg",
@@ -111,7 +121,7 @@ def _stub_lease(monkeypatch: pytest.MonkeyPatch, spy: _LeaseSpy) -> None:
         await spy.release(self, owner)
 
     async def _refresh(self: Any, owner: str, *, ttl_s: float) -> bool:
-        return True
+        return await spy.refresh(self, owner, ttl_s=ttl_s)
 
     async def _clear(self: Any) -> None:
         return None
@@ -384,6 +394,66 @@ def test_start_recovers_from_not_found_key(
     assert cleared == [1]
     assert mtproto.is_auth_dead() is False
     assert len(spy.releases) == 0
+
+
+def test_stop_extends_the_lease_before_disconnecting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow client stop must not let the normal lease TTL expire."""
+    _reset_mtproto_state(monkeypatch)
+    spy = _LeaseSpy()
+    _stub_lease(monkeypatch, spy)
+    client = _FakeClient(connected=True)
+    monkeypatch.setattr(mtproto, "_client", client)
+    monkeypatch.setattr(mtproto, "_lease_owner", "me")
+
+    asyncio.run(mtproto.stop())
+
+    assert spy.refreshes == [mtproto._STOP_LEASE_TTL_S]
+    assert spy.releases == ["me"]
+    assert mtproto._client is None
+    assert mtproto._lease_owner is None
+
+
+def test_stop_keeps_the_lease_when_the_client_stays_connected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed disconnect must not free the auth key for a peer."""
+    _reset_mtproto_state(monkeypatch)
+    spy = _LeaseSpy()
+    _stub_lease(monkeypatch, spy)
+
+    class _Stuck(_FakeClient):
+        async def stop(self) -> None:
+            self.stopped = True
+            # * The client reports success but still holds the session.
+
+    client = _Stuck(connected=True)
+    monkeypatch.setattr(mtproto, "_client", client)
+    monkeypatch.setattr(mtproto, "_lease_owner", "me")
+
+    asyncio.run(mtproto.stop())
+
+    assert spy.releases == []
+    assert mtproto._lease_owner == "me"
+    assert mtproto._client is client
+
+
+def test_auth_failure_requests_a_supervised_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parked runtime session must wake the polling lifecycle."""
+    _reset_mtproto_state(monkeypatch)
+    spy = _LeaseSpy()
+    _stub_lease(monkeypatch, spy)
+    monkeypatch.setattr(mtproto, "_client", _FakeClient(connected=True))
+    monkeypatch.setattr(mtproto, "_lease_owner", "me")
+
+    asyncio.run(mtproto.handle_auth_failure())
+
+    assert mtproto._fatal_event is not None
+    assert mtproto._fatal_event.is_set()
+    assert mtproto._fatal_reason is not None
 
 
 def test_handle_auth_failure_parks_once(

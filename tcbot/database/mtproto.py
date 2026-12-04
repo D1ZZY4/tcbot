@@ -44,6 +44,13 @@ _auth_dead: bool = False
 # * Teardown tasks spawned by a lookup worker. A worker cannot await its own
 # * dispatcher shutdown, so the stop is detached and tracked until it finishes.
 _park_tasks: set[asyncio.Task[None]] = set()
+# * A client parked at runtime cannot recover inside this process. The polling
+# * lifecycle waits for this signal and exits non-zero so a supervisor restarts
+# * the bot instead of leaving a live process that receives no updates.
+_fatal_event: asyncio.Event | None = None
+_fatal_reason: str | None = None
+# * One stop owns the teardown; a park teardown and shutdown can overlap.
+_stopping: bool = False
 
 # * Ceiling for the initial session connect at boot. A network partition
 # * must fail the boot loudly instead of hanging it forever.
@@ -66,6 +73,10 @@ _LEASE_REFRESH_TIMEOUT_S: float = 10.0
 # * Fence one heartbeat before expiry so a peer cannot claim a lease that is
 # * still serving a connected client.
 _LEASE_FENCE_MARGIN_S: float = _HEARTBEAT_S
+# * A graceful stop extends the lease before it stops the heartbeat. Client
+# * shutdown joins dispatcher workers and can take longer than the normal TTL;
+# * the extension keeps the auth key fenced for the whole drain.
+_STOP_LEASE_TTL_S: float = 300.0
 
 # * Wall-clock cap for one harvest_group_members scan: the loop is up to
 # * ``limit`` sequential DB writes on the event loop, so an unbounded scan
@@ -250,6 +261,39 @@ async def _release_lease_quietly(store: PostgresStorage, owner: str) -> None:
         log.debug("MTProto lease release failed (expiry covers it): %s", exc)
 
 
+def request_fatal_shutdown(reason: str) -> None:
+    """Ask the polling lifecycle to exit after a runtime session loss.
+
+    A parked client cannot recover inside this process, and the repository's
+    supervisors restart an exited process rather than an unhealthy one. The
+    reason is kept once so repeated fence paths do not overwrite the first
+    actionable cause.
+    """
+    global _fatal_event, _fatal_reason
+    if _fatal_reason is None:
+        _fatal_reason = reason
+        log.error("MTProto fatal shutdown requested: %s", reason)
+    if _fatal_event is None:
+        _fatal_event = asyncio.Event()
+    _fatal_event.set()
+
+
+async def wait_for_fatal_shutdown() -> str:
+    """Wait until a runtime fence requires a supervised process restart."""
+    global _fatal_event
+    if _fatal_event is None:
+        _fatal_event = asyncio.Event()
+    await _fatal_event.wait()
+    return _fatal_reason or "the MTProto client is no longer available"
+
+
+async def drain_park_tasks() -> None:
+    """Await detached park teardowns before the database closes."""
+    tasks = [task for task in _park_tasks if not task.done()]
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def _fence_leased_client(c: Client) -> None:
     """Stop a client whose lease can no longer be proven and clear its owner.
 
@@ -267,6 +311,7 @@ async def _fence_leased_client(c: Client) -> None:
     if _client is c:
         _client = None
     _lease_owner = None
+    request_fatal_shutdown("the MTProto owner lease was lost or could not be renewed")
 
 
 async def _heartbeat_lease(
@@ -349,51 +394,104 @@ async def _heartbeat_lease(
 async def stop() -> None:
     """Disconnect the shared client and release the owner lease.
 
-    Best-effort, never raises (except CancelledError which propagates).
+    Best-effort, never raises (except CancelledError which propagates). The
+    lease is extended before the heartbeat stops, because ``Client.stop()``
+    joins dispatcher workers and can outlast the normal TTL. The lease is
+    released only after the client is confirmed disconnected; when shutdown is
+    cancelled mid-stop, the extended lease expires on its own instead of
+    letting a peer claim a still-connected auth key.
     """
-    global _heartbeat_task, _lease_owner, _client
-    task, _heartbeat_task = _heartbeat_task, None
+    global _heartbeat_task, _lease_owner, _client, _stopping
+    if _stopping:
+        log.debug("MTProto stop already in progress; the owning call finishes it.")
+        return
+    _stopping = True
     try:
+        owner = _lease_owner
+        store: PostgresStorage | None = None
+        if owner is not None:
+            try:
+                from tcbot.database.mtproto_store import (  # noqa: PLC0415
+                    PostgresStorage,
+                )
+
+                store = PostgresStorage(cfg.mtproto_session)
+                held = await store.refresh_owner(owner, ttl_s=_STOP_LEASE_TTL_S)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.debug("MTProto stop could not extend the owner lease: %s", exc)
+                store = None
+            else:
+                if held is False:
+                    log.warning(
+                        "MTProto stop: the owner lease was already lost; "
+                        "another instance may own the session."
+                    )
+        # * The heartbeat must not race this teardown: it is cancelled only
+        # * after the lease extension, so the auth key stays fenced while the
+        # * client's dispatcher drains.
+        task, _heartbeat_task = _heartbeat_task, None
+        cancelled: asyncio.CancelledError | None = None
         if task is not None and not task.done():
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-    finally:
-        # ! CRITICAL: Disconnect before releasing the lease. A free lease with
-        # ! a still-connected client lets a rolling-restart peer claim it and
-        # ! reuse the shared auth key, which Telegram rejects as
-        # ! AUTH_KEY_DUPLICATED. The teardown sits in finally so a second
-        # ! cancellation during the heartbeat wait cannot skip it: the caller
-        # ! already joins this coroutine with return_exceptions=True, so a
-        # ! cancel there would otherwise leave the auth key held and the
-        # ! lease stranded for its full TTL.
+            try:
+                await asyncio.gather(task, return_exceptions=True)
+            except asyncio.CancelledError as exc:
+                # * A second cancellation landed during the heartbeat join.
+                # * Finish the teardown and re-raise once the lease decision
+                # * is made; releasing a still-connected auth key is worse.
+                cancelled = exc
         c = _client
-        try:
-            if c is not None:
-                try:
-                    await c.stop()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    log.debug("MTProto stop failed (non-fatal): %s", exc)
-                finally:
-                    _client = None
-        finally:
-            # * Keep the owner id until the release is attempted. Clearing it
-            # * before the await used to strand the lease for its whole TTL.
-            owner = _lease_owner
-            if owner is not None:
+        disconnected = True
+        if c is not None:
+            try:
+                await c.stop()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.debug("MTProto stop failed (non-fatal): %s", exc)
+            disconnected = not _client_is_connected(c)
+            if disconnected and _client is c:
+                _client = None
+        if not disconnected:
+            # ! CRITICAL: a client that is still connected keeps the auth key.
+            # ! The extended lease stays in place and expires by itself; a
+            # ! peer must not claim the key while this process still uses it.
+            log.warning(
+                "MTProto client is still connected after stop; keeping the "
+                "owner lease for %.0fs instead of releasing a live auth key.",
+                _STOP_LEASE_TTL_S,
+            )
+            if cancelled is not None:
+                raise cancelled
+            return
+        if owner is not None:
+            if store is None:
                 try:
                     from tcbot.database.mtproto_store import (  # noqa: PLC0415
                         PostgresStorage,
                     )
                 except ImportError:
-                    pass
+                    store = None
                 else:
-                    await _release_lease_quietly(
-                        PostgresStorage(cfg.mtproto_session), owner
-                    )
-                finally:
-                    _lease_owner = None
+                    store = PostgresStorage(cfg.mtproto_session)
+            if store is not None:
+                await _release_lease_quietly(store, owner)
+            _lease_owner = None
+        if cancelled is not None:
+            raise cancelled
+    finally:
+        _stopping = False
+
+
+def _client_is_connected(c: Client) -> bool:
+    """Return the client connection state, treating an unknown value as live."""
+    try:
+        return bool(getattr(c, "is_connected", False))
+    except Exception:
+        # * An unreadable state cannot prove the auth key is free.
+        return True
 
 
 def is_auth_dead() -> bool:
@@ -487,6 +585,7 @@ async def handle_auth_failure() -> None:
     if _auth_dead:
         return
     _auth_dead = True
+    request_fatal_shutdown("the MTProto session was invalidated by Telegram")
     log.error(
         "MTProto session invalidated by Telegram (406 AUTH_KEY_DUPLICATED, "
         "transport 404 AUTH_KEY_NOT_FOUND, or 401 SESSION_REVOKED): the "

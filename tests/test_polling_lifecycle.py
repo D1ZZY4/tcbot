@@ -50,6 +50,8 @@ def _stub_startup(
         idled.append(True)
 
     monkeypatch.setattr(mtproto_mod, "client", lambda: client)
+    monkeypatch.setattr(mtproto_mod, "_fatal_event", None)
+    monkeypatch.setattr(mtproto_mod, "_fatal_reason", None)
     monkeypatch.setattr(main_mod, "register_handlers", lambda _client: None)
     monkeypatch.setattr(main_mod, "init_shared_subsystems", _ready)
     monkeypatch.setattr(main_mod, "configure_enforcement", lambda _client: None)

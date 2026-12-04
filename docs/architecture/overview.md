@@ -76,12 +76,14 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
 
 Shutdown runs `_shutdown_subsystems()`. It drains proof sessions first while the
 Kurigram client is still connected, so a flush that finishes within the bounded
-drain can upload its proof and enforce. It then disconnects the client and
-releases the MTProto lease, because a free lease with a still-connected client
-lets a rolling-restart peer reuse the same auth key. It stops the dispatcher and
-scheduler, then drains identity refreshes, member harvests and error reports
-within their bounded budgets, and closes Redis and the database last. Work that
-needs the stopped client is best-effort at this stage.
+drain can upload its proof and enforce. It then stops the scheduler, extends the
+MTProto lease, stops the heartbeat, and disconnects the client. The lease is
+released only after the client is confirmed disconnected, because a free lease
+with a still-connected client lets a rolling-restart peer reuse the same auth
+key. The dispatcher, detached park teardowns, error reports, identity refreshes,
+member harvests and caches drain within their bounded budgets, and Redis and the
+database close last. A runtime park exits the process non-zero so a supervisor
+restarts it; work that needs the stopped client is best-effort at this stage.
 
 ## Module discovery and registration
 
