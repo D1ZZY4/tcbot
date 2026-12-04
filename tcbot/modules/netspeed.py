@@ -25,7 +25,7 @@ from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich_result, safe_edit
 from tcbot.modules.helper.rich.formats import divider, heading
-from tcbot.modules.helper.rich.table import table
+from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
@@ -543,9 +543,14 @@ def _render_result(
             return Safe(code(unknown))
         return Safe(code(str(value)))
 
-    def rows(pairs: list[tuple[str, object]]) -> list[list[str]]:
+    def rows(pairs: list[tuple[str, object]]) -> list[list[str | TableCell]]:
+        # * Labels are catalog text and stay escaped; only the preformatted
+        # * value cell carries trusted rich markup.
         return [
-            [t(f"netspeed.result.field.{key}", locale, plain=True), cell(value)]
+            [
+                table_cell(t(f"netspeed.result.field.{key}", locale, plain=True)),
+                table_cell(cell(value), raw=True),
+            ]
             for key, value in pairs
         ]
 
@@ -593,13 +598,13 @@ def _render_result(
     return (
         f"{heading(t('netspeed.result.title', locale, plain=True), 2)}\n"
         f"{divider()}\n"
-        f"{table(headers, measurements, raw_cells=True, compact=True, striped=True)}\n"
+        f"{table(headers, measurements, compact=True, striped=True)}\n"
         f"{divider()}\n"
         f"{heading(t('netspeed.result.client', locale, plain=True), 3)}\n"
-        f"{table(headers, client_rows, raw_cells=True, compact=True, striped=True)}\n"
+        f"{table(headers, client_rows, compact=True, striped=True)}\n"
         f"{divider()}\n"
         f"{heading(t('netspeed.result.server', locale, plain=True), 3)}\n"
-        f"{table(headers, server_rows, raw_cells=True, compact=True, striped=True)}"
+        f"{table(headers, server_rows, compact=True, striped=True)}"
     )
 
 

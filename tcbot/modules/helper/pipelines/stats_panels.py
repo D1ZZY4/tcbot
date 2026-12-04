@@ -613,7 +613,7 @@ class ChatViews:
         mention_map = await db.users_cache.get_mention_data_batch(
             [grp.get("added_by", 0) for grp in chunk]
         )
-        rows: list[list[str]] = []
+        rows: list[list[str | TableCell]] = []
         unknown = t("common.action.unknown_user", locale, plain=True)
         for grp in chunk:
             chat_id = grp.get("chat_id", 0)
@@ -628,17 +628,18 @@ class ChatViews:
             )
             rows.append(
                 [
-                    esc(title),
-                    Safe(code(str(chat_id))),
-                    Safe(
-                        user_ref(added_by, fname or unknown, uname, mention_url=False)
+                    table_cell(title),
+                    table_cell(code(str(chat_id)), raw=True),
+                    table_cell(
+                        user_ref(added_by, fname or unknown, uname, mention_url=False),
+                        raw=True,
                     ),
-                    esc(added_at),
+                    table_cell(added_at),
                 ]
             )
         text = (
             f"{paragraph(header)}\n"
-            f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, raw_cells=True, compact=True, striped=True)}"
+            f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, compact=True, striped=True)}"
         )
         return blocks(text), stats_list_nav_btn(
             page, total_pages, "stats_chats", locale=locale

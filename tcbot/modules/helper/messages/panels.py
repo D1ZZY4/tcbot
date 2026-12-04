@@ -90,9 +90,11 @@ def render_groups(
     """
     header = t("groups.list.header", locale, n=len(groups))
     rule = divider()
-    headers = [esc(t("groups.list.table_group", locale, plain=True))]
+    # * The table escapes its own headers; pre-escaping them here would turn
+    # * an ampersand into a literal entity inside the rendered caption.
+    headers = [t("groups.list.table_group", locale, plain=True)]
     if detailed:
-        headers.append(esc(t("groups.list.table_id", locale, plain=True)))
+        headers.append(t("groups.list.table_id", locale, plain=True))
     used = len(header) + len(rule) + 2
     rows: list[list[str]] = []
     more = ""

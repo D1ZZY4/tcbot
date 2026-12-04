@@ -76,6 +76,7 @@ def table(
     compact: bool = False,
     title: str | None = None,
     raw_cells: bool = False,
+    raw_headers: bool = False,
 ) -> str:
     """Render a table.
 
@@ -83,11 +84,15 @@ def table(
     to ``PageBlockTable.title``. It is the table title, not a section heading;
     use ``rich.formats.heading()`` only for a standalone heading block.
 
-    Cells are escaped by default. Set ``raw_cells`` only when every cell was
-    built with trusted inline rich markup helpers.
+    Cells are escaped by default. Set ``raw_cells`` only when every data cell
+    was built with trusted inline rich markup helpers. A header is always
+    escaped unless ``raw_headers`` is set or the header is an explicit
+    ``TableCell(raw=True)``: a header is catalog text far more often than it
+    is markup, and escaping it twice is easier to notice than shipping a raw
+    ampersand that breaks the whole table.
     """
 
-    def render(value: str | TableCell, default_tag: str) -> str:
+    def render(value: str | TableCell, default_tag: str, *, raw_default: bool) -> str:
         if isinstance(value, TableCell):
             tag = "th" if value.header else default_tag
             attrs = ""
@@ -104,7 +109,7 @@ def table(
             tag = default_tag
             attrs = ""
             content = value
-        keep_markup = raw_cells or (isinstance(value, TableCell) and value.raw)
+        keep_markup = raw_default or (isinstance(value, TableCell) and value.raw)
         text = str(content) if keep_markup else esc(content)
         return f"<{tag}{attrs}>{text}</{tag}>"
 
@@ -149,9 +154,15 @@ def table(
         parts.append(f"<caption>{esc(title)}</caption>")
     # * A headerless table must not emit an empty <tr></tr> row.
     if headers:
-        parts.append("<tr>" + "".join(render(h, "th") for h in headers) + "</tr>")
+        parts.append(
+            "<tr>"
+            + "".join(render(h, "th", raw_default=raw_headers) for h in headers)
+            + "</tr>"
+        )
     parts.extend(
-        "<tr>" + "".join(render(value, "td") for value in row) + "</tr>"
+        "<tr>"
+        + "".join(render(value, "td", raw_default=raw_cells) for value in row)
+        + "</tr>"
         for row in rows
         if row
     )

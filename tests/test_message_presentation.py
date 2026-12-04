@@ -112,6 +112,19 @@ def test_a_rowspan_table_is_left_to_the_caller() -> None:
     assert '<td rowspan="2">X</td>' in html
 
 
+def test_table_headers_are_escaped_even_when_cells_are_raw() -> None:
+    """A catalog header is plain text; raw data cells must not expose it."""
+    html = table(["A & B"], [["<b>value</b>"]], raw_cells=True)
+    assert "<th>A &amp; B</th>" in html
+    assert "<td><b>value</b></td>" in html
+
+
+def test_table_raw_header_markup_is_explicit() -> None:
+    """Trusted header markup is opt-in, never a side effect of raw cells."""
+    html = table([table_cell("<b>Header</b>", raw=True)], [["value"]])
+    assert "<th><b>Header</b></th>" in html
+
+
 def test_an_empty_button_label_drops_the_keyboard() -> None:
     """An empty label cannot become a valid rich button."""
     markup = {"inline_keyboard": [[{"text": "", "callback_data": "x"}]]}
