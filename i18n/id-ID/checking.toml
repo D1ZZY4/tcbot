@@ -1,6 +1,6 @@
 # Check help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in checking.py; only prose lives here.
-# Mini-markup only: `code` and *bold*, balanced and unnested.
+# Structure (order, labels) stays in check.py and check_panels.py; only prose
+# lives here. Mini-markup only: `code` and *bold*, balanced and unnested.
 
 [help]
 overview = "Cek status ban sendiri dengan `/checkme`, atau tarik profil aktivitas federasi lengkap pengguna mana pun dengan `/check`."
@@ -30,20 +30,19 @@ body = """
 `/c 123456789`
 Atau balas sebuah pesan lalu jalankan `/c`."""
 
-# Runtime strings for profile and drill-down views (check_panels.py).
-# All render as rich HTML.
+# Runtime strings for profile and drill-down views (check_panels.py,
+# check_events.py, ban_info.py). All render as rich HTML.
 # Placeholders: {user} pre-formatted mention, {name} raw display name,
-# {id} pre-formatted code ID, {role}/{by} pre-formatted fragments,
-# {note} prebuilt caveat, counts as ints, {title} raw group title,
-# {reason} raw reason text, {ts} pre-formatted date.
+# {id} pre-formatted code ID, {role}/{community} pre-formatted fragments,
+# counts as ints, {title} raw group title, {lower} raw noun.
 
 [profile]
 admin_fallback = "Admin"
-title = "Profil"
-activity = "Aktivitas Federasi"
+title = "Profil Pengguna"
+identity = "Identitas"
+activity = "Aktivitas"
 username_none = "(tidak ada)"
 yes = "Ya"
-yes_ban = "Ya ({ban})"
 no = "Tidak"
 unknown = "Tidak diketahui, coba lagi sebentar"
 regular = "Pengguna biasa"
@@ -58,7 +57,8 @@ username = "Username"
 username_value = "@{name}"
 role = "Peran"
 assigned_by = "Ditentukan oleh"
-assigned_at = "Ditentukan"
+assigned_at_date = "Ditentukan tanggal"
+assigned_at_time = "Ditentukan waktu"
 active_ban = "Ban Aktif"
 active_mute = "Mute Aktif"
 total_bans = "Total Ban"
@@ -75,29 +75,45 @@ warnings = "Peringatan ({n} aktif)"
 kicks = "Kick ({n})"
 mutes = "Mute ({n})"
 
+# Footer bersama untuk setiap daftar catatan berhalaman.
+[shared]
+page_footer = "{n} total · halaman {page}/{pages}"
+
+# Label kolom untuk tabel riwayat.
+[table]
+number = "#"
+ban = "ID Ban"
+status = "Status"
+reason = "Alasan"
+date = "Tanggal"
+time = "Waktu"
+
 [bans]
-empty = "*Ban*\n\nTidak ada catatan ban untuk {user}."
-header = "*Ban*: {n} total, halaman {page}/{pages}"
-active = "*Aktif*"
+title = "Riwayat Ban"
+empty_body = "Tidak ada catatan ban untuk {user}."
+active = "Aktif"
 inactive = "Tidak aktif"
-item = "{i}. {status} | {ban}\n   Tanggal: {date} | Waktu: {time}\n   {reason}"
 not_found = "Ban {ban} tidak ditemukan."
 db_fail = "Ban {ban} gagal dimuat. Database tidak terjangkau, coba lagi sebentar."
 
 [appeals_list]
-empty = "*Banding*\n\nTidak ada catatan banding untuk {user}."
-header = "*Banding*: {n} total, halaman {page}/{pages}"
-approved = "*Disetujui* (unban)"
-pending = "Tertunda / Ditolak"
-item = "{i}. {status}\n   *ID Ban:* {ban}\n   Tanggal: {date} | Waktu: {time}"
+title = "Banding"
+empty_body = "Tidak ada catatan banding untuk {user}."
+approved = "Disetujui"
+pending = "Tertunda"
 
 [warns]
-empty = "*Peringatan*\n\nTidak ada catatan peringatan untuk {user}."
-header = "Peringatan: {n} total di {groups} grup"
+title = "Peringatan"
+group_title = "Peringatan Grup"
 group_button = "{title} ({n})"
-in_empty = "*Peringatan di* {title}\n\nTidak ada catatan peringatan di sini."
-in_header = "*Peringatan di* {title}: {n} total, halaman {page}/{pages}"
-in_item = "{i}.\n   Tanggal: {date} | Waktu: {time}\n   {reason}\n   Oleh {admin}"
+empty_body = "Tidak ada catatan peringatan untuk {user}."
+header = "{n} peringatan di {groups} grup"
+groups_footer = "Pilih grup untuk melihat rincian."
+reason_label = "Alasan"
+admin_label = "Oleh"
+date_label = "Tanggal"
+time_label = "Waktu"
+in_empty_body = "Tidak ada catatan peringatan di {title}."
 db_fail = "Grup peringatan gagal dimuat. Database tidak terjangkau, coba lagi sebentar."
 
 # Label kolom untuk tabel ringkasan peringatan per grup.
@@ -110,20 +126,25 @@ kicks_heading = "Kick"
 kicks_lower = "kick"
 mutes_heading = "Mute"
 mutes_lower = "mute"
-empty = "{heading}\n\nTidak ada catatan {lower} untuk {user}."
-header = "{heading}: {n} total, halaman {page}/{pages}"
-item = "{i}.\n   Tanggal: {date} | Waktu: {time}\n   *Grup:* {title}\n   {reason}\n   Oleh {admin}"
+empty_body = "Tidak ada catatan {lower} untuk {user}."
+reason_label = "Alasan"
+admin_label = "Oleh"
+date_label = "Tanggal"
+time_label = "Waktu"
+status_label = "Status"
+status_done = "Selesai"
+status_pending = "Tertunda"
+duration_label = "Durasi"
+stored_label = "Tersimpan"
 kick_failed = "Kick ini belum selesai: langkah pengangkatan ban masih tertunda."
-mute_item = "{i}.\n   Tanggal: {date} | Waktu: {time}\n   Grup: {title}\n   Diminta: {requested} | Tersimpan: {stored}\n   {reason}\n   Oleh {admin}"
 no_reason = "~tanpa alasan~"
 
 [ban_info]
-heading = "Info Ban"
+title = "Detail Ban"
 unknown_date = "Tidak diketahui"
 
-# Label baris untuk tabel detail ban. Tabel ini tidak punya baris header:
-# label tebal berfungsi sebagai judul kolom. Nilainya memuat markup rich dari
-# Python, jadi hanya label yang disimpan di sini.
+# Label baris untuk tabel detail ban. Alasan menjadi quote, jadi tidak punya
+# label baris. Nilainya memuat markup rich dari Python.
 [ban_info.table]
 user = "Pengguna"
 user_id = "ID Pengguna"
@@ -131,21 +152,23 @@ banned_by = "Di-ban oleh"
 admin_id = "ID Admin"
 reason = "Alasan"
 ban_id = "ID Ban"
+status = "Status"
 date = "Tanggal"
 time = "Waktu"
 
-# checkme/check runtime (checking.py). [error] sends plain.
-# Placeholders: {user} pre-formatted mention, {name} raw name,
-# {id} pre-formatted code ID, {reason} raw reason text, {community}
-# and {role} raw values.
+# Kartu checkme. [error] dikirim polos.
+# Placeholder: {community} dan {role} sudah diformat tebal.
+
+[checkme]
+status_title = "Status Ban"
+banned_badge = "Kamu sedang di-ban"
+footer = "Ketuk Rinci untuk melihat detail."
+staff_badge = "Tidak ada ban aktif"
+staff_body = "Kamu {role} di {community}, bagian tim, bukan daftar ban."
+clean_badge = "Bersih"
+clean_body = "Tidak ada ban aktif di {community}."
 
 [error]
 ban_inactive = "Ban ini sudah tidak aktif."
 bot_sender = "Bot dan pengirim anonim tidak punya catatan federasi, jadi tidak ada yang bisa dicek."
 status_retry = "Tidak bisa memverifikasi status ban kamu sekarang. Coba lagi sebentar."
-
-[checkme]
-banned = "Kamu sedang di-ban dari {community}.\n\n*Pengguna:* {user}\n*ID Pengguna:* {id}\n*Alasan:* {reason}\n\n*Di-ban oleh:* {admin}\n\n*Tanggal Penetapan:* {date}\n*Waktu Penetapan:* {time}\nKetuk tombol di bawah ↴ untuk detail."
-staff_admin = "Hey {user}, cek diri sendiri?\n\nKamu tim staf, kamu yang menangani ban, bukan yang menerima. Tidak ada ban aktif. Aman."
-staff_role = "Hey {user}, semua beres.\n\nKamu {role} {community}, bagian tim, bukan daftar ban. Tidak ada yang perlu dikhawatirkan."
-clean = "Kamu bersih, tidak ada ban aktif di {community}."

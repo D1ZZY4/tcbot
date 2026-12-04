@@ -101,8 +101,8 @@ async def test_a_failed_count_is_marked_unavailable_not_zero(
     text, _btn = await Stats.main(locale="en-US")
 
     assert "Unavailable" in text
-    assert "<td>2</td>" in text
-    assert "<td>4</td>" in text
+    assert '<td valign="middle">2</td>' in text
+    assert '<td valign="middle">4</td>' in text
     assert "<footer>" in text
     assert "Could not be verified" not in text
     assert "totals above" not in text

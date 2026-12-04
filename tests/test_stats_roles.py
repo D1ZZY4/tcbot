@@ -92,8 +92,14 @@ def test_stats_main_uses_role_counts_not_docs(monkeypatch: pytest.MonkeyPatch) -
     assert called_all_by_role == []
     assert 'align="center"' in text
     assert "<th>" not in text
-    assert "<td><b>Admin</b></td><td>5</td>" in text
-    assert "<td><b>Dev</b></td><td>2</td>" in text
-    assert "<td><b>Moderator</b></td><td>3</td>" in text
-    assert "<td><b>Users tracked</b></td><td>100</td>" in text
-    assert "<td><b>Connected Chats</b></td><td>2</td>" in text
+    assert '<td valign="middle"><b>Admin</b></td><td valign="middle">5</td>' in text
+    assert '<td valign="middle"><b>Dev</b></td><td valign="middle">2</td>' in text
+    assert '<td valign="middle"><b>Moderator</b></td><td valign="middle">3</td>' in text
+    assert (
+        '<td valign="middle"><b>Users tracked</b></td>'
+        '<td valign="middle">100</td>' in text
+    )
+    assert (
+        '<td valign="middle"><b>Connected Chats</b></td>'
+        '<td valign="middle">2</td>' in text
+    )

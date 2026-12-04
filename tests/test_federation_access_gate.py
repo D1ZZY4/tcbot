@@ -175,7 +175,9 @@ def test_the_owner_keeps_the_staff_panes() -> None:
     """The owner id passes the gate even when the owner role is unset."""
     btn = stats_main_btn(show_users=True, show_staff=True)
     labels = [button.text for row in btn.inline_keyboard for button in row]
-    assert "Users" in labels
+    assert labels[0] == "Users"
+    assert labels.index("Users") < labels.index("Staff Roster")
+    assert labels.index("Staff Roster") < labels.index("Connected Chats")
 
 
 # ──────────────────────── Enforcement tier ──────────────────────────── #

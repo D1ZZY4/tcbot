@@ -21,7 +21,9 @@ are public; the drill-down panes are gated when opened, as described in
 `asyncio.gather(..., return_exceptions=True)`. A failed ban read fails closed
 with `checking.error.status_retry` instead of a clean verdict. An active ban
 always renders `build_ban_summary()` with `checkme_ban_btn()`, even for staff, so
-a banned staff member keeps the appeal link.
+a banned staff member keeps the appeal link. The summary is a rich card: a
+centered `Ban Status` title, a marked banned badge, the identity table, the
+reason as a quote credited to the moderator, and a footer pointing at Details.
 
 ## `/check` drill-down tree
 
@@ -57,16 +59,44 @@ needed. See [Extraction and user data](extraction-user-data.md).
 | Ban list | `check_bans:<target_id>:<page>` | `CheckBansMixin.bans_list` via `_ban_list_render` |
 | Ban detail | `check_ban_item:<target_id>:<ban_id>` | `CheckBansMixin.ban_detail` using `build_ban_detail()` |
 | Appeal list | `check_appeals:<target_id>:<page>` | `CheckBansMixin.appeals_list` via `_ban_list_render` |
-| Warn groups | `check_warns:<target_id>` | `CheckEventsMixin.warns_by_group` |
+| Warn groups | `check_warns:<target_id>` | `check_events.py::CheckEventsMixin.warns_by_group` |
 | Warns in one group | `check_warn_chat:<target_id>:<chat_id>:<page>` | `CheckEventsMixin.warns_in_group` |
-| Kicks | `check_kicks:<target_id>:<page>` | `CheckEventsMixin.kicks_list` via `_per_chat_event_list` |
-| Mutes | `check_mutes:<target_id>:<page>` | `CheckEventsMixin.mutes_list` via `_per_chat_event_list` |
+| Kicks | `check_kicks:<target_id>:<page>` | `CheckEventsMixin.kicks_list` via `_event_list` |
+| Mutes | `check_mutes:<target_id>:<page>` | `CheckEventsMixin.mutes_list` via `_event_list` |
+
+The profile is one table with two centered group header rows, `Identity` and
+`Activity`. Status values use a marked active label and an italic inactive
+label; a failed read keeps the localized unknown label. The reason is never a
+nickname: an unresolved target renders the localized unknown name while the
+numeric ID keeps its own row. The configured Owner is classified as staff even
+without a stored role assignment, so `/checkme` names the Owner role instead of
+claiming a clean non-staff record.
+
+The ban and appeal histories are tables with a `#`, `Ban ID`, `Status`, optional
+`Reason`, `Date`, and `Time` column. Text stays left-aligned, IDs and status sit
+in the centre, and a long reason is top-aligned so a wrapped row does not shift
+the date and time. The number opens the ban detail. A page footer carries the
+total and the page position. The ban detail is a centered `Ban Detail` title, an
+identity table (user, user ID, banned by, admin ID), the reason as a quote
+credited to the moderator, and a notes table (ban ID, status, date, time). The
+status is marked while active and italic once lifted.
+
+Warning groups render as a two-column table (group, warnings) with one drill-in
+button per group. Warnings inside a group render one collapsible `details` card
+per record whose summary names the warning and its number, and whose body carries
+the date, time, reason, and actor on separate lines. Kicks and mutes use the same
+card shape: the summary names the group, a kick adds its delivery status in the
+body, and a mute adds the requested and stored duration there. The cards start
+closed so a long history stays compact.
 
 `/checkme` has its own two-pane tree. `checkme_detail:<ban_id>` calls
 `on_checkme_detail`, which verifies `ban["target_user_id"] == q.from_user.id`
 before rendering `build_ban_detail()` with `checkme_detail_back_btn()`.
-`checkme_back:<ban_id>` returns to `build_ban_summary()` with `checkme_ban_btn()`.
-Both handlers answer the callback and edit through `safe_edit_cb()`.
+`checkme_back:<ban_id>` returns to `build_ban_summary()` with
+`checkme_ban_btn()`. Both handlers answer the callback and edit through
+`safe_edit_cb()`. A ban lifted while the detail card is open is refused with
+`checking.error.ban_inactive` instead of rendering a stale summary. A cache miss
+on the back path renders the localized unknown name, never the numeric ID.
 
 ## `/tcstats` drill-down tree
 
@@ -77,9 +107,9 @@ flowchart TD
     MAIN --> USERS[stats_users 0 owner only]
     MAIN --> CHATS[stats_chats 0 staff only]
     MAIN --> BANS[stats_bans 0 staff only]
-    USERS --> USERTABLE[table rows with profile dates]
-    CHATS --> CHATTABLE[table rows with id connector date]
-    BANS --> BANTABLE[table rows with id reason date]
+    USERS --> USERTABLE[table rows with separate last-seen date and time]
+    CHATS --> CHATTABLE[table rows with id connector separate date and time]
+    BANS --> BANTABLE[table rows with id reason separate date and time]
     BANS --> SEARCH[stats_bans_search]
     SEARCH --> SEARCHTABLE[table rows with full ban details]
     SEARCHTABLE --> BACK[stats_search_back]
@@ -90,53 +120,47 @@ flowchart TD
     BANTABLE --> MAINBACK
 ```
 
-Each list is one rich table. A row carries the whole record, so there is no
-per-item detail card and no numbered drill-in buttons. The keyboard keeps only
-Prev/Next, the Search shortcut on bans, and Back. The overview has no column
-header row: a centered one-cell title, a headerless Owner row, a divider, then
-divider-separated headerless tables keep the counters scannable. The title and
-section labels come from `stats.toml`; no wording is hardcoded in Python.
-Each record table keeps one date-and-time cell per timestamp, so it does not
-grow a second identical `Time` column.
+Every stats pane opens with the same centered header, `Title · Community`, built
+by `rich/formats.py::page_title()`. The overview then renders the Owner row, a
+`Staff` section table, and a `Details` section table; a degraded read marks only
+the affected values and closes with a footer. The staff roster opens with the
+title, a centered staff count, and one compact table per role whose first row is
+a centered `Role (n)` header. It ends with Back and Close and has no duplicate
+count footer.
 
-The overview gathers the owner id, role counts, active ban count, active group
-count, total users, and the viewer's owner status and effective role in one
-`asyncio.gather(return_exceptions=True)`. A `degraded` notice is added when any
-core count failed. The staff roster opens with a centered title, then one
-compact table per role (Owner, Admins, Developers, Moderators), each with a
-centered count caption and one member row per person. There is no duplicate
-count footer; the keyboard carries Back and Close. Names come from batched
-mention data; placeholders are resolved live with a bounded lookup and a
-bounded fan-out.
+Each list is one rich table with a page footer. A row carries the whole record,
+so the stats lists have no per-item detail card and no numbered drill-in
+buttons. The keyboard keeps only Prev/Next, the Search shortcut on bans, and
+Back. A private-chat pane passes `mention_url=False` to `user_ref`, so a known
+username is a tappable link and every other name is plain text instead of a
+`tg://user` button Telegram would refuse.
 
 | Pane | Callback | Renderer |
 |---|---|---|
 | Overview | `stats_main` | `stats_panels.py::OverviewViews.main` |
 | Staff roster | `stats_admins` | `OverviewViews.staff_roster` (one table per role, sorted names) |
-| Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last seen) |
-| Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date) |
-| Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Ban ID, Reason, Date) |
+| Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last date, Last time) |
+| Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date, Time) |
+| Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Ban ID, Reason, Date, Time) |
 | Ban search | `stats_bans_search` | `SearchViews.open_search`, `search_run`, `search_results` (User, ID, Ban ID, Reason) |
 | Search back | `stats_search_back` | `SearchViews.search_results` |
 
-The users, user-ban, and search panes open with a rich heading and end with a
-page or count footer; the keyboard stays the shared navigation row. A
-private-chat pane passes `mention_url=False` to `user_ref`, so a known username
-is a tappable link and every other name is plain text instead of a `tg://user`
-button Telegram would refuse.
-
 `stats_main_btn(show_staff=..., show_users=...)` hides drill-down buttons when
 the viewer lacks the rank; the callbacks re-check rank fresh, so a crafted or
-stale tap cannot open a gated pane.
+stale tap cannot open a gated pane. The Owner sees `Users` first, then the
+`Staff Roster` and `User Bans` row, then `Connected Chats`; staff see the roster,
+bans, and chats; a non-staff viewer receives only Close.
 
 The ban search accepts a plain message in any chat through a group-5 message
 handler (`filters.TEXT & ~ALL_PREFIXES_CMD_FILTER`), so a panel opened in a group
 can be answered there. Input from a different chat is ignored. A numeric
 query calls `get_active_ban(int(query))`; a name query calls
 `users_cache.search_by_name(q, limit=_SEARCH_LIMIT)` and then
-`bans_db.active_bans_for_users(uids)`. `_SEARCH_LIMIT` is `30`. Results render as
-a rich table with an explicit empty state, and the keyboard offers New Search
-and Back. Search context is stored in `ctx.user_data` and cleared on exit.
+`bans_db.active_bans_for_users(uids)`. `_SEARCH_LIMIT` is `30`. The prompt and
+the results carry the same `Title · Community` header; results render a summary
+line and a rich table with an explicit empty state. The keyboard offers New
+Search and Back. Search context is stored in `ctx.user_data` and cleared on
+exit.
 
 ## Pagination and navigation
 
@@ -144,7 +168,7 @@ and Back. Search context is stored in `ctx.user_data` and cleared on exit.
 sequenceDiagram
     participant Tap as Callback tap
     participant Handler as check.py or stats.py handler
-    participant Flow as *_panels.py view
+    participant Flow as *_panels.py or check_events.py view
     participant DB as database helpers
     participant Buttons as buttons/nav.py and buttons/common.py
     Tap->>Handler: prefix:page or prefix:page:idx stable
@@ -162,7 +186,7 @@ sequenceDiagram
 
 | View family | Page size | Page callbacks |
 |---|---|---|
-| `/check` ban, appeal, warn, kick, mute lists | `_PAGE_SIZE = 5` in `check_panels.py` | `<prefix>:<page - 1>`, `<prefix>:<page + 1>` |
+| `/check` ban, appeal, warn, kick, mute lists | `PAGE_SIZE = 5` in `check_common.py` | `<prefix>:<page - 1>`, `<prefix>:<page + 1>` |
 | `/tcstats` users, groups, bans | `_PAGE_SIZE = 5` in `stats_panels.py` | Same `nav_row` shape |
 | `/tcstats` search results | `_SEARCH_LIMIT = 30` hits, no paging row | No item callbacks |
 
@@ -172,7 +196,7 @@ cb_prefix, locale)` emits a previous button when `page > 0` and a next button
 when `page < total_pages - 1`. `buttons/drills.py::stats_list_nav_btn` combines
 that row with the optional Search shortcut and Back; no numbered item callbacks
 are emitted. Telegram allows up to 32768 UTF-8 characters, 500 blocks, and 20
-table columns per rich message, so five rows of four or five short cells stay
+table columns per rich message, so five rows of five or six short cells stay
 well inside the limit.
 
 Every drill-down ends with a back row: `check_main:<target_id>` for `/check`,
@@ -196,10 +220,16 @@ Every drill-down ends with a back row: `check_main:<target_id>` for `/check`,
 
 `Check.profile()` gathers its ten reads in one `asyncio.gather`. Each paginated
 list resolves its total and display name in parallel, then fetches the page
-because that needs the clamped page number. `_per_chat_event_list()` gathers group
-titles and actor names in one batch after the page read, avoiding one lookup per
-row. A failed count falls back to the fetched row count so a partial outage still
-renders the rows that could be read.
+because that needs the clamped page number. `_event_list()` and
+`warns_in_group()` gather group titles and actor names in one batch after the
+page read, avoiding one lookup per row. A failed count falls back to the fetched
+row count so a partial outage still renders the rows that could be read and
+marks the total as incomplete.
+
+The shared paging prologue, title helper, reason markup, status markup, and
+timestamp projections live in `check_common.py`. The warn, kick, and mute
+builders live in `check_events.py`; the profile and ban/appeal builders live in
+`check_panels.py`, which composes the `Check` class from all three mixins.
 
 ## Rich rendering
 
@@ -209,15 +239,17 @@ All panels are assembled as localized rich text and delivered through
 
 | Helper | Responsibility |
 |---|---|
+| `rich/formats.py::page_title` | Centered bold `Title · Community` header shared by every stats and check pane. |
+| `rich/formats.py::centered_text` | Centered borderless line for a staff count, a banned badge, or a group name. |
 | `ban_info.build_ban_detail` | Full ban detail card plus proof link, used by `/check` and `/checkme`. Stats ban rows show the key fields inline instead. |
 | `ban_info.build_ban_summary` | `/checkme` ban summary card and back navigation. |
 | `messages/panels.py::about_msg` | About section index rendered from `about.index.*` catalog keys; each of the three section pages uses `about.section.*`. |
 | `messages/panels.py::render_groups` | Group list as a compact rich table: one Group column in the simple view and Group plus ID in Details. Truncated at `_MAX_RENDER_CHARS = 3800` to keep the menu scannable. |
 
 Dynamic values are wrapped with `Safe()` only after passing through `code()`,
-`bold()`, `italic()`, `user_ref()`, `fmt_date()`, or `fmt_time()`. The `t()` call owns escaping of
-ordinary placeholders. `Check` and `Stats` view builders return a
-`(text, InlineKeyboardMarkup)` pair; handlers never build text themselves.
+`bold()`, `italic()`, `user_ref()`, `fmt_date()`, or `fmt_time()`. The `t()` call
+owns escaping of ordinary placeholders. `Check` and `Stats` view builders return
+a `(text, InlineKeyboardMarkup)` pair; handlers never build text themselves.
 
 Staff rows whose cached name is only a numeric fallback are resolved live with
 a bounded lookup so the roster stays readable. `buttons/check.py` caps a group
@@ -247,12 +279,14 @@ re-checks rank before it renders. See [Permissions](permissions.md).
   block the view.
 - Search is read-only and never exposes proof media directly, only a link.
 - A lookup outage never renders an empty history that would claim zero records.
+- A lifted ban on the `/checkme` back path renders the inactive notice instead of the stale summary.
 
 ## Validation
 
 ```bash
-uv run pytest tests/ -q -k stats
+uv run pytest -q -k stats
 ```
 
-Relevant tests include `tests/test_stats_roles.py`, `tests/test_check_pagination.py`,
-and `tests/test_pagination.py`.
+Relevant tests include `tests/test_stats_roles.py`, `tests/test_stats_list_headers.py`,
+`tests/test_check_pagination.py`, `tests/test_check_rich_panel.py`, and
+`tests/test_pagination.py`.

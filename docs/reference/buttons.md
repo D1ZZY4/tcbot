@@ -184,7 +184,7 @@ appeal; a legacy payload without the suffix falls back to the tapped message id.
 | `check_warn_groups_btn` | `check_warn_chat:<target>:<chat>:0` | blue |
 | `checkme_ban_btn` | Details, Proof URL, Appeal URL | blue |
 | `checkme_detail_back_btn` | Proof URL, Back | blue + none |
-| `stats_main_btn(show_staff, show_users)` | Roster, Bans, Chats (blue); Users (blue, Owner only) | blue |
+| `stats_main_btn(show_staff, show_users)` | Users first (blue, Owner only), then Roster and Bans, then Chats (blue, staff only) | mixed |
 | `stats_search_row` | `stats_bans_search` | blue |
 | `stats_search_panel_btn` | `stats_search_cancel` | red |
 | `stats_search_results_btn` | Legacy numbered hits; no production caller | mixed |

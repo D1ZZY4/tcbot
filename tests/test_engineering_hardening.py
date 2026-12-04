@@ -182,7 +182,7 @@ def test_stats_header_is_not_bold_twice(monkeypatch: pytest.MonkeyPatch) -> None
 
     text, _ = asyncio.run(Stats.users_list(3, "en-US"))
 
-    assert "<h2>Users</h2>" in text
+    assert "<b>Users</b>" in text
     assert "&lt;b&gt;" not in text
     assert "Page 4/192" in text
 

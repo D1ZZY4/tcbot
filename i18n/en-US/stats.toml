@@ -1,5 +1,5 @@
 # Stats help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in stats.py; only prose lives here.
+# Structure (order, labels) stays in stats_panels.py; only prose lives here.
 # Mini-markup only: `code` and *bold*, balanced and unnested.
 
 [help]
@@ -45,7 +45,7 @@ chats = "Connected Chats"
 users = "Users"
 
 [main]
-title = "{community} *Stats*"
+title = "Statistics"
 owner_unset = "Not set"
 degraded = "Some numbers could not be loaded; affected values are marked unavailable."
 unavailable = "Unavailable"
@@ -69,18 +69,19 @@ chats = "Connected Chats"
 user = "User"
 id = "ID"
 username = "Username"
-last_seen = "Last seen"
 group = "Group"
 connected_by = "Connected by"
 reason = "Reason"
 ban = "Ban ID"
 date = "Date"
 time = "Time"
+last_seen_date = "Last date"
+last_seen_time = "Last time"
 
 [roster]
 title = "Staff Roster"
-subtitle = "{community} · {n} staff"
-subtitle_partial = "{community} · staff count unavailable"
+subtitle = "{n} staff"
+subtitle_partial = "staff count unavailable"
 owner = "Owner"
 admins = "Admins"
 developers = "Developers"
@@ -92,28 +93,10 @@ title = "Users"
 empty_body = "No cached users yet. The bot caches users as it sees them across connected groups."
 footer = "Page {page}/{pages} · {n} total"
 
-[user_detail]
-title = "*User Details*"
-name = "*Name:* {user}"
-id = "ID: {id}"
-username = "Username: @{name}"
-username_none = "Username: -"
-last_name = "Last name: {name}"
-first_seen = "First seen: {date}"
-last_seen = "Last seen: {date}"
-check_hint = "Use {command} for the full profile."
-
 [chats]
+title = "Connected Chats"
 empty_body = "No connected groups yet."
-header = "*Connected Chats* - {n} total - page {page}/{pages}"
-item = "{i}. {title} - {id}"
-
-[chat_detail]
-title = "*Group Details*"
-name = "Name: {name}"
-chat_id = "*Chat ID:* {id}"
-connected_by = "Connected by: {user}"
-date = "Date: {date}"
+footer = "Page {page}/{pages} · {n} total"
 
 [bans_view]
 title = "User Bans"
@@ -121,7 +104,8 @@ empty_body = "No active federation bans."
 footer = "Page {page}/{pages} · {n} total"
 
 [search]
-title = "*Search User Bans*\n\nSend a name or user ID in the chat."
+title = "Search User Bans"
+prompt = "Send a name or user ID in the chat."
 results_title = "Search Results"
 summary = "{n} found for {query}"
 empty_body = "No active federation ban matches {query}."

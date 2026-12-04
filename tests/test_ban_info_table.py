@@ -13,6 +13,7 @@ from typing import Any, cast
 from tcbot import database as db
 from tcbot.database.documents import BanDoc
 from tcbot.modules.helper.ban_info import build_ban_detail, build_ban_summary
+from tcbot.utils.i18n import t
 
 
 def test_ban_detail_renders_a_headerless_label_value_table(monkeypatch: Any) -> None:
@@ -26,18 +27,27 @@ def test_ban_detail_renders_a_headerless_label_value_table(monkeypatch: Any) -> 
         "actor_user_id": 7,
         "reason": "spam",
         "ban_id": "abc123",
+        "is_active": True,
         "timestamp": datetime(2026, 11, 22, tzinfo=UTC),
     }
     text, _link = asyncio.run(build_ban_detail(cast("BanDoc", ban), "Target", "en-US"))
 
-    assert text.startswith("<h3>Ban Information</h3>")
-    assert "<hr/>" in text
-    assert "<table" in text
-    # * The bold label is the column heading; a repeated header would be noise.
+    assert text.startswith("<table")
+    assert "<hr/>" not in text
+    # * The title, the identity table, and the notes table.
+    assert text.count("<table") == 3
+    # * Headerless label/value rows: the bold label is the row heading.
     assert "<th>" not in text
-    assert "<td><b>User</b></td>" in text
-    assert "<td><b>Reason</b></td><td>spam</td>" in text
-    assert "<td><b>Ban ID</b></td><td><code>abc123</code></td>" in text
+    assert '<td valign="middle"><b>User</b></td>' in text
+    assert "<blockquote><i>spam</i><cite>Admin</cite></blockquote>" in text
+    assert (
+        '<td valign="middle"><b>Ban ID</b></td>'
+        '<td valign="middle"><code>abc123</code></td>' in text
+    )
+    assert (
+        '<td valign="middle"><b>Status</b></td>'
+        '<td valign="middle"><mark>Active</mark></td>' in text
+    )
     assert "<code>abc123</code>" in text
     assert "<li>" not in text
 
@@ -71,3 +81,31 @@ def test_a_missing_name_uses_the_localized_fallback(monkeypatch: Any) -> None:
 
     assert ">Unknown user</tg-button>" in detail
     assert detail.count(">Unknown user</tg-button>") >= 2
+
+
+def test_ban_summary_is_a_status_card(monkeypatch: Any) -> None:
+    """The /checkme summary states the verdict before the record details."""
+
+    async def _mention(_uid: int) -> tuple[str, None]:
+        return "Admin", None
+
+    monkeypatch.setattr(db.users_cache, "get_user_mention_data", _mention)
+    ban = cast(
+        "BanDoc",
+        {
+            "target_user_id": 42,
+            "actor_user_id": 7,
+            "reason": "spam",
+            "ban_id": "abc123",
+            "is_active": True,
+            "timestamp": datetime(2026, 11, 22, tzinfo=UTC),
+        },
+    )
+
+    text, _link = asyncio.run(build_ban_summary(ban, 42, "Target", None, "en-US"))
+
+    assert text.startswith("<table")
+    assert t("checking.checkme.status_title", "en-US", plain=True) in text
+    assert "<mark>You are currently banned</mark>" in text
+    assert "<blockquote><i>spam</i><cite>Admin</cite></blockquote>" in text
+    assert "<footer>Tap Details for more.</footer>" in text

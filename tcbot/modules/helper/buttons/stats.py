@@ -31,6 +31,19 @@ def stats_main_btn(
     Users list exposes every cached user ID and stays Owner only.
     """
     rows: list[list[InlineKeyboardButton]] = []
+    # * The Users list is the widest read-only pane, so the Owner reaches it
+    # * first. Staff keep the roster and ban list on one row, then the group
+    # * list; a non-staff viewer only receives the Close button.
+    if show_users:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    t("stats.button.users", locale, plain=True),
+                    callback_data="stats_users:0",
+                    style=KeyboardButtonStyle.PRIMARY,
+                )
+            ]
+        )
     if show_staff:
         rows.append(
             [
@@ -53,16 +66,6 @@ def stats_main_btn(
                     callback_data="stats_chats:0",
                     style=KeyboardButtonStyle.PRIMARY,
                 ),
-            ]
-        )
-    if show_users:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    t("stats.button.users", locale, plain=True),
-                    callback_data="stats_users:0",
-                    style=KeyboardButtonStyle.PRIMARY,
-                )
             ]
         )
     rows.append([close_btn(locale)])

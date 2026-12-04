@@ -78,7 +78,7 @@ def test_profile_lookup_failure_shows_the_unknown_label_not_the_id(
     async def _first_name(_uid: int, fallback: str) -> str:
         return fallback
 
-    monkeypatch.setattr(check_panels, "_resolve_user_info", _boom)
+    monkeypatch.setattr(check_panels, "resolve_user_info", _boom)
     monkeypatch.setattr(db.users_cache, "get_first_name", _first_name)
     monkeypatch.setattr(db.users_roles, "role_meta", _role_meta)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _none)

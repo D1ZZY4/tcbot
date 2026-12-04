@@ -12,7 +12,7 @@ import pytest
 
 from tcbot import database as db
 from tcbot.modules import check
-from tcbot.modules.helper.pipelines import check_panels
+from tcbot.modules.helper.pipelines import check_events, check_panels
 from tcbot.utils.i18n import Safe, code, t, user_ref
 
 
@@ -37,8 +37,8 @@ def test_ban_detail_db_failure_renders_retry_card(
     monkeypatch.setattr(db.bans_db, "get_ban", _boom)
 
     text, _markup = asyncio.run(check_panels.Check.ban_detail(2, "abc", None))
-    assert text == _expected_db_fail("abc")
-    assert text != _expected_not_found("abc")
+    assert _expected_db_fail("abc") in text
+    assert _expected_not_found("abc") not in text
 
 
 class _Query:
@@ -89,7 +89,7 @@ def test_ban_detail_genuine_miss_same_render(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(db.bans_db, "get_ban", _none)
 
     text, _markup = asyncio.run(check_panels.Check.ban_detail(2, "abc", None))
-    assert text == _expected_not_found("abc")
+    assert _expected_not_found("abc") in text
 
 
 def test_a_failed_counter_is_not_rendered_as_zero(
@@ -118,7 +118,7 @@ def test_a_failed_counter_is_not_rendered_as_zero(
     async def _zero(_uid: int) -> int:
         return 0
 
-    monkeypatch.setattr(check_panels, "_resolve_user_info", _info)
+    monkeypatch.setattr(check_panels, "resolve_user_info", _info)
     monkeypatch.setattr(db.users_roles, "role_meta", _meta)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _none)
@@ -145,7 +145,7 @@ def test_warns_by_group_titles_failure_renders_ids(
     async def _boom(ids: list[int]) -> object:
         raise RuntimeError("db blip")
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_events, "name", _fake_name)
     monkeypatch.setattr(db.warns_db, "user_warn_groups", _groups)
     monkeypatch.setattr(db.groups_db, "get_group_titles", _boom)
 
@@ -163,7 +163,7 @@ def test_warns_by_group_normal_titles_unaffected(
     async def _titles(ids: list[int]) -> dict[int, str]:
         return {111: "A Group"}
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_events, "name", _fake_name)
     monkeypatch.setattr(db.warns_db, "user_warn_groups", _groups)
     monkeypatch.setattr(db.groups_db, "get_group_titles", _titles)
 
@@ -180,5 +180,12 @@ def test_warns_by_group_db_failure_renders_retry_card(
     monkeypatch.setattr(db.warns_db, "user_warn_groups", _boom)
 
     text, _markup = asyncio.run(check_panels.Check.warns_by_group(2, None))
-    assert text == t("checking.warns.db_fail", None)
-    assert text != t("checking.warns.empty", None, user=Safe(user_ref(2, "Alice")))
+    assert t("checking.warns.db_fail", None) in text
+    assert (
+        t(
+            "checking.warns.empty_body",
+            None,
+            user=Safe(user_ref(2, "Alice")),
+        )
+        not in text
+    )

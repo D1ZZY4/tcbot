@@ -398,6 +398,17 @@ def test_centered_title_uses_a_borderless_one_cell_table() -> None:
     assert rendered == ('<table><tr><td align="center"><b>Stats</b></td></tr></table>')
 
 
+def test_page_title_centers_a_bold_title_and_community() -> None:
+    """Every stats and check panel shares one centered header shape."""
+    assert rich_format.page_title("Stats") == (
+        '<table><tr><td align="center"><b>Stats</b></td></tr></table>'
+    )
+    assert rich_format.page_title("Stats", community="TCF & Co") == (
+        '<table><tr><td align="center"><b>Stats</b> · '
+        "<b>TCF &amp; Co</b></td></tr></table>"
+    )
+
+
 def test_empty_data_rows_are_not_emitted() -> None:
     assert rich_table.table([], [[]]) == "<table bordered></table>"
     assert rich_table.table([], [[], ["a"]]) == (

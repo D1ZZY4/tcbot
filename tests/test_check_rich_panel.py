@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tcbot.modules.helper.pipelines import check_panels
+from tcbot.modules.helper.pipelines import check_events, check_panels
 from tcbot.utils.i18n import t
 
 
@@ -38,7 +38,7 @@ def _stub_profile_reads(monkeypatch: pytest.MonkeyPatch) -> None:
         return fallback
 
     monkeypatch.setattr(check_panels.db.users_cache, "get_first_name", _first_name)
-    monkeypatch.setattr(check_panels, "_resolve_user_info", _user_info)
+    monkeypatch.setattr(check_panels, "resolve_user_info", _user_info)
     monkeypatch.setattr(check_panels.db.users_roles, "role_meta", _role_meta)
     monkeypatch.setattr(check_panels.db.bans_db, "get_active_ban", _none)
     monkeypatch.setattr(check_panels.db.mutes_db, "get_active_mute", _none)
@@ -51,23 +51,24 @@ def _stub_profile_reads(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("locale", ("en-US", "id-ID"))
-def test_profile_is_heading_divider_and_two_tables(
+def test_profile_is_one_grouped_table(
     monkeypatch: pytest.MonkeyPatch, _stub_profile_reads: None, locale: str
 ) -> None:
-    """A reader sees two titled sections, each a divider and a table."""
+    """A reader sees one title and one table with identity and activity groups."""
     text, _markup = asyncio.run(
         check_panels.Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
     )
 
-    assert text.startswith("<h2>")
+    assert text.startswith("<table")
     assert t("checking.profile.title", locale, plain=True) in text
+    assert t("checking.profile.identity", locale, plain=True) in text
     assert t("checking.profile.activity", locale, plain=True) in text
-    assert text.count("<hr/>") == 2
+    assert "<hr/>" not in text
+    # * One title table and one grouped data table.
     assert text.count("<table") == 2
-    # * Headerless detail tables: the bold label is the column heading.
-    assert "<th>" not in text
-    assert "<td><b>" in text
-    # * The identity and counters are cells, not a flat list of paragraphs.
+    assert '<th colspan="2" align="center" valign="middle">' in text
+    # * Headerless detail rows: the bold label is the column heading.
+    assert '<td valign="middle"><b>' in text
     assert "<p>" not in text
     assert "<code>42</code>" in text
     assert "Alice" in text
@@ -82,7 +83,7 @@ def test_profile_username_is_escaped_once(
     async def _user_info(bot: Any, target_id: int) -> tuple[str, str | None]:
         return "Alice", "a&b<c>"
 
-    monkeypatch.setattr(check_panels, "_resolve_user_info", _user_info)
+    monkeypatch.setattr(check_panels, "resolve_user_info", _user_info)
     text, _markup = asyncio.run(
         check_panels.Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
     )
@@ -107,21 +108,22 @@ def test_warning_summary_uses_a_table(
     async def _titles(ids: list[int]) -> dict[int, str]:
         return {111: "A Group", 222: "B Group"}
 
-    monkeypatch.setattr(check_panels, "_name", _name)
+    monkeypatch.setattr(check_events, "name", _name)
     monkeypatch.setattr(check_panels.db.warns_db, "user_warn_groups", _groups)
     monkeypatch.setattr(check_panels.db.groups_db, "get_group_titles", _titles)
 
     text, _markup = asyncio.run(check_panels.Check.warns_by_group(42, locale))
 
-    assert text.startswith("<h2>")
+    assert text.startswith("<table")
+    assert t("checking.warns.title", locale, plain=True) in text
     assert t("checking.warns.table.group", locale, plain=True) in text
     assert t("checking.warns.table.count", locale, plain=True) in text
-    assert "<hr/>" in text
-    assert text.count("<table") == 1
+    assert t("checking.warns.header", locale, n=4, groups=2) in text
+    assert text.count("<table") == 2
     assert "A Group" in text
     assert "B Group" in text
-    assert "<p>" not in text
     assert "<li>" not in text
+    assert "<footer>" in text
 
 
 def test_recognition_note_needs_no_fresh_role_read(

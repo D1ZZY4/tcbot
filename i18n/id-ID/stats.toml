@@ -1,5 +1,5 @@
 # Stats help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in stats.py; only prose lives here.
+# Structure (order, labels) stays in stats_panels.py; only prose lives here.
 # Mini-markup only: `code` and *bold*, balanced and unnested.
 
 [help]
@@ -45,7 +45,7 @@ chats = "Chat Terhubung"
 users = "Pengguna"
 
 [main]
-title = "{community} *Statistik*"
+title = "Statistik"
 owner_unset = "Belum diatur"
 degraded = "Sebagian angka gagal dimuat; nilai yang terpengaruh ditandai tidak tersedia."
 unavailable = "Tidak tersedia"
@@ -69,18 +69,19 @@ chats = "Chat Terhubung"
 user = "Pengguna"
 id = "ID"
 username = "Username"
-last_seen = "Terakhir terlihat"
 group = "Grup"
 connected_by = "Dihubungkan oleh"
 reason = "Alasan"
 ban = "ID Ban"
 date = "Tanggal"
 time = "Waktu"
+last_seen_date = "Terakhir tanggal"
+last_seen_time = "Terakhir waktu"
 
 [roster]
 title = "Daftar Staf"
-subtitle = "{community} · {n} staf"
-subtitle_partial = "{community} · jumlah staf tidak tersedia"
+subtitle = "{n} staf"
+subtitle_partial = "jumlah staf tidak tersedia"
 owner = "Owner"
 admins = "Admin"
 developers = "Developer"
@@ -92,28 +93,10 @@ title = "Pengguna"
 empty_body = "Belum ada pengguna yang di-cache. Bot meng-cache pengguna saat melihat mereka di grup terhubung."
 footer = "Halaman {page}/{pages} · {n} total"
 
-[user_detail]
-title = "*Detail Pengguna*"
-name = "*Nama:* {user}"
-id = "ID: {id}"
-username = "Username: @{name}"
-username_none = "Username: -"
-last_name = "Nama belakang: {name}"
-first_seen = "Pertama terlihat: {date}"
-last_seen = "Terakhir terlihat: {date}"
-check_hint = "Pakai {command} untuk profil lengkap."
-
 [chats]
+title = "Chat Terhubung"
 empty_body = "Belum ada grup terhubung."
-header = "*Chat Terhubung* - {n} total - halaman {page}/{pages}"
-item = "{i}. {title} - {id}"
-
-[chat_detail]
-title = "*Detail Grup*"
-name = "Nama: {name}"
-chat_id = "*ID Chat:* {id}"
-connected_by = "Dihubungkan oleh: {user}"
-date = "Tanggal: {date}"
+footer = "Halaman {page}/{pages} · {n} total"
 
 [bans_view]
 title = "Ban Pengguna"
@@ -121,7 +104,8 @@ empty_body = "Tidak ada ban federasi aktif."
 footer = "Halaman {page}/{pages} · {n} total"
 
 [search]
-title = "*Cari Ban Pengguna*\n\nKirim nama atau ID pengguna di chat."
+title = "Cari Ban Pengguna"
+prompt = "Kirim nama atau ID pengguna di chat."
 results_title = "Hasil Pencarian"
 summary = "{n} ditemukan untuk {query}"
 empty_body = "Tidak ada ban federasi aktif yang cocok dengan {query}."

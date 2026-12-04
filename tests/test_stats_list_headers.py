@@ -84,19 +84,26 @@ def test_users_list_leads_with_heading_and_footer(
 ) -> None:
     _stub_users(monkeypatch)
     text, _btn = asyncio.run(PeopleViews.users_list(1, locale="en-US"))
-    assert text.startswith("<h2>Users</h2>")
+    assert text.startswith(
+        '<table><tr><td align="center"><b>Users</b> · '
+        "<b>Transsion Core Federation</b></td></tr></table>"
+    )
     assert "<table" in text
     assert "<footer>Page 1/1 · 1 total</footer>" in text
     # * First seen is not part of the compact list.
     assert "First seen" not in text
+    assert "Last date" in text
+    assert "Last time" in text
     assert "https://t.me/target" in text
 
 
 def test_chats_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_chats(monkeypatch)
     text, _btn = asyncio.run(ChatViews.chats_list(1, locale="en-US"))
-    assert text.startswith("<p>")
-    assert "<table" in text
+    assert text.startswith("<table")
+    assert "<b>Connected Chats</b>" in text
+    assert '<th align="center" valign="middle">Time</th>' in text
+    assert "<footer>Page 1/1 · 1 total</footer>" in text
 
 
 def test_chats_empty_state_leads_with_a_heading(
@@ -111,7 +118,8 @@ def test_chats_empty_state_leads_with_a_heading(
 
     text, _btn = asyncio.run(ChatViews.chats_list(1, locale="en-US"))
 
-    assert text.startswith("<h2>Connected Chats</h2>")
+    assert text.startswith("<table")
+    assert "<b>Connected Chats</b>" in text
     assert "<p>No connected groups yet.</p>" in text
 
 
@@ -120,8 +128,11 @@ def test_bans_list_leads_with_heading_and_footer(
 ) -> None:
     _stub_bans(monkeypatch, username="target")
     text, _btn = asyncio.run(BanViews.bans_list(1, locale="en-US"))
-    assert text.startswith("<h2>User Bans</h2>")
+    assert text.startswith("<table")
+    assert "<b>User Bans</b>" in text
     assert "<table" in text
+    assert '<th align="center" valign="middle">Time</th>' in text
+    assert '<td valign="top">spam</td>' in text
     assert "<footer>Page 1/1 · 1 total</footer>" in text
     assert "https://t.me/target" in text
     assert "tg://user?id=42" not in text
@@ -152,7 +163,8 @@ def test_search_results_lead_with_heading_and_summary(
     text, _btn = asyncio.run(
         SearchViews.search_results("target", results, locale="en-US")
     )
-    assert text.startswith("<h2>Search Results</h2>")
-    assert "1 found for target" in text
+    assert text.startswith("<table")
+    assert "<b>Search Results</b>" in text
+    assert "<p>1 found for target</p>" in text
     assert "<table" in text
     assert "https://t.me/target" in text

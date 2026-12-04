@@ -204,11 +204,12 @@ assembled text. Send, reply, edit, and log transports call `text_message()`,
 which sets `command_table=False` so a command-looking line in a notice is not
 mistaken for a help table.
 
-Key-value cards use richer structure directly. The ban detail card is an `h3`
-heading, a divider, and a compact striped table whose cells are marked raw so
-mentions and code spans stay live. That keeps identity, reason, ban id, and
-date scannable without a run of bullets. The appeal instruction prompt uses an
-`h2` heading, a rich checklist for its three required sections, and a
+Key-value cards use richer structure directly. The ban detail card is a centered
+title, an identity table, the reason as a quote credited to the moderator, and a
+notes table with the ban id, status, date, and time; cells are marked raw so
+mentions and code spans stay live. That keeps identity, reason, and the record
+metadata scannable without a run of bullets. The appeal instruction prompt uses
+an `h2` heading, a rich checklist for its three required sections, and a
 preformatted example block.
 
 ## Tables and lists
@@ -273,11 +274,13 @@ User-facing wording comes from `t()` in `utils/i18n.py`, which owns the `Safe`
 marker and the shared markup helpers `esc`, `bold`, `italic`, `underline`,
 `strike`, `code`, `pre`, `link`, `user_ref`, and `safe_username`. Catalogs use
 one style convention: `` `code` `` for commands and IDs, `*bold*` for field
-labels, and `~italic~` for short secondary qualifiers. Titles use `heading()`
-at the panel boundary, and a divider separates content from any keyboard.
+labels, and `~italic~` for short secondary qualifiers. Stats and check panels
+open with `page_title(title, community=...)`, a centered bold
+`Title · Community` line built by `rich/formats.py`; help pages keep
+`heading()`. A divider separates content from any keyboard.
 Rich HTML escaping for button labels and attributes is `esc()` in
 `rich/style.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`
-(`heading`, `paragraph`, `quote` with an optional author, `pull_quote`,
+(`heading`, `centered_text`, `page_title`, `paragraph`, `quote` with an optional author, `pull_quote`,
 `highlight` with an optional author, `code`, `pre`, `footnote`,
 `footnote_ref`, `divider`, `footer`, `anchor`, `math`, `math_block`,
 `time_tag`, `emoji`), `rich/style.py` (`bold`, `italic`, `underline`, `strike`,

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import check_panels
+from tcbot.modules.helper.pipelines import check_common, check_events, check_panels
 
 
 async def _fake_name(uid: int) -> str:
@@ -60,7 +60,7 @@ def test_ban_list_render_passes_skip_limit(
     async def _count(user_id: int) -> int:
         return 23
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_common, "name", _fake_name)
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
@@ -70,24 +70,27 @@ def test_ban_list_render_passes_skip_limit(
     assert "page 3/5" in text
 
 
-def test_ban_list_render_uses_rich_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A multiline list must not be sent as raw newlines to the rich transport."""
+def test_ban_list_render_uses_a_record_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ban history is one table with a numbered row per record."""
     fake_db = _SliceDB([_ban_doc("b1")])
 
     async def _count(user_id: int) -> int:
         return 1
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_common, "name", _fake_name)
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
     text, _markup = asyncio.run(check_panels.Check.bans_list(42, 0, None))
 
-    assert "<p>" in text
-    # * One record is one paragraph: its number, status, date/time, and reason
-    # * stay together through <br/> instead of a renumbered list.
-    assert "<br/>" in text
-    assert "\n" not in text
+    assert "<table" in text
+    assert '<td align="center" valign="middle"><b>1</b></td>' in text
+    assert "<code>b1</code>" in text
+    assert "<mark>Active</mark>" in text
+    assert "spam" in text
+    assert '<th align="center" valign="middle">Date</th>' in text
+    assert '<th align="center" valign="middle">Time</th>' in text
+    assert "<footer>1 total · page 1/1</footer>" in text
 
 
 def test_ban_list_render_clamps_out_of_range_page(
@@ -98,7 +101,7 @@ def test_ban_list_render_clamps_out_of_range_page(
     async def _count(user_id: int) -> int:
         return 3
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_common, "name", _fake_name)
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
@@ -116,7 +119,7 @@ def test_ban_list_render_count_fail_falls_back(
     async def _boom(user_id: int) -> int:
         raise RuntimeError("count down")
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_common, "name", _fake_name)
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _boom)
 
@@ -147,7 +150,7 @@ def test_kick_list_marks_a_failed_delivery(
     async def _count(user_id: int) -> int:
         return 1
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_common, "name", _fake_name)
     monkeypatch.setattr(db.kicks_db, "user_kicks", _fetch)
     monkeypatch.setattr(db.kicks_db, "user_kick_count", _count)
     monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)
@@ -155,7 +158,76 @@ def test_kick_list_marks_a_failed_delivery(
 
     text, _markup = asyncio.run(check_panels.Check.kicks_list(42, 0, None))
 
+    assert "<details>" in text
+    assert "<b>1. Group</b>" in text
     assert "did not complete" in text
+    assert "<mark>Pending</mark>" in text
+
+
+def test_mute_list_renders_duration_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mute history renders one expandable card per record with its duration."""
+    rows = [
+        {
+            "timestamp": None,
+            "actor_user_id": 7,
+            "reason": "spam",
+            "chat_id": 22,
+            "requested_duration_secs": 259200,
+            "duration_secs": 259200,
+        }
+    ]
+
+    async def _fetch(
+        user_id: int, *, skip: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        return rows
+
+    async def _count(user_id: int) -> int:
+        return 1
+
+    monkeypatch.setattr(check_common, "name", _fake_name)
+    monkeypatch.setattr(db.mutes_db, "user_mutes", _fetch)
+    monkeypatch.setattr(db.mutes_db, "user_mute_count", _count)
+    monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)
+    monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
+
+    text, _markup = asyncio.run(check_panels.Check.mutes_list(42, 0, None))
+
+    assert "<details>" in text
+    assert "<b>1. Group</b>" in text
+    assert "<code>" in text
+    assert "Duration" in text
+    assert "<footer>1 total · page 1/1</footer>" in text
+
+
+def test_appeal_list_marks_pending_and_bolds_approved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pending appeals stay marked; an approved appeal is bold, not italic."""
+    rows = [
+        {**_ban_doc("b1"), "is_active": True},
+        {**_ban_doc("b2"), "is_active": False},
+    ]
+
+    async def _fetch(
+        user_id: int, *, skip: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        return rows
+
+    async def _count(user_id: int) -> int:
+        return 2
+
+    monkeypatch.setattr(check_common, "name", _fake_name)
+    monkeypatch.setattr(db.bans_db, "user_appealable_bans", _fetch)
+    monkeypatch.setattr(db.bans_db, "user_appeal_count", _count)
+
+    text, _markup = asyncio.run(check_panels.Check.appeals_list(42, 0, None))
+
+    assert "<mark>Pending</mark>" in text
+    assert "<b>Approved</b>" in text
+    assert "<i>Approved</i>" not in text
 
 
 def test_warns_in_group_uses_server_side_page(
@@ -190,7 +262,7 @@ def test_warns_in_group_uses_server_side_page(
     async def _count(user_id: int, chat_id: int) -> int:
         return 8
 
-    monkeypatch.setattr(check_panels, "_name", _fake_name)
+    monkeypatch.setattr(check_events, "name", _fake_name)
     monkeypatch.setattr(db.warns_db, "warn_count", _count)
     monkeypatch.setattr(db.warns_db, "get_warns", _get_warns)
     monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)

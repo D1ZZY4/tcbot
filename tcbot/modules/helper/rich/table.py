@@ -77,6 +77,7 @@ def table(
     title: str | None = None,
     raw_cells: bool = False,
     raw_headers: bool = False,
+    default_valign: str | None = None,
 ) -> str:
     """Render a table.
 
@@ -89,8 +90,11 @@ def table(
     escaped unless ``raw_headers`` is set or the header is an explicit
     ``TableCell(raw=True)``: a header is catalog text far more often than it
     is markup, and escaping it twice is easier to notice than shipping a raw
-    ampersand that breaks the whole table.
+    ampersand that breaks the whole table. ``default_valign`` is applied to
+    cells without an explicit vertical alignment, so a panel states its row
+    alignment once instead of repeating it on every cell.
     """
+    fallback_valign = default_valign if default_valign in _VALIGNMENTS else None
 
     def render(value: str | TableCell, default_tag: str, *, raw_default: bool) -> str:
         if isinstance(value, TableCell):
@@ -102,12 +106,13 @@ def table(
                 attrs += f' rowspan="{int(value.rowspan)}"'
             if value.align in _ALIGNMENTS:
                 attrs += f' align="{value.align}"'
-            if value.valign in _VALIGNMENTS:
-                attrs += f' valign="{value.valign}"'
+            valign = value.valign if value.valign in _VALIGNMENTS else fallback_valign
+            if valign:
+                attrs += f' valign="{valign}"'
             content = value.text
         else:
             tag = default_tag
-            attrs = ""
+            attrs = f' valign="{fallback_valign}"' if fallback_valign else ""
             content = value
         keep_markup = raw_default or (isinstance(value, TableCell) and value.raw)
         text = str(content) if keep_markup else esc(content)

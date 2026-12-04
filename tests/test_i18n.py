@@ -114,6 +114,7 @@ _DYNAMIC_KEY_PREFIXES = (
     "admins.error.",
     "banning.applied.",
     "checking.appeals_list.",
+    "checking.ban_info.table.",
     "checking.bans.",
     "checking.events.",
     "checking.profile.table.",

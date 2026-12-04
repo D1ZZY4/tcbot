@@ -2,13 +2,12 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Comprehensive user-profile view for /check: bans, warns, kicks, mutes, appeals."""
+"""Profile and federation-record views for the /check command."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pyrogram import Client
 from pyrogram.types import InlineKeyboardMarkup
@@ -18,35 +17,32 @@ from tcbot.modules.helper.ban_info import build_ban_detail
 from tcbot.modules.helper.buttons import (
     back_to_module_btn,
     check_back_markup,
-    check_back_row,
-    check_paged_markup,
     check_profile_btn,
-    check_warn_groups_btn,
-    check_warns_back_row,
     detail_btn,
-    nav_row,
     paged_drill_btn,
 )
-from tcbot.modules.helper.extraction import (
-    identity_needs_refresh,
-    launch_identity_refresh,
-)
 from tcbot.modules.helper.identity import recognition_note
-from tcbot.modules.helper.rich.block import blocks
-from tcbot.modules.helper.rich.formats import divider, footer, heading
-from tcbot.modules.helper.rich.style import truncate
-from tcbot.modules.helper.rich.table import table
-from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, code, esc, italic, t, user_ref
-from tcbot.utils.logger import get_logger
-from tcbot.utils.pagination import clamp_page
-from tcbot.utils.time_and_date import (
-    date_or_unknown,
-    fmt_date,
-    fmt_duration,
-    fmt_time,
-    time_or_unknown,
+from tcbot.modules.helper.pipelines.check_common import (
+    BAN_LIST_REASON_LEN,
+    PAGE_SIZE,
+    StatusEmphasis,
+    appeal_ts,
+    ban_ts,
+    caveat_footer,
+    paged_records,
+    panel_title,
+    reason_markup,
+    record_footer,
+    resolve_user_info,
+    status_markup,
 )
+from tcbot.modules.helper.pipelines.check_events import CheckEventsMixin
+from tcbot.modules.helper.rich.formats import highlight, paragraph
+from tcbot.modules.helper.rich.table import TableCell, table, table_cell
+from tcbot.utils.dispatch import throw_if_cancelled
+from tcbot.utils.i18n import Safe, bold, code, italic, t, user_ref
+from tcbot.utils.logger import get_logger
+from tcbot.utils.time_and_date import fmt_date, fmt_time
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -56,62 +52,9 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# ───────────────────────── Shared helpers ───────────────────────── #
-
-
-_PAGE_SIZE = 5
-_REASON_PREVIEW_LEN = 80
-_BAN_LIST_REASON_LEN = 60
+# * Detail buttons hold three per row so a long ban history keeps a compact
+# * numbered grid above its Prev/Next row.
 _BTNS_PER_ROW = 3
-
-
-async def _resolve_user_info(bot: Client, target_id: int) -> tuple[str, str | None]:
-    """Return display name instantly from cache; refresh in background."""
-    try:
-        doc = await db.users_cache.get_user(target_id)
-    except Exception as exc:
-        log.debug("_resolve_user_info cache read failed for %d: %s", target_id, exc)
-        doc = None
-    if doc:
-        fname = doc.get("first_name") or ""
-        uname = doc.get("username") or None
-    else:
-        fname, uname = "", None
-    # * A stored numeric fallback is not a name. Clearing it lets the view
-    # * render the localized unknown label while the background refresh
-    # * repairs the profile for the next read.
-    if db.users_cache.is_placeholder_name(fname):
-        fname = ""
-    if identity_needs_refresh(doc):
-        launch_identity_refresh(bot, target_id)
-    return fname, uname
-
-
-def _maybe_caveat(text: str, locale: str | None, *, failed: bool) -> str:
-    """Append the incomplete-counters note when a count read failed."""
-    if failed:
-        text += f"\n\n{t('checking.profile.caveat', locale)}"
-    return text
-
-
-async def _name(uid: int) -> str:
-    """Fast cache-only name lookup; an unknown name is an empty value."""
-    return await db.users_cache.get_first_name(uid, "")
-
-
-async def _async_const(value: Any) -> Any:
-    """Wrap a constant so gather() can mix it with awaits."""
-    return value
-
-
-def _ban_ts(ban: dict[str, Any], locale: str | None = None) -> tuple[str, str]:
-    ts = ban.get("timestamp")
-    return date_or_unknown(ts, locale), time_or_unknown(ts, locale)
-
-
-def _appeal_ts(ban: dict[str, Any], locale: str | None = None) -> tuple[str, str]:
-    ts = ban.get("appeal_submitted_at") or ban.get("timestamp")
-    return date_or_unknown(ts, locale), time_or_unknown(ts, locale)
 
 
 # ────────────────────────── Profile view ────────────────────────── #
@@ -131,7 +74,7 @@ class CheckProfileMixin:
     ) -> tuple[str, InlineKeyboardMarkup]:
         """Build the top-level profile view: identity plus counts."""
         _reads: list[Any] = [
-            _resolve_user_info(bot, target_id),
+            resolve_user_info(bot, target_id),
             db.users_roles.role_meta(target_id),
             db.bans_db.get_active_ban(target_id),
             db.mutes_db.get_active_mute(target_id),
@@ -186,7 +129,7 @@ class CheckProfileMixin:
         mute_total = count_or_unknown(9)
         if isinstance(r_user_info, BaseException):
             log.error(
-                "_resolve_user_info failed for %d: %s",
+                "resolve_user_info failed for %d: %s",
                 target_id,
                 r_user_info,
                 exc_info=r_user_info,
@@ -226,30 +169,35 @@ class CheckProfileMixin:
         if ban_failed:
             active_part = t("checking.profile.unknown", locale)
         elif active_ban_doc:
-            active_part = t(
-                "checking.profile.yes_ban",
-                locale,
-                ban=Safe(
-                    code(
-                        active_ban_doc.get("ban_id", "")
-                        if isinstance(active_ban_doc, dict)
-                        else ""
-                    )
-                ),
+            ban_id = (
+                str(active_ban_doc.get("ban_id", ""))
+                if isinstance(active_ban_doc, dict)
+                else ""
+            )
+            active_part = (
+                f"{highlight(t('checking.profile.yes', locale, plain=True))} "
+                f"{code(ban_id)}"
             )
         else:
-            active_part = t("checking.profile.no", locale)
+            active_part = italic(t("checking.profile.no", locale, plain=True))
         if mute_failed:
             active_mute_part = t("checking.profile.unknown", locale)
+        elif active_mute:
+            active_mute_part = highlight(t("checking.profile.yes", locale, plain=True))
         else:
-            active_mute_part = (
-                t("checking.profile.yes", locale)
-                if active_mute
-                else t("checking.profile.no", locale)
-            )
+            active_mute_part = italic(t("checking.profile.no", locale, plain=True))
 
         def label(key: str) -> str:
             return bold(t(f"checking.profile.table.{key}", locale, plain=True))
+
+        def group_header(label_key: str) -> TableCell:
+            return table_cell(
+                bold(t(label_key, locale, plain=True)),
+                header=True,
+                colspan=2,
+                align="center",
+                raw=True,
+            )
 
         uname_value = (
             t("checking.profile.table.username_value", locale, name=uname)
@@ -257,7 +205,8 @@ class CheckProfileMixin:
             else t("checking.profile.username_none", locale, plain=True)
         )
         unknown = t("common.action.unknown_user", locale, plain=True)
-        identity_rows: list[list[str]] = [
+        identity_rows: list[list[str | TableCell]] = [
+            [group_header("checking.profile.identity")],
             [
                 label("name"),
                 Safe(user_ref(target_id, fname or unknown, uname)),
@@ -266,22 +215,36 @@ class CheckProfileMixin:
             [label("username"), Safe(uname_value)],
             [label("role"), Safe(bold(role_label))],
         ]
+        # * The assignment rows keep one fixed position so the card layout does
+        # * not shift with role availability; a missing value renders unknown.
         if role and role != "owner" and role_by_id:
             by_name = await db.users_cache.get_first_name(role_by_id, "")
-            identity_rows.append(
-                [
-                    label("assigned_by"),
-                    Safe(user_ref(role_by_id, by_name or unknown)),
-                ]
-            )
-        if role and role != "owner" and role_at:
-            identity_rows.append(
-                [
-                    label("assigned_at"),
-                    Safe(f"{fmt_date(role_at)} | {fmt_time(role_at)}"),
-                ]
-            )
-        activity_rows: list[list[str]] = [
+            assigned_by = Safe(user_ref(role_by_id, by_name or unknown))
+        else:
+            assigned_by = Safe(t("checking.profile.unknown", locale))
+        identity_rows.append([label("assigned_by"), assigned_by])
+        identity_rows.append(
+            [
+                label("assigned_at_date"),
+                Safe(
+                    fmt_date(role_at)
+                    if role_at
+                    else t("checking.profile.unknown", locale)
+                ),
+            ]
+        )
+        identity_rows.append(
+            [
+                label("assigned_at_time"),
+                Safe(
+                    fmt_time(role_at)
+                    if role_at
+                    else t("checking.profile.unknown", locale)
+                ),
+            ]
+        )
+        activity_rows: list[list[str | TableCell]] = [
+            [group_header("checking.profile.activity")],
             [label("active_ban"), Safe(active_part)],
             [label("active_mute"), Safe(active_mute_part)],
             [label("total_bans"), str(ban_total)],
@@ -301,19 +264,21 @@ class CheckProfileMixin:
             [label("mutes"), str(mute_total)],
             [label("appeals"), str(appeal_total)],
         ]
-        blocks_out = [
-            heading(t("checking.profile.title", locale, plain=True), 2),
-            divider(),
-            table([], identity_rows, raw_cells=True, compact=True, striped=True),
-            heading(t("checking.profile.activity", locale, plain=True), 2),
-            divider(),
-            table([], activity_rows, raw_cells=True, compact=True, striped=True),
-        ]
+        body = table(
+            [],
+            [*identity_rows, *activity_rows],
+            raw_cells=True,
+            compact=True,
+            striped=True,
+            default_valign="middle",
+        )
+        parts = [panel_title(locale, "checking.profile.title")]
         if identity_note:
-            blocks_out.insert(0, identity_note)
+            parts.append(paragraph(identity_note))
+        parts.append(body)
         if counts_failed:
-            blocks_out.append(footer(t("checking.profile.caveat", locale, plain=True)))
-        return "\n".join(blocks_out), check_profile_btn(
+            parts.append(caveat_footer(locale))
+        return "\n".join(parts), check_profile_btn(
             target_id,
             ban_total=ban_total,
             appeal_total=appeal_total,
@@ -345,7 +310,8 @@ class CheckBansMixin:
             nav_prefix="check_bans",
             active_key="active",
             inactive_key="inactive",
-            ts=_ban_ts,
+            active_emphasis="mark",
+            ts=ban_ts,
             show_reason=True,
         )
 
@@ -364,16 +330,20 @@ class CheckBansMixin:
                 locale,
                 ban=Safe(code(ban_id)),
             )
-            return blocks(text), back_to_module_btn(f"check_bans:{target_id}:0", locale)
+            return paragraph(text), back_to_module_btn(
+                f"check_bans:{target_id}:0", locale
+            )
         if not ban or ban.get("target_user_id") != target_id:
             text = t(
                 "checking.bans.not_found",
                 locale,
                 ban=Safe(code(ban_id)),
             )
-            return blocks(text), back_to_module_btn(f"check_bans:{target_id}:0", locale)
+            return paragraph(text), back_to_module_btn(
+                f"check_bans:{target_id}:0", locale
+            )
         text, proof_link = await build_ban_detail(ban, locale=locale)
-        return blocks(text), detail_btn(
+        return text, detail_btn(
             back_callback=f"check_bans:{target_id}:0",
             proof_link=proof_link,
             appeal_link=ban.get("appeal_link"),
@@ -395,71 +365,10 @@ class CheckBansMixin:
             nav_prefix="check_appeals",
             active_key="pending",
             inactive_key="approved",
-            ts=_appeal_ts,
+            active_emphasis="mark",
+            inactive_emphasis="bold",
+            ts=appeal_ts,
         )
-
-
-class _PagedRecords(NamedTuple):
-    """One page of per-user records with the paging state that produced it."""
-
-    records: list[Any]
-    total: int
-    total_pages: int
-    page: int
-    display_name: str
-    count_failed: bool
-    fetch_failed: bool
-
-
-async def _paged_records(
-    target_id: int,
-    page: int,
-    *,
-    db_call: Callable[..., Awaitable[list[Any]]],
-    count_call: Callable[[int], Awaitable[int]],
-    log_label: str,
-) -> _PagedRecords:
-    """Fetch one page of per-user records together with its total count.
-
-    Single owner for the paging prologue every drill-down list shares: the
-    count and the display name resolve in parallel, the page fetch follows
-    because it needs the page number the count produces, and a failed count
-    falls back to the fetched row count so a partial outage still renders
-    the rows that could be read.
-    """
-    total, display_name = await asyncio.gather(
-        count_call(target_id),
-        _name(target_id),
-        return_exceptions=True,
-    )
-    throw_if_cancelled((total, display_name))
-    if isinstance(display_name, BaseException):
-        display_name = ""
-    if isinstance(total, BaseException) or not isinstance(total, int):
-        total = 0
-        count_failed = True
-    else:
-        count_failed = False
-    total_pages, page = clamp_page(total, page, _PAGE_SIZE)
-    try:
-        records = await db_call(target_id, skip=page * _PAGE_SIZE, limit=_PAGE_SIZE)
-        fetch_failed = False
-    except Exception:
-        log.exception("check_panels %s list fetch failed for %d", log_label, target_id)
-        records = []
-        fetch_failed = True
-    if count_failed:
-        total = len(records)
-        total_pages, _ = clamp_page(total, page, _PAGE_SIZE)
-    return _PagedRecords(
-        records=records,
-        total=total,
-        total_pages=total_pages,
-        page=page,
-        display_name=display_name,
-        count_failed=count_failed,
-        fetch_failed=fetch_failed,
-    )
 
 
 async def _ban_list_render(
@@ -473,11 +382,13 @@ async def _ban_list_render(
     nav_prefix: str,
     active_key: str,
     inactive_key: str,
+    active_emphasis: StatusEmphasis,
+    inactive_emphasis: StatusEmphasis = "italic",
     ts: Callable[..., tuple[str, str]],
     show_reason: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Shared paginated ban/appeal list renderer."""
-    paged = await _paged_records(
+    """Render one paginated ban or appeal table with numbered detail buttons."""
+    paged = await paged_records(
         target_id,
         page,
         db_call=db_call,
@@ -487,12 +398,14 @@ async def _ban_list_render(
     total, total_pages, page = paged.total, paged.total_pages, paged.page
     display_name, count_failed = paged.display_name, paged.count_failed
     chunk = paged.records
+    heading = panel_title(locale, f"checking.{key_prefix}.title")
     if not chunk:
         if count_failed or paged.fetch_failed:
-            text = t("checking.warns.db_fail", locale)
-            return blocks(text), check_back_markup(target_id, locale)
-        text = t(
-            f"checking.{key_prefix}.empty",
+            return "\n".join(
+                (heading, paragraph(t("checking.warns.db_fail", locale)))
+            ), check_back_markup(target_id, locale)
+        body = t(
+            f"checking.{key_prefix}.empty_body",
             locale,
             user=Safe(
                 user_ref(
@@ -501,61 +414,86 @@ async def _ban_list_render(
                 )
             ),
         )
-        return blocks(
-            _maybe_caveat(text, locale, failed=count_failed)
-        ), check_back_markup(target_id, locale)
-    lines = [
-        t(
-            f"checking.{key_prefix}.header",
-            locale,
-            n=total,
-            page=page + 1,
-            pages=total_pages,
-        )
-        + "\n"
+        parts = [heading, paragraph(body)]
+        if count_failed:
+            parts.append(caveat_footer(locale))
+        return "\n".join(parts), check_back_markup(target_id, locale)
+    headers: list[str | TableCell] = [
+        table_cell(
+            t("checking.table.number", locale, plain=True),
+            header=True,
+            align="center",
+        ),
+        table_cell(
+            t("checking.table.ban", locale, plain=True), header=True, align="center"
+        ),
+        table_cell(
+            t("checking.table.status", locale, plain=True), header=True, align="center"
+        ),
     ]
+    if show_reason:
+        headers.append(
+            table_cell(t("checking.table.reason", locale, plain=True), header=True)
+        )
+    headers.append(
+        table_cell(
+            t("checking.table.date", locale, plain=True), header=True, align="center"
+        )
+    )
+    headers.append(
+        table_cell(
+            t("checking.table.time", locale, plain=True), header=True, align="center"
+        )
+    )
     items: list[tuple[str, str]] = []
-    base_idx = page * _PAGE_SIZE
+    base_idx = page * PAGE_SIZE
+    rows: list[list[str | TableCell]] = []
     for i, ban in enumerate(chunk, start=1):
-        status_key = active_key if ban.get("is_active") else inactive_key
-        status = t(f"checking.{key_prefix}.{status_key}", locale)
-        item_kwargs: dict[str, Any] = {
-            "i": base_idx + i,
-            "status": Safe(status),
-            "ban": Safe(code(ban.get("ban_id", ""))),
-        }
-        item_date, item_time = ts(ban, locale)
-        item_kwargs["date"] = Safe(item_date)
-        item_kwargs["time"] = Safe(item_time)
+        row: list[str | TableCell] = [
+            table_cell(bold(str(base_idx + i)), align="center", raw=True),
+            table_cell(
+                code(str(ban.get("ban_id") or "-")),
+                align="center",
+                raw=True,
+            ),
+            table_cell(
+                status_markup(
+                    key_prefix,
+                    is_active=bool(ban.get("is_active")),
+                    locale=locale,
+                    active_key=active_key,
+                    inactive_key=inactive_key,
+                    active_emphasis=active_emphasis,
+                    inactive_emphasis=inactive_emphasis,
+                ),
+                raw=True,
+            ),
+        ]
         if show_reason:
-            stored_reason = ban.get("reason", None)
-            # * The fallback catalog value already carries rich italic markup;
-            # * rendering it in plain mode would show the literal tilde markers.
-            reason_short = (
-                Safe(
-                    italic(
-                        truncate(
-                            str(stored_reason).replace("\n", " "),
-                            _BAN_LIST_REASON_LEN,
-                        )
-                    )
+            row.append(
+                table_cell(
+                    reason_markup(ban.get("reason"), locale, BAN_LIST_REASON_LEN),
+                    raw=True,
                 )
-                if stored_reason is not None
-                else Safe(t("checking.events.no_reason", locale))
             )
-            item_kwargs["reason"] = reason_short
-        lines.append(t(f"checking.{key_prefix}.item", locale, **item_kwargs))
+        item_date, item_time = ts(ban, locale)
+        row.append(table_cell(item_date, align="center"))
+        row.append(table_cell(item_time, align="center"))
+        rows.append(row)
         items.append(
             (
                 str(base_idx + i),
                 f"check_ban_item:{target_id}:{ban.get('ban_id', '')}",
             )
         )
-    return blocks(
-        _maybe_caveat(
-            "\n".join(lines), locale, failed=count_failed or paged.fetch_failed
-        )
-    ), paged_drill_btn(
+    parts = [
+        heading,
+        table(headers, rows, compact=True, striped=True, default_valign="middle"),
+        record_footer(locale, total=total, page=page + 1, total_pages=total_pages),
+    ]
+    if count_failed or paged.fetch_failed:
+        parts.append(caveat_footer(locale))
+    return "\n".join(parts), paged_drill_btn(
         items,
         page=page,
         total_pages=total_pages,
@@ -564,356 +502,6 @@ async def _ban_list_render(
         per_row=_BTNS_PER_ROW,
         locale=locale,
     )
-
-
-# ───────────────────── Warn, kick, mute lists ───────────────────── #
-
-
-class CheckEventsMixin:
-    """Warn, kick, and mute drill-down builders."""
-
-    @classmethod
-    async def warns_by_group(
-        cls, target_id: int, locale: str | None = None
-    ) -> tuple[str, InlineKeyboardMarkup]:
-        """List groups where the user has warnings plus drill-in buttons."""
-        groups, display_name = await asyncio.gather(
-            db.warns_db.user_warn_groups(target_id),
-            _name(target_id),
-            return_exceptions=True,
-        )
-        throw_if_cancelled((groups, display_name))
-        if isinstance(groups, BaseException):
-            text = t("checking.warns.db_fail", locale)
-            return blocks(text), check_back_markup(target_id, locale)
-        if isinstance(display_name, BaseException):
-            display_name = ""
-        if not groups:
-            text = t(
-                "checking.warns.empty",
-                locale,
-                user=Safe(
-                    user_ref(
-                        target_id,
-                        display_name
-                        or t("common.action.unknown_user", locale, plain=True),
-                    )
-                ),
-            )
-            return blocks(text), check_back_markup(target_id, locale)
-        try:
-            titles = await db.groups_db.get_group_titles([cid for cid, _ in groups])
-        except Exception as exc:
-            log.debug("Group titles fallback for check view: %s", exc)
-            titles = {}
-        total = sum(c for _, c in groups)
-        warn_groups: list[tuple[str, int, int]] = []
-        rows: list[list[str]] = []
-        for cid, count in groups:
-            title = titles.get(cid) or str(cid)
-            rows.append([Safe(esc(title)), Safe(bold(str(count)))])
-            warn_groups.append((title, count, cid))
-        text = (
-            heading(
-                t(
-                    "checking.warns.header",
-                    locale,
-                    plain=True,
-                    n=total,
-                    groups=len(groups),
-                ),
-                2,
-            )
-            + "\n"
-            + divider()
-            + "\n"
-            + table(
-                [
-                    t("checking.warns.table.group", locale, plain=True),
-                    t("checking.warns.table.count", locale, plain=True),
-                ],
-                rows,
-                raw_cells=True,
-                compact=True,
-                striped=True,
-            )
-        )
-        return text, check_warn_groups_btn(target_id, warn_groups, locale=locale)
-
-    @classmethod
-    async def warns_in_group(
-        cls,
-        target_id: int,
-        chat_id: int,
-        page: int,
-        locale: str | None = None,
-    ) -> tuple[str, InlineKeyboardMarkup]:
-        """Paginated list of individual warnings inside one chat."""
-        count, titles = await asyncio.gather(
-            db.warns_db.warn_count(target_id, chat_id),
-            db.groups_db.get_group_titles([chat_id]),
-            return_exceptions=True,
-        )
-        throw_if_cancelled((count, titles))
-        if isinstance(titles, BaseException):
-            titles = {}
-        if isinstance(count, BaseException) or not isinstance(count, int):
-            count = 0
-            count_failed = True
-        else:
-            count_failed = False
-        total_pages, page = clamp_page(count, page, _PAGE_SIZE)
-        try:
-            warns = await db.warns_db.get_warns(
-                target_id,
-                chat_id,
-                skip=page * _PAGE_SIZE,
-                limit=_PAGE_SIZE,
-                newest_first=True,
-            )
-            warns_failed = False
-        except Exception:
-            log.exception(
-                "check_panels warns_in_group fetch failed for %d/%d", target_id, chat_id
-            )
-            warns = []
-            warns_failed = True
-        if count_failed:
-            count = len(warns)
-            total_pages, _ = clamp_page(count, page, _PAGE_SIZE)
-        title = titles.get(chat_id) or str(chat_id)
-        if not warns:
-            text = t("checking.warns.in_empty", locale, title=title)
-            return blocks(
-                _maybe_caveat(text, locale, failed=count_failed or warns_failed)
-            ), check_paged_markup(None, check_warns_back_row(target_id, locale))
-        admin_ids = [w.get("actor_user_id", 0) for w in warns if w.get("actor_user_id")]
-        admin_name_map = (
-            await db.users_cache.get_first_names_batch(admin_ids) if admin_ids else {}
-        )
-        lines = [
-            t(
-                "checking.warns.in_header",
-                locale,
-                title=title,
-                n=count,
-                page=page + 1,
-                pages=total_pages,
-            )
-            + "\n"
-        ]
-        base_idx = page * _PAGE_SIZE
-        for i, w in enumerate(warns, start=1):
-            raw_ts = w.get("timestamp")
-            date_s = date_or_unknown(raw_ts, locale)
-            time_s = time_or_unknown(raw_ts, locale)
-            stored_reason = w.get("reason", None)
-            reason_short = (
-                Safe(
-                    italic(
-                        truncate(
-                            str(stored_reason).replace("\n", " "),
-                            _REASON_PREVIEW_LEN,
-                        )
-                    )
-                )
-                if stored_reason is not None
-                else Safe(t("checking.events.no_reason", locale))
-            )
-            admin_id = w.get("actor_user_id", 0)
-            admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
-            admin_name = admin_name_map.get(admin_id, "")
-            lines.append(
-                t(
-                    "checking.warns.in_item",
-                    locale,
-                    i=base_idx + i,
-                    date=Safe(date_s),
-                    time=Safe(time_s),
-                    reason=reason_short,
-                    admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
-                )
-            )
-        nav = nav_row(
-            page, total_pages, f"check_warn_chat:{target_id}:{chat_id}", locale
-        )
-        return blocks(
-            _maybe_caveat("\n".join(lines), locale, failed=count_failed)
-        ), check_paged_markup(nav, check_warns_back_row(target_id, locale))
-
-    @classmethod
-    async def kicks_list(
-        cls, target_id: int, page: int, locale: str | None = None
-    ) -> tuple[str, InlineKeyboardMarkup]:
-        """Paginated list of every kick record."""
-        return await _per_chat_event_list(
-            target_id,
-            page,
-            heading_key="kicks_heading",
-            lower_key="kicks_lower",
-            db_call=db.kicks_db.user_kicks,
-            count_call=db.kicks_db.user_kick_count,
-            cb_prefix=f"check_kicks:{target_id}",
-            show_status=True,
-            locale=locale,
-        )
-
-    @classmethod
-    async def mutes_list(
-        cls, target_id: int, page: int, locale: str | None = None
-    ) -> tuple[str, InlineKeyboardMarkup]:
-        """Paginated list of every mute record."""
-        return await _per_chat_event_list(
-            target_id,
-            page,
-            heading_key="mutes_heading",
-            lower_key="mutes_lower",
-            db_call=db.mutes_db.user_mutes,
-            count_call=db.mutes_db.user_mute_count,
-            cb_prefix=f"check_mutes:{target_id}",
-            show_duration=True,
-            locale=locale,
-        )
-
-
-async def _per_chat_event_list(
-    target_id: int,
-    page: int,
-    *,
-    heading_key: str,
-    lower_key: str,
-    db_call: Callable[..., Awaitable[list[Any]]],
-    count_call: Callable[[int], Awaitable[int]],
-    cb_prefix: str,
-    show_duration: bool = False,
-    show_status: bool = False,
-    locale: str | None = None,
-) -> tuple[str, InlineKeyboardMarkup]:
-    """Shared renderer for kicks/mutes lists."""
-    paged = await _paged_records(
-        target_id,
-        page,
-        db_call=db_call,
-        count_call=count_call,
-        log_label=cb_prefix,
-    )
-    total, total_pages, page = paged.total, paged.total_pages, paged.page
-    display_name, count_failed = paged.display_name, paged.count_failed
-    records = paged.records
-    if not records:
-        if count_failed or paged.fetch_failed:
-            text = t("checking.warns.db_fail", locale)
-            return blocks(text), check_back_markup(target_id, locale)
-        text = t(
-            "checking.events.empty",
-            locale,
-            heading=Safe(bold(t(f"checking.events.{heading_key}", locale, plain=True))),
-            lower=Safe(t(f"checking.events.{lower_key}", locale)),
-            user=Safe(
-                user_ref(
-                    target_id,
-                    display_name or t("common.action.unknown_user", locale, plain=True),
-                )
-            ),
-        )
-        return blocks(
-            _maybe_caveat(text, locale, failed=count_failed)
-        ), check_back_markup(target_id, locale)
-    chat_ids = list({r["chat_id"] for r in records if "chat_id" in r})
-    admin_ids = [r.get("actor_user_id", 0) for r in records if r.get("actor_user_id")]
-    titles, admin_name_map = await asyncio.gather(
-        db.groups_db.get_group_titles(chat_ids),
-        db.users_cache.get_first_names_batch(admin_ids)
-        if admin_ids
-        else _async_const({}),
-        return_exceptions=True,
-    )
-    throw_if_cancelled((titles, admin_name_map))
-    if isinstance(titles, BaseException):
-        titles = {}
-    if isinstance(admin_name_map, BaseException):
-        admin_name_map = {}
-    lines = [
-        t(
-            "checking.events.header",
-            locale,
-            heading=Safe(bold(t(f"checking.events.{heading_key}", locale, plain=True))),
-            n=total,
-            page=page + 1,
-            pages=total_pages,
-        )
-        + "\n"
-    ]
-    base_idx = page * _PAGE_SIZE
-    for i, rec in enumerate(records, start=1):
-        raw_ts = rec.get("timestamp")
-        date_s = date_or_unknown(raw_ts, locale)
-        time_s = time_or_unknown(raw_ts, locale)
-        stored_reason = rec.get("reason", None)
-        reason_short = (
-            Safe(
-                italic(
-                    truncate(
-                        str(stored_reason).replace("\n", " "),
-                        _REASON_PREVIEW_LEN,
-                    )
-                )
-            )
-            if stored_reason is not None
-            else Safe(t("checking.events.no_reason", locale))
-        )
-        chat_id = rec.get("chat_id", 0)
-        title = titles.get(chat_id) or str(chat_id)
-        admin_id = rec.get("actor_user_id", 0)
-        admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
-        admin_name = admin_name_map.get(admin_id, "")
-        if show_duration:
-            requested_secs = rec.get("requested_duration_secs")
-            stored_secs = rec.get("duration_secs")
-            requested = (
-                fmt_duration(timedelta(seconds=requested_secs), locale)
-                if isinstance(requested_secs, int)
-                else fmt_duration(timedelta(seconds=stored_secs), locale)
-                if isinstance(stored_secs, int)
-                else t("muting.duration.permanent", locale, plain=True)
-            )
-            stored = (
-                fmt_duration(timedelta(seconds=stored_secs), locale)
-                if isinstance(stored_secs, int)
-                else t("muting.duration.permanent", locale, plain=True)
-            )
-            lines.append(
-                t(
-                    "checking.events.mute_item",
-                    locale,
-                    i=base_idx + i,
-                    date=Safe(date_s),
-                    time=Safe(time_s),
-                    title=title,
-                    requested=requested,
-                    stored=stored,
-                    reason=reason_short,
-                    admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
-                )
-            )
-        else:
-            line = t(
-                "checking.events.item",
-                locale,
-                i=base_idx + i,
-                date=Safe(date_s),
-                time=Safe(time_s),
-                title=title,
-                reason=reason_short,
-                admin=Safe(user_ref(admin_id, admin_name or admin_fallback)),
-            )
-            if show_status and rec.get("status") == "failed":
-                line += "\n   " + t("checking.events.kick_failed", locale)
-            lines.append(line)
-    nav = nav_row(page, total_pages, cb_prefix, locale)
-    return blocks(
-        _maybe_caveat("\n".join(lines), locale, failed=count_failed)
-    ), check_paged_markup(nav, check_back_row(target_id, locale))
 
 
 # ─────────────────────────── Check views ────────────────────────── #

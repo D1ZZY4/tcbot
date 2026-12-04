@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Rich block formats: headings, text, quotes, highlights, code and footnotes.
+"""Rich block formats: headings, centered titles, text, quotes, highlights, code and footnotes.
 
 Every helper returns rich HTML inline or block markup. Untrusted text is
 escaped by ``rich.style.esc``; callers may pass trusted rendered markup only
@@ -13,10 +13,37 @@ from __future__ import annotations
 
 import re
 
-from tcbot.modules.helper.rich.style import esc
+from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.table import table, table_cell
 
 # * Kurigram's date-time entity accepts exactly this format alphabet.
 _TIME_FORMAT_RE = re.compile(r"r|w?[dD]?[tT]?")
+
+
+def centered_text(text: object, *, raw: bool = False) -> str:
+    """Render one centered, borderless line for a panel title or subtitle.
+
+    Rich HTML has no alignment primitive, so a centered line is a one-cell
+    table. ``raw=True`` keeps trusted inline markup; otherwise the text is
+    escaped like every other helper.
+    """
+    content = str(text) if raw else esc(text)
+    if not content:
+        return ""
+    return table([], [[table_cell(content, align="center", raw=True)]], bordered=False)
+
+
+def page_title(title: object, *, community: object | None = None) -> str:
+    """Render the centered bold panel title ``Title · Community``.
+
+    The one owner for the header of every stats and check panel. The title and
+    the optional community are escaped and emphasized here, so call sites pass
+    plain catalog values and never assemble their own header table.
+    """
+    label = " · ".join(
+        part for part in (bold(title), bold(community) if community else "") if part
+    )
+    return centered_text(label, raw=True)
 
 
 def heading(text: object, level: int = 2) -> str:
@@ -123,6 +150,7 @@ def emoji(emoji_id: int, alt: str) -> str:
 
 __all__ = [
     "anchor",
+    "centered_text",
     "code",
     "divider",
     "emoji",
@@ -133,6 +161,7 @@ __all__ = [
     "highlight",
     "math",
     "math_block",
+    "page_title",
     "paragraph",
     "pre",
     "pull_quote",

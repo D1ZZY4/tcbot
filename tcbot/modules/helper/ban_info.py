@@ -12,11 +12,17 @@ from typing import TYPE_CHECKING
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.messages import message_link
-from tcbot.modules.helper.rich.formats import heading
-from tcbot.modules.helper.rich.style import bold as rich_bold
+from tcbot.modules.helper.rich.formats import (
+    centered_text,
+    footer,
+    highlight,
+    page_title,
+    quote,
+)
+from tcbot.modules.helper.rich.style import bold, italic
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, divider, esc, t, user_ref
+from tcbot.utils.i18n import code, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
@@ -56,6 +62,13 @@ def ban_time_text(ban: BanDoc, locale: str | None = None) -> str:
     return (
         fmt_time(ts) if ts else t("checking.ban_info.unknown_date", locale, plain=True)
     )
+
+
+def ban_status_text(ban: BanDoc, locale: str | None = None) -> str:
+    """Return the ban status as a marked active or italic inactive label."""
+    if ban.get("is_active"):
+        return highlight(t("checking.bans.active", locale, plain=True))
+    return italic(t("checking.bans.inactive", locale, plain=True))
 
 
 async def build_ban_detail(
@@ -99,59 +112,51 @@ async def build_ban_detail(
     # * The table already has a "User" / "Banned by" label, so the cell is the
     # * rich mention button itself and the value never repeats its own label.
     unknown = t("common.action.unknown_user", locale, plain=True)
-    identity_items = [
-        user_ref(uid, target_fname or unknown, target_uname),
-        Safe(code(str(uid))),
-    ]
-    actor_items = [
-        user_ref(aid, admin_fname or unknown, admin_uname),
-        Safe(code(str(aid))),
+
+    def label(key: str) -> str:
+        return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
+
+    identity_rows = [
+        [label("user"), user_ref(uid, target_fname or unknown, target_uname)],
+        [label("user_id"), code(str(uid))],
+        [label("banned_by"), user_ref(aid, admin_fname or unknown, admin_uname)],
+        [label("admin_id"), code(str(aid))],
     ]
     reason = ban.get("reason", None)
-    detail_items = [
-        esc(reason) if reason else Safe(t("checking.events.no_reason", locale)),
-        Safe(code(ban.get("ban_id", ""))),
-        Safe(date_str),
-        Safe(time_str),
+    reason_block = quote(
+        italic(reason) if reason else t("checking.events.no_reason", locale),
+        author=admin_fname or unknown,
+    )
+    notes_rows = [
+        [label("ban_id"), code(ban.get("ban_id", ""))],
+        [label("status"), ban_status_text(ban, locale)],
+        [label("date"), date_str],
+        [label("time"), time_str],
     ]
-    rows = [
-        [
-            rich_bold(t("checking.ban_info.table.user", locale, plain=True)),
-            identity_items[0],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.user_id", locale, plain=True)),
-            identity_items[1],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.banned_by", locale, plain=True)),
-            actor_items[0],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.admin_id", locale, plain=True)),
-            actor_items[1],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.reason", locale, plain=True)),
-            detail_items[0],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.ban_id", locale, plain=True)),
-            detail_items[1],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.date", locale, plain=True)),
-            detail_items[2],
-        ],
-        [
-            rich_bold(t("checking.ban_info.table.time", locale, plain=True)),
-            detail_items[3],
-        ],
-    ]
-    text = (
-        f"{heading(t('checking.ban_info.heading', locale, plain=True), 3)}\n"
-        f"{divider()}\n"
-        f"{table([], rows, raw_cells=True, compact=True, striped=True)}"
+    text = "\n".join(
+        (
+            page_title(
+                t("checking.ban_info.title", locale, plain=True),
+                community=cfg.community_name,
+            ),
+            table(
+                [],
+                identity_rows,
+                raw_cells=True,
+                compact=True,
+                striped=True,
+                default_valign="middle",
+            ),
+            reason_block,
+            table(
+                [],
+                notes_rows,
+                raw_cells=True,
+                compact=True,
+                striped=True,
+                default_valign="middle",
+            ),
+        )
     )
     return text, proof_link
 
@@ -196,22 +201,43 @@ async def build_ban_summary(
     proof_link = ban_proof_link(ban)
     date_str = ban_date_text(ban, locale)
     time_str = ban_time_text(ban, locale)
+    unknown = t("common.action.unknown_user", locale, plain=True)
 
-    text = t(
-        "checking.checkme.banned",
-        locale,
-        community=cfg.community_name,
-        user=Safe(
-            user_ref(
-                user_id,
-                user_fname or t("common.action.unknown_user", locale, plain=True),
-                user_uname,
-            )
-        ),
-        id=Safe(code(str(user_id))),
-        reason=ban.get("reason", None) or Safe(t("checking.events.no_reason", locale)),
-        admin=Safe(user_ref(aid, admin_fname, admin_uname)),
-        date=Safe(date_str),
-        time=Safe(time_str),
+    def label(key: str) -> str:
+        return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
+
+    rows = [
+        [label("user"), user_ref(user_id, user_fname or unknown, user_uname)],
+        [label("user_id"), code(str(user_id))],
+        [label("banned_by"), user_ref(aid, admin_fname or unknown, admin_uname)],
+        [label("date"), date_str],
+        [label("time"), time_str],
+    ]
+    reason = ban.get("reason", None)
+    reason_block = quote(
+        italic(reason) if reason else t("checking.events.no_reason", locale),
+        author=admin_fname or unknown,
+    )
+    text = "\n".join(
+        (
+            page_title(
+                t("checking.checkme.status_title", locale, plain=True),
+                community=cfg.community_name,
+            ),
+            centered_text(
+                highlight(t("checking.checkme.banned_badge", locale, plain=True)),
+                raw=True,
+            ),
+            table(
+                [],
+                rows,
+                raw_cells=True,
+                compact=True,
+                striped=True,
+                default_valign="middle",
+            ),
+            reason_block,
+            footer(t("checking.checkme.footer", locale, plain=True)),
+        )
     )
     return text, proof_link

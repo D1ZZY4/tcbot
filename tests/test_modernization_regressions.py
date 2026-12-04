@@ -308,7 +308,9 @@ def test_staff_roster_renders_one_grouped_table(
     assert len(btn.inline_keyboard[0]) == 2
     assert text.startswith("<table")
     assert "<b>Staff Roster</b>" in text
-    assert '<td colspan="2" align="center"><b>Admins (2)</b></td>' in text
+    assert (
+        '<th colspan="2" align="center" valign="middle"><b>Admins (2)</b></th>' in text
+    )
     for name in ("Owner", "Alpha", "Beta", "Gamma"):
         assert name in text
     assert "<footer>" not in text

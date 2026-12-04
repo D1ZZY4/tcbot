@@ -86,10 +86,10 @@ checkout, but vendor behavior and current APIs come from the documentation.
 ## Rich Messages
 
 All user-facing formatted messages are rich messages owned by the focused
-modules under `tcbot/modules/helper/rich/`: `formats.py` (headings, text,
-quotes, highlights, code, footnotes, dividers), `style.py` (HTML escaping and
-bold, italic, underline, strike, spoiler), `list.py` (lists and details),
-`table.py`, `button.py` (every rich button feature and inline-markup
+modules under `tcbot/modules/helper/rich/`: `formats.py` (headings, centered
+panel titles, text, quotes, highlights, code, footnotes, dividers), `style.py`
+(HTML escaping and bold, italic, underline, strike, spoiler), `list.py` (lists
+and details), `table.py`, `button.py` (every rich button feature and inline-markup
 conversion), `link.py` (links, ID-based mentions, and Telegram URL builders),
 `media.py` (photo, video, slideshow, collage). `block.py` owns payload
 assembly and converts a rendered multiline

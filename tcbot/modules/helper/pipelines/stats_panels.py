@@ -24,9 +24,13 @@ from tcbot.modules.helper.buttons import (
     stats_search_row,
 )
 from tcbot.modules.helper.context import Ctx, chat_id_of
-from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.button import is_mentionable_user_id
-from tcbot.modules.helper.rich.formats import footer, heading, paragraph
+from tcbot.modules.helper.rich.formats import (
+    centered_text,
+    footer,
+    page_title,
+    paragraph,
+)
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import throw_if_cancelled
@@ -61,13 +65,9 @@ MSG_KEY = "stats_search_msg_id"
 CHAT_KEY = "stats_search_chat_id"
 
 
-def _centered_title(text: str) -> str:
-    """Render a bold title centered through a one-cell table."""
-    return table(
-        [],
-        [[table_cell(bold(text), align="center", raw=True)]],
-        bordered=False,
-    )
+def _title(locale: str | None, key: str) -> str:
+    """Render one panel title as ``Title · Community``."""
+    return page_title(t(key, locale, plain=True), community=cfg.community_name)
 
 
 # ─────────────────────── Overview and roster ────────────────────── #
@@ -189,25 +189,14 @@ class OverviewViews:
             )
         else:
             owner_line = Safe(t("stats.main.owner_unset", locale))
-        title = table(
-            [],
-            [
-                [
-                    table_cell(
-                        t("stats.main.title", locale, community=cfg.community_name),
-                        align="center",
-                        raw=True,
-                    )
-                ]
-            ],
-            bordered=False,
-        )
+        title = _title(locale, "stats.main.title")
         owner_table = table(
             [],
             [[t("stats.main.table.owner", locale), owner_line]],
             raw_cells=True,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         staff_rows = [
             [
@@ -229,6 +218,7 @@ class OverviewViews:
             raw_cells=True,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         drill_rows = [
             [
@@ -250,15 +240,16 @@ class OverviewViews:
             raw_cells=True,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         parts = [
             title,
             owner_table,
             divider(),
-            _centered_title(t("stats.main.table.staff", locale, plain=True)),
+            page_title(t("stats.main.table.staff", locale, plain=True)),
             staff_table,
             divider(),
-            _centered_title(t("stats.help.drills.title", locale, plain=True)),
+            page_title(t("stats.help.drills.title", locale, plain=True)),
             drill_table,
         ]
         if degraded:
@@ -266,7 +257,7 @@ class OverviewViews:
             # * transport would otherwise add a second rule below the notice.
             parts.append(footer(t("stats.main.degraded", locale, plain=True)))
         text = "\n".join(parts)
-        return blocks(text), stats_main_btn(
+        return text, stats_main_btn(
             show_users=show_users, show_staff=show_staff, locale=locale
         )
 
@@ -383,7 +374,15 @@ class OverviewViews:
         def _role_table(label: str, ids: list[int], *, failed: bool) -> str:
             caption = label if failed else f"{label} ({len(ids)})"
             rows: list[list[str | TableCell]] = [
-                [table_cell(bold(caption), colspan=2, align="center", raw=True)]
+                [
+                    table_cell(
+                        bold(caption),
+                        header=True,
+                        colspan=2,
+                        align="center",
+                        raw=True,
+                    )
+                ]
             ]
             if failed:
                 # * A failed read is not an empty role: showing "No staff
@@ -402,17 +401,16 @@ class OverviewViews:
                 )
             else:
                 rows.extend(_member_row(uid) for uid in sorted(ids, key=_sort_key))
-            return table([], rows, compact=True, striped=True)
+            return table([], rows, compact=True, striped=True, default_valign="middle")
 
         subtitle = t(
             "stats.roster.subtitle_partial" if degraded else "stats.roster.subtitle",
             locale,
-            community=cfg.community_name,
             n=len(owner_ids) + len(admin_ids) + len(developer_ids) + len(moderator_ids),
         )
         parts = [
-            _centered_title(t("stats.roster.title", locale, plain=True)),
-            paragraph(subtitle),
+            _title(locale, "stats.roster.title"),
+            centered_text(subtitle),
             _role_table(
                 t("stats.roster.owner", locale, plain=True),
                 owner_ids,
@@ -438,7 +436,7 @@ class OverviewViews:
             ),
         ]
         if degraded:
-            parts.append(paragraph(t("stats.main.degraded", locale)))
+            parts.append(footer(t("stats.main.degraded", locale, plain=True)))
         return "\n".join(parts), stats_back_close_btn(locale)
 
 
@@ -467,7 +465,7 @@ class PeopleViews:
         if total == 0:
             return "\n".join(
                 (
-                    heading(t("stats.users.title", locale, plain=True), 2),
+                    _title(locale, "stats.users.title"),
                     paragraph(t("stats.users.empty_body", locale)),
                 )
             ), stats_back_btn(locale)
@@ -482,10 +480,7 @@ class PeopleViews:
                 else stored_name
             )
             uname = u.get("username")
-            last_seen = (
-                f"{date_or_unknown(u.get('last_seen_at'), locale)} "
-                f"{time_or_unknown(u.get('last_seen_at'), locale)}"
-            )
+            last_seen = u.get("last_seen_at")
             rows.append(
                 [
                     table_cell(
@@ -493,23 +488,36 @@ class PeopleViews:
                     ),
                     table_cell(code(str(uid)), align="center", raw=True),
                     table_cell(uname or "-"),
-                    table_cell(last_seen, align="right"),
+                    table_cell(date_or_unknown(last_seen, locale), align="center"),
+                    table_cell(time_or_unknown(last_seen, locale), align="center"),
                 ]
             )
         body = table(
             [
-                t("stats.table.user", locale, plain=True),
-                t("stats.table.id", locale, plain=True),
-                t("stats.table.username", locale, plain=True),
-                t("stats.table.last_seen", locale, plain=True),
+                table_cell(t("stats.table.user", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.id", locale, plain=True), header=True, align="center"
+                ),
+                table_cell(t("stats.table.username", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.last_seen_date", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(
+                    t("stats.table.last_seen_time", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
             ],
             rows,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         text = "\n".join(
             (
-                heading(t("stats.users.title", locale, plain=True), 2),
+                _title(locale, "stats.users.title"),
                 body,
                 footer(
                     t(
@@ -548,17 +556,10 @@ class ChatViews:
         if not groups:
             return "\n".join(
                 (
-                    heading(t("stats.button.chats", locale, plain=True), 2),
+                    _title(locale, "stats.chats.title"),
                     paragraph(t("stats.chats.empty_body", locale)),
                 )
             ), stats_back_btn(locale)
-        header = t(
-            "stats.chats.header",
-            locale,
-            n=len(groups),
-            page=page + 1,
-            pages=total_pages,
-        )
         mention_map = await db.users_cache.get_mention_data_batch(
             [grp.get("added_by", 0) for grp in chunk]
         )
@@ -571,28 +572,65 @@ class ChatViews:
             )
             added_by = grp.get("added_by", 0)
             fname, uname = mention_map.get(added_by, ("", None))
-            added_at = (
-                f"{date_or_unknown(grp.get('added_date'), locale)} "
-                f"{time_or_unknown(grp.get('added_date'), locale)}"
-            )
+            added_at = grp.get("added_date")
             rows.append(
                 [
                     table_cell(title),
-                    table_cell(code(str(chat_id)), raw=True),
+                    table_cell(code(str(chat_id)), align="center", raw=True),
                     table_cell(
                         user_ref(added_by, fname or unknown, uname, mention_url=False),
                         raw=True,
                     ),
-                    table_cell(added_at),
+                    table_cell(date_or_unknown(added_at, locale), align="center"),
+                    table_cell(time_or_unknown(added_at, locale), align="center"),
                 ]
             )
-        text = (
-            f"{paragraph(header)}\n"
-            f"{table([t('stats.table.group', locale, plain=True), t('stats.table.id', locale, plain=True), t('stats.table.connected_by', locale, plain=True), t('stats.table.date', locale, plain=True)], rows, compact=True, striped=True)}"
+        text = "\n".join(
+            (
+                _title(locale, "stats.chats.title"),
+                table(
+                    [
+                        table_cell(
+                            t("stats.table.group", locale, plain=True), header=True
+                        ),
+                        table_cell(
+                            t("stats.table.id", locale, plain=True),
+                            header=True,
+                            align="center",
+                        ),
+                        table_cell(
+                            t("stats.table.connected_by", locale, plain=True),
+                            header=True,
+                        ),
+                        table_cell(
+                            t("stats.table.date", locale, plain=True),
+                            header=True,
+                            align="center",
+                        ),
+                        table_cell(
+                            t("stats.table.time", locale, plain=True),
+                            header=True,
+                            align="center",
+                        ),
+                    ],
+                    rows,
+                    compact=True,
+                    striped=True,
+                    default_valign="middle",
+                ),
+                footer(
+                    t(
+                        "stats.chats.footer",
+                        locale,
+                        n=len(groups),
+                        page=page + 1,
+                        pages=total_pages,
+                        plain=True,
+                    )
+                ),
+            )
         )
-        return blocks(text), stats_list_nav_btn(
-            page, total_pages, "stats_chats", locale=locale
-        )
+        return text, stats_list_nav_btn(page, total_pages, "stats_chats", locale=locale)
 
 
 # ──────────────────────────── Ban lists ─────────────────────────── #
@@ -618,7 +656,7 @@ class BanViews:
         if total == 0:
             return "\n".join(
                 (
-                    heading(t("stats.bans_view.title", locale, plain=True), 2),
+                    _title(locale, "stats.bans_view.title"),
                     paragraph(t("stats.bans_view.empty_body", locale)),
                 )
             ), stats_back_btn(locale)
@@ -631,10 +669,7 @@ class BanViews:
             fname, uname = mention_map.get(uid, ("", None))
             name = fname or unknown
             reason = truncate(ban.get("reason") or "-", _REASON_PREVIEW_LEN)
-            banned_at = (
-                f"{date_or_unknown(ban.get('timestamp'), locale)} "
-                f"{time_or_unknown(ban.get('timestamp'), locale)}"
-            )
+            banned_at = ban.get("timestamp")
             rows.append(
                 [
                     table_cell(user_ref(uid, name, uname, mention_url=False), raw=True),
@@ -644,25 +679,42 @@ class BanViews:
                         align="center",
                         raw=True,
                     ),
-                    table_cell(reason),
-                    table_cell(banned_at, align="right"),
+                    table_cell(reason, valign="top"),
+                    table_cell(date_or_unknown(banned_at, locale), align="center"),
+                    table_cell(time_or_unknown(banned_at, locale), align="center"),
                 ]
             )
         body = table(
             [
-                t("stats.table.user", locale, plain=True),
-                t("stats.table.id", locale, plain=True),
-                t("stats.table.ban", locale, plain=True),
-                t("stats.table.reason", locale, plain=True),
-                t("stats.table.date", locale, plain=True),
+                table_cell(t("stats.table.user", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.id", locale, plain=True), header=True, align="center"
+                ),
+                table_cell(
+                    t("stats.table.ban", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(t("stats.table.reason", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.date", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(
+                    t("stats.table.time", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
             ],
             rows,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         text = "\n".join(
             (
-                heading(t("stats.bans_view.title", locale, plain=True), 2),
+                _title(locale, "stats.bans_view.title"),
                 body,
                 footer(
                     t(
@@ -704,16 +756,21 @@ class SearchViews:
         locale: str | None = None,
     ) -> tuple[str, InlineKeyboardMarkup]:
         """Open the search prompt; remember chat/message for input edits."""
-        text = t("stats.search.title", locale)
+        text = "\n".join(
+            (
+                _title(locale, "stats.search.title"),
+                paragraph(t("stats.search.prompt", locale)),
+            )
+        )
         msg = q.message
         if not isinstance(msg, Message):
-            return blocks(text), cls._search_panel_btn(locale)
+            return text, cls._search_panel_btn(locale)
         ud = cast("dict[str, object]", ctx.user_data)
         ud[SEARCH_KEY] = True
         ud[SEARCH_DEADLINE_KEY] = monotonic() + _SEARCH_INPUT_TTL_S
         ud[MSG_KEY] = msg.id
         ud[CHAT_KEY] = chat_id_of(msg.chat)
-        return blocks(text), cls._search_panel_btn(locale)
+        return text, cls._search_panel_btn(locale)
 
     @staticmethod
     def clear_search(ctx: Ctx) -> None:
@@ -753,7 +810,7 @@ class SearchViews:
         if not results:
             return "\n".join(
                 (
-                    heading(t("stats.search.results_title", locale, plain=True), 2),
+                    _title(locale, "stats.search.results_title"),
                     paragraph(t("stats.search.empty_body", locale, query=query)),
                 )
             ), stats_search_results_nav_btn(locale)
@@ -787,10 +844,11 @@ class SearchViews:
             rows,
             compact=True,
             striped=True,
+            default_valign="middle",
         )
         text = "\n".join(
             (
-                heading(t("stats.search.results_title", locale, plain=True), 2),
+                _title(locale, "stats.search.results_title"),
                 paragraph(
                     t("stats.search.summary", locale, query=query, n=len(results))
                 ),

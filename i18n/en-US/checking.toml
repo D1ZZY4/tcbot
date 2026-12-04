@@ -1,6 +1,6 @@
 # Check help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in checking.py; only prose lives here.
-# Mini-markup only: `code` and *bold*, balanced and unnested.
+# Structure (order, labels) stays in check.py and check_panels.py; only prose
+# lives here. Mini-markup only: `code` and *bold*, balanced and unnested.
 
 [help]
 overview = "Look up your own ban status with `/checkme`, or pull a full federation activity profile for any user with `/check`."
@@ -30,27 +30,26 @@ body = """
 `/c 123456789`
 Or reply to a message and run `/c`."""
 
-# Runtime strings for profile and drill-down views (check_panels.py).
-# All render as rich HTML.
+# Runtime strings for profile and drill-down views (check_panels.py,
+# check_events.py, ban_info.py). All render as rich HTML.
 # Placeholders: {user} pre-formatted mention, {name} raw display name,
-# {id} pre-formatted code ID, {role}/{by} pre-formatted fragments,
-# {note} prebuilt caveat, counts as ints, {title} raw group title,
-# {reason} raw reason text, {ts} pre-formatted date.
+# {id} pre-formatted code ID, {role}/{community} pre-formatted fragments,
+# counts as ints, {title} raw group title, {lower} raw noun.
 
 [profile]
 admin_fallback = "Admin"
-title = "Profile"
-activity = "Federation Activity"
+title = "User Profile"
+identity = "Identity"
+activity = "Activity"
 username_none = "(none)"
 yes = "Yes"
-yes_ban = "Yes ({ban})"
 no = "No"
 unknown = "Unknown - retry in a moment"
 regular = "Regular user"
 caveat = "Some counters could not be loaded; totals above may be incomplete."
 
-# Row labels for the profile tables. Values are built in Python from the
-# state strings above, so only short labels belong here.
+# Row labels for the profile table. Values are built in Python from the
+# status strings above, so only short labels belong here.
 [profile.table]
 name = "Name"
 id = "ID"
@@ -58,7 +57,8 @@ username = "Username"
 username_value = "@{name}"
 role = "Role"
 assigned_by = "Assigned by"
-assigned_at = "Assigned"
+assigned_at_date = "Assigned date"
+assigned_at_time = "Assigned time"
 active_ban = "Active Ban"
 active_mute = "Active Mute"
 total_bans = "Total Bans"
@@ -75,29 +75,45 @@ warnings = "Warnings ({n} active)"
 kicks = "Kicks ({n})"
 mutes = "Mutes ({n})"
 
+# Shared footer for every paged record list.
+[shared]
+page_footer = "{n} total · page {page}/{pages}"
+
+# Column labels for the history tables.
+[table]
+number = "#"
+ban = "Ban ID"
+status = "Status"
+reason = "Reason"
+date = "Date"
+time = "Time"
+
 [bans]
-empty = "*Bans*\n\nNo ban records for {user}."
-header = "*Bans*: {n} total, page {page}/{pages}"
-active = "*Active*"
+title = "Ban History"
+empty_body = "No ban records for {user}."
+active = "Active"
 inactive = "Inactive"
-item = "{i}. {status} | {ban}\n   Date: {date} | Time: {time}\n   {reason}"
 not_found = "Ban {ban} not found."
 db_fail = "Ban {ban} could not be loaded. The database is unreachable, try again in a bit."
 
 [appeals_list]
-empty = "*Appeals*\n\nNo appeal records for {user}."
-header = "*Appeals*: {n} total, page {page}/{pages}"
-approved = "*Approved* (unbanned)"
-pending = "Pending / Rejected"
-item = "{i}. {status}\n   *Ban ID:* {ban}\n   Date: {date} | Time: {time}"
+title = "Appeals"
+empty_body = "No appeal records for {user}."
+approved = "Approved"
+pending = "Pending"
 
 [warns]
-empty = "*Warnings*\n\nNo warning records for {user}."
-header = "Warnings: {n} total across {groups} group(s)"
+title = "Warnings"
+group_title = "Group Warnings"
 group_button = "{title} ({n})"
-in_empty = "*Warnings in* {title}\n\nNo warning records here."
-in_header = "*Warnings in* {title}: {n} total, page {page}/{pages}"
-in_item = "{i}.\n   Date: {date} | Time: {time}\n   {reason}\n   By {admin}"
+empty_body = "No warning records for {user}."
+header = "{n} warnings across {groups} group(s)"
+groups_footer = "Pick a group to see its warning history."
+reason_label = "Reason"
+admin_label = "By"
+date_label = "Date"
+time_label = "Time"
+in_empty_body = "No warning records in {title}."
 db_fail = "Could not load warning groups. The database is unreachable, try again in a bit."
 
 # Column labels for the per-group warning summary table.
@@ -107,23 +123,28 @@ count = "Warnings"
 
 [events]
 kicks_heading = "Kicks"
-kicks_lower = "kicks"
+kicks_lower = "kick"
 mutes_heading = "Mutes"
-mutes_lower = "mutes"
-empty = "{heading}\n\nNo {lower} records for {user}."
-header = "{heading}: {n} total, page {page}/{pages}"
-item = "{i}.\n   Date: {date} | Time: {time}\n   *Group:* {title}\n   {reason}\n   By {admin}"
+mutes_lower = "mute"
+empty_body = "No {lower} records for {user}."
+reason_label = "Reason"
+admin_label = "By"
+date_label = "Date"
+time_label = "Time"
+status_label = "Status"
+status_done = "Done"
+status_pending = "Pending"
+duration_label = "Duration"
+stored_label = "Stored"
 kick_failed = "This kick did not complete: the rejoin step is still pending."
-mute_item = "{i}.\n   Date: {date} | Time: {time}\n   Group: {title}\n   Requested: {requested} | Stored: {stored}\n   {reason}\n   By {admin}"
 no_reason = "~no reason~"
 
 [ban_info]
-heading = "Ban Information"
+title = "Ban Detail"
 unknown_date = "Unknown"
 
-# Row labels for the ban detail table. The table has no header row: the bold
-# label is the column heading. Values carry the rich markup built in Python,
-# so only the labels live here.
+# Row labels for the ban detail tables. The reason is a quote, so it has no
+# row label here. Values carry the rich markup built in Python.
 [ban_info.table]
 user = "User"
 user_id = "User ID"
@@ -131,21 +152,23 @@ banned_by = "Banned by"
 admin_id = "Admin ID"
 reason = "Reason"
 ban_id = "Ban ID"
+status = "Status"
 date = "Date"
 time = "Time"
 
-# checkme/check runtime (checking.py). [error] sends plain.
-# Placeholders: {user} pre-formatted mention, {name} raw name,
-# {id} pre-formatted code ID, {reason} raw reason text, {community}
-# and {role} raw values.
+# checkme runtime cards. [error] sends plain.
+# Placeholders: {community} and {role} arrive pre-formatted as bold markup.
+
+[checkme]
+status_title = "Ban Status"
+banned_badge = "You are currently banned"
+footer = "Tap Details for more."
+staff_badge = "No active ban"
+staff_body = "You are a {role} in {community}, on the team, not on the ban list."
+clean_badge = "Clean"
+clean_body = "No active ban in {community}."
 
 [error]
 ban_inactive = "This ban is no longer active."
 bot_sender = "Bots and anonymous senders don't hold federation records, so there is nothing to check."
 status_retry = "I couldn't verify your ban status right now. Please try again in a moment."
-
-[checkme]
-banned = "You are currently banned from {community}.\n\n*User:* {user}\n*User ID:* {id}\n*Reason:* {reason}\n\n*Banned by:* {admin}\n\n*Commit date:* {date}\n*Commit time:* {time}\nTap a button below ↴ for more details."
-staff_admin = "Hey {user}, checking yourself?\n\nYou're on the staff team - you handle bans, not receive them. No active ban on your end. You're good."
-staff_role = "Hey {user}, all good.\n\nYou're a {community} {role} - on the team, not on the ban list. Nothing to worry about."
-clean = "You're clean - no active ban in {community}."

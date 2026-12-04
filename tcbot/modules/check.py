@@ -30,9 +30,14 @@ from tcbot.modules.helper.messages import (
     safe_edit_cb,
 )
 from tcbot.modules.helper.pipelines.check_panels import Check
-from tcbot.modules.helper.rich.block import blocks
+from tcbot.modules.helper.rich.formats import (
+    centered_text,
+    highlight,
+    page_title,
+    paragraph,
+)
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 
@@ -130,15 +135,15 @@ async def cmd_checkme(ctx: Ctx) -> None:
     fname = display_name(user)
 
     # * No identity.classify() call: executor == target always yields
-    # * kind="self", so its owner/admin branches could never fire;
-    # * user_role below covers staff. No owner-ID fetch either: nothing
-    # * below uses it.
-    user_role, ban = await asyncio.gather(
+    # * kind="self", so its owner/admin branches could never fire. The
+    # * effective role and the configured Owner flag classify staff below.
+    user_role, ban, owner = await asyncio.gather(
         db.users_roles.get_effective_role(user.id),
         db.bans_db.get_active_ban(user.id),
+        db.users_roles.is_owner(user.id),
         return_exceptions=True,
     )
-    throw_if_cancelled((user_role, ban))
+    throw_if_cancelled((user_role, ban, owner))
     # * Never render a clean bill of health from a failed read: during an
     # * outage a coerced role would hide the caller's staff panel and a
     # * coerced ban would tell a banned user "You're clean". Fail closed with
@@ -153,6 +158,11 @@ async def cmd_checkme(ctx: Ctx) -> None:
             log_label=f"checkme retry for user {user.id}",
         )
         return
+    # * The configured Owner is staff even without a stored role assignment.
+    # * A failed owner read is display enrichment only: the role read above
+    # * already covers every assigned tier.
+    if owner is True:
+        user_role = "owner"
 
     # * If the caller has an active ban, ALWAYS show the ban summary with
     # * the appeal button -- even for staff. A banned staff member still
@@ -162,8 +172,8 @@ async def cmd_checkme(ctx: Ctx) -> None:
         text, proof_link = await build_ban_summary(ban, user.id, fname, None, locale)
         await reply_rich(
             msg,
-            blocks(text),
-            log_label="checkme banned-staff",
+            text,
+            log_label="checkme banned",
             reply_markup=buttons.checkme_ban_btn(
                 (await ctx.bot_identity()).username or "",
                 str(ban.get("ban_id", "")),
@@ -173,42 +183,58 @@ async def cmd_checkme(ctx: Ctx) -> None:
         )
         return
 
-    if user_role == "admin":
-        await reply_rich(
-            msg,
-            t(
-                "checking.checkme.staff_admin",
-                locale,
-                user=Safe(user_ref(user.id, fname, user.username)),
-            ),
-            log_label=f"checkme admin for user {user.id}",
-        )
-        return
-    if user_role in ("developer", "moderator"):
+    status_title = page_title(
+        t("checking.checkme.status_title", locale, plain=True),
+        community=cfg.community_name,
+    )
+    if user_role in ("owner", "admin", "developer", "moderator"):
         role_label = db.users_roles.role_label(user_role)
+        text = "\n".join(
+            (
+                status_title,
+                centered_text(
+                    highlight(t("checking.checkme.staff_badge", locale, plain=True)),
+                    raw=True,
+                ),
+                paragraph(
+                    t(
+                        "checking.checkme.staff_body",
+                        locale,
+                        community=Safe(bold(cfg.community_name)),
+                        role=Safe(bold(role_label)),
+                    )
+                ),
+            )
+        )
         await reply_rich(
             msg,
-            t(
-                "checking.checkme.staff_role",
-                locale,
-                user=Safe(user_ref(user.id, fname, user.username)),
-                community=cfg.community_name,
-                role=role_label,
-            ),
-            log_label=f"checkme subrole for user {user.id}",
+            text,
+            log_label=f"checkme staff for user {user.id}",
         )
         return
 
-    # * ban is None on this path: the active-ban branch above always returns,
-    # * so the second ban-detail block that used to follow was unreachable
-    # * dead code (removed). The clean reply below is live for non-staff,
-    # * non-banned callers.
+    # * ban is None on this path: the active-ban branch above always returns.
+    text = "\n".join(
+        (
+            status_title,
+            centered_text(
+                highlight(t("checking.checkme.clean_badge", locale, plain=True)),
+                raw=True,
+            ),
+            paragraph(
+                t(
+                    "checking.checkme.clean_body",
+                    locale,
+                    community=Safe(bold(cfg.community_name)),
+                )
+            ),
+        )
+    )
     await reply_rich(
         msg,
-        t("checking.checkme.clean", locale, community=cfg.community_name),
+        text,
         log_label=f"checkme clean for user {user.id}",
     )
-    return
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
@@ -279,25 +305,33 @@ async def on_checkme_back(ctx: Ctx) -> None:
         log.debug("checkme_back ownership mismatch ban=%s", ban_id)
         await answer_ack(q)
         return
+    if not ban.get("is_active"):
+        await answer_ack(q)
+        await cb_error_edit(
+            q,
+            t("checking.error.ban_inactive", locale, plain=True),
+            log_label="checkme_back error",
+        )
+        return
 
     uid = ban.get("target_user_id", 0)
     aid = ban.get("actor_user_id", 0)
     admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
     fname, admin_fname = await asyncio.gather(
-        db.users_cache.get_first_name(uid, str(uid)),
+        db.users_cache.get_first_name(uid, ""),
         db.users_cache.get_first_name(aid, admin_fallback),
         return_exceptions=True,
     )
     throw_if_cancelled((fname, admin_fname))
     if isinstance(fname, BaseException):
-        fname = str(uid)
+        fname = ""
     if isinstance(admin_fname, BaseException):
         admin_fname = admin_fallback
     text, proof_link = await build_ban_summary(ban, uid, fname, admin_fname, locale)
     await answer_ack(q)
     await safe_edit_cb(
         q,
-        blocks(text),
+        text,
         reply_markup=buttons.checkme_ban_btn(
             (await ctx.bot_identity()).username or "", ban_id, proof_link, locale
         ),
@@ -334,9 +368,9 @@ async def cmd_check(ctx: Ctx) -> None:
     # * Refresh cache with whatever we just resolved so future renders
     # * have a real name. Skip when the resolved name is a bare numeric ID
     # * (extract_target fell back to str(target_id) because bot.get_chat
-    # * returned nothing) -- in that case we let Check.profile do the
-    # * heavy lifting via _resolve_user_info (which tries get_chat_member
-    # * on each connected group) and we trust its lookup result.
+    # * returned nothing) -- in that case Check.profile renders the localized
+    # * unknown label and the background identity refresh repairs the profile
+    # * for the next read.
     # * The refresh only writes when the name actually changed: an
     # * unconditional write cost a database round trip and evicted the
     # * mention cache on every /check.
