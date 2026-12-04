@@ -188,8 +188,10 @@ def test_python_only_numeric_spellings_are_rejected(
     int() would silently accept an underscore or a leading plus, so a typo
     could become the federation Owner or disagree with Compose's raw PORT.
     """
-    assert parse_port("5_000") == 5000
-    assert parse_port("+5000") == 5000
+    # * Use values that differ from the fallback: 5000 would pass even when
+    # * the spelling was accepted, because 5000 is also the invalid default.
+    assert parse_port("8_080") == 5000
+    assert parse_port("+8080") == 5000
     assert parse_chat_id("1_000") == (0, None)
     assert _load(monkeypatch, KURIGRAM_WORKERS="1_6").kurigram_workers == 0
     with pytest.raises(RuntimeError, match="OWNER_ID is required"):

@@ -442,7 +442,7 @@ def test_gather_bounded_caps_concurrency() -> None:
         return await gather_bounded([_work() for _ in range(20)], max_concurrent=3)
 
     assert asyncio.run(_main()) == [1] * 20
-    assert peak <= 3
+    assert peak == 3
 
 
 def test_database_burst_limit_stays_inside_the_pool() -> None:
@@ -469,7 +469,7 @@ def test_gather_bounded_defaults_to_the_database_budget() -> None:
         return await gather_bounded([_work() for _ in range(20)])
 
     assert asyncio.run(_main()) == [1] * 20
-    assert peak <= expected
+    assert peak == min(20, expected)
 
 
 def test_fan_out_caps_concurrency_and_keeps_order() -> None:
@@ -488,7 +488,7 @@ def test_fan_out_caps_concurrency_and_keeps_order() -> None:
         return await fan_out([_work(i) for i in range(20)], max_concurrent=3)
 
     assert asyncio.run(_main()) == list(range(20))
-    assert peak <= 3
+    assert peak == 3
 
 
 def test_fan_out_shares_one_process_wide_gate_across_calls() -> None:
@@ -511,4 +511,4 @@ def test_fan_out_shares_one_process_wide_gate_across_calls() -> None:
         )
 
     asyncio.run(_main())
-    assert peak <= 10
+    assert peak == 10

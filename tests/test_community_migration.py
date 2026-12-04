@@ -35,9 +35,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Connection
 
-# * Every test in this module needs a real PostgreSQL server.
-pytestmark = [pytest.mark.postgres]
-
 # * The migration check owns its own schema: it starts from the legacy
 # * schema, so it must not share objects with any other test schema.
 _MIGRATION_SCHEMA: str = worker_schema("tcbot_community_migration")
@@ -208,6 +205,7 @@ def _count(conn: Connection, statement: str) -> int:
     return int(conn.execute(text(statement)).scalar() or 0)
 
 
+@pytest.mark.postgres
 def test_the_legacy_identities_move_over(migrated_schema: str) -> None:
     """Every user and group of the legacy schema is registered."""
     url = configured_database_url()
@@ -238,6 +236,7 @@ def test_the_legacy_identities_move_over(migrated_schema: str) -> None:
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_the_legacy_roles_move_over(migrated_schema: str) -> None:
     """The owner, the admin, and the tester keep their role."""
     url = configured_database_url()
@@ -265,6 +264,7 @@ def test_the_legacy_roles_move_over(migrated_schema: str) -> None:
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_the_legacy_decisions_move_over(migrated_schema: str) -> None:
     """Every ban, mute, warning, and kick becomes a decision."""
     url = configured_database_url()
@@ -302,6 +302,7 @@ def test_the_legacy_decisions_move_over(migrated_schema: str) -> None:
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_the_active_ban_keeps_its_state_and_its_proof(migrated_schema: str) -> None:
     """The ban that was in force is still in force, with its archived proof."""
     url = configured_database_url()
@@ -347,6 +348,7 @@ def test_the_active_ban_keeps_its_state_and_its_proof(migrated_schema: str) -> N
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_only_the_live_legacy_mute_is_imported_as_active(
     migrated_schema: str,
 ) -> None:
@@ -379,6 +381,7 @@ def test_only_the_live_legacy_mute_is_imported_as_active(
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_a_decided_legacy_promotion_request_survives_the_import(
     migrated_schema: str,
 ) -> None:
@@ -403,6 +406,7 @@ def test_a_decided_legacy_promotion_request_survives_the_import(
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_the_decision_of_a_disconnected_group_stays_readable(
     migrated_schema: str,
 ) -> None:
@@ -428,6 +432,7 @@ def test_the_decision_of_a_disconnected_group_stays_readable(
         engine.dispose()
 
 
+@pytest.mark.postgres
 def test_the_legacy_tables_are_gone(migrated_schema: str) -> None:
     """The replaced tables do not survive the migration."""
     url = configured_database_url()
