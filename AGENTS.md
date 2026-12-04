@@ -151,8 +151,10 @@ authorization, or side effects require sequential execution.
 
 ## Database Schemas
 
-The project uses three PostgreSQL schemas and no more. Never create
-another one, and never point the tooling at a fourth.
+The application owns three PostgreSQL schemas and no more. Never create a
+fourth application schema. Tests and operator scripts additionally create
+disposable `tcbot_*` scratch schemas; those never hold application data and are
+dropped by their owner.
 
 | Schema | Owner | Purpose |
 |---|---|---|

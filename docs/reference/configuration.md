@@ -3,8 +3,9 @@
 Configuration is loaded once from environment variables by
 `tcbot/__init__.py`. For local development `python-dotenv` loads `config.env`,
 falling back to `.env`. The immutable `Configs` model is built on first access,
-so importing submodules never requires credentials. Invalid required values
-fail at load time with an actionable message. The template is
+so importing submodules never requires credentials. A missing required value
+fails at load time with an actionable message; a malformed shape warns or fails
+at its first use, and the API credentials are checked at boot. The template is
 `config.env.example`.
 
 ## Required values
@@ -76,7 +77,7 @@ remain.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `TCBOT_TEST_DATABASE_URL` | unset | Database used by the `postgres`-marked tests. When unset those tests skip. Use a dedicated test database, never the deployment one. |
+| `TCBOT_TEST_DATABASE_URL` | unset | Database used by the `postgres`-marked tests. When unset those tests skip. The suite rebuilds only `test` and its own `tcbot_*` scratch schemas; prefer a disposable database anyway. |
 | `TCBOT_TEST_REDIS_URL` | unset | Redis used by the Redis integration tests. When unset those tests skip. Use a dedicated test instance, never the deployment cache. |
 
 `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` are `docker-compose.yml`

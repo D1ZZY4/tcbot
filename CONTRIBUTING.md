@@ -169,9 +169,11 @@ contacts a deployment server. Database-backed tests read
 `TCBOT_TEST_REDIS_URL`; those variables skip the tests when unset, and the
 PostgreSQL group also runs only on the worker that owns the test schema. If you
 set them, point them at disposable services: the PostgreSQL tests rebuild the
-dedicated `test` schema with `DROP SCHEMA ... CASCADE`, and the Redis tests write
-and delete keys in a `-test` namespace. CI supplies disposable services and runs
-the PostgreSQL group in a serial step before the parallel suite.
+shared `test` schema and disposable `tcbot_*` scratch schemas with
+`DROP SCHEMA ... CASCADE`, and the Redis tests write and delete keys in a
+`-test` namespace. No test targets `public` or `development`. CI supplies
+disposable services and runs the PostgreSQL group in a serial step before the
+parallel suite.
 
 For documentation-only changes, at minimum read the changed files, check
 relative links and stale paths, and run:
@@ -184,7 +186,7 @@ If a validation command cannot run, include the exact command and error in the
 pull request description.
 
 > [!TIP]
-> CI runs these same checks and fails the pull request on violations. Run them locally before pushing.
+> CI runs the Ruff, file-size, import, Pyright, and pytest gates. The `compileall` and `git diff --check` checks are local-only; run them before pushing.
 
 ## Pull Requests
 

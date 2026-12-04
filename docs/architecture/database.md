@@ -8,7 +8,9 @@ and cache. The decision and worker lifecycle is in
 
 ## Schemas
 
-The project uses exactly three PostgreSQL schemas and no fourth.
+The application owns exactly three PostgreSQL schemas and no fourth. Tests and
+operator scripts additionally create disposable `tcbot_*` scratch schemas that
+never hold application data.
 
 | Schema | Owner | Purpose |
 |---|---|---|
@@ -20,9 +22,12 @@ The project uses exactly three PostgreSQL schemas and no fourth.
 `-c timezone=UTC` on every engine, including the migration connection and the
 APScheduler job store. Schema objects always land in the schema named by the
 search path, not the one `current_schema()` would fall back to. A missing
-schema is created at startup for non-public values. Operator scripts use
-separate disposable schemas (`tcbot_schema_check`, `tcbot_migration_check`,
+schema is created at startup for non-public values. The integration suite owns
+`test`, and the migration, schema, logging, and recovery tests create
+worker-suffixed `tcbot_*` scratch schemas. Operator scripts also use disposable
+`tcbot_*` schemas (`tcbot_schema_check`, `tcbot_migration_check`,
 `tcbot_guard_probe`) so a check never destroys a developer's `development` data.
+No test or script targets `public` or `development`.
 
 ## Engine and write boundary
 

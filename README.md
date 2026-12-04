@@ -13,17 +13,17 @@ Telegram federation moderation bot for the Transsion Core Federation community. 
 
 ```bash
 cp config.env.example config.env
-uv sync --frozen
+uv sync --locked
 uv run python -m tcbot
 ```
 
 Fill in at least `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL`, `PROOFS`, `API_ID`, and `API_HASH` in `config.env` before running. A ban needs a destination for its evidence, so boot refuses without `PROOFS`. Never commit that file. The full variable list is in [`config.env.example`](config.env.example) and [`docs/getting-started/setup.md`](docs/getting-started/setup.md).
 
-Run from a checkout with `uv sync --frozen`, or use the container image. Non-editable wheels are not a supported install path: the locale catalogs, Alembic scripts, and schema SQL are resolved relative to the project root and are not packaged into a wheel.
+Run from a checkout with `uv sync --locked`, or use the container image. Non-editable wheels are not a supported install path: the locale catalogs, Alembic scripts, and schema SQL are resolved relative to the project root and are not packaged into a wheel.
 
 ## What It Does
 
-- **Federation bans with proof.** `/tcban` collects proof media or text first, then enforces across every connected group and stores the proof reference for review.
+- **Federation bans with proof.** `/tcban` collects photo, video, animation, or document proof first, then enforces across every connected group and stores the proof reference for review.
 - **Appeals.** Banned users submit through a deep link in bot DM or with `#appeal` in the main group. Staff approve or reject from review cards posted in the main group.
 - **Standard moderation.** `/tckick`, `/tcmute`, `/tcwarn`, `/tcunban`, and `/check` cover kick, mute, warn, unban, and ban-history lookup. Warn thresholds can trigger an automatic federation ban.
 - **Staff roles.** Owner, Admin, Developer, and Moderator hierarchy with promotion requests, demotion, and automatic demotion before a staff member is banned, kicked, or muted.
@@ -34,7 +34,7 @@ Run from a checkout with `uv sync --frozen`, or use the container image. Non-edi
 
 | Command | Purpose |
 |---|---|
-| `/tcban` (alias `/tcb`) | Federation-wide ban with required photo/video proof. |
+| `/tcban` (alias `/tcb`) | Federation-wide ban with required photo, video, animation, or document proof. |
 | `/tcunban` (alias `/tcunb`) | Lift an active federation ban across all groups. |
 | `/tckick` (alias `/tck`) | Remove a user from the current group only. |
 | `/tcmute` (alias `/tcm`), `/tcunmute` | Restrict or restore messaging across all groups, optionally timed (`1m`, `15m`, `2h`, `7d`, `1w`, `3mo`, up to `366d`). |
@@ -142,7 +142,7 @@ Chat destinations accept a chat ID or a `chat_id/thread_id` pair.
 
 | Variable | Required | Description |
 |---|---|---|
-| `TCBOT_TEST_DATABASE_URL` | No | Dedicated PostgreSQL URL for the `postgres`-marked tests; those tests skip when it is unset. Never point this at the deployment database. |
+| `TCBOT_TEST_DATABASE_URL` | No | PostgreSQL URL for the `postgres`-marked tests; those tests skip when it is unset. The suite rebuilds only the `test` schema and its own `tcbot_*` scratch schemas, never `public` or `development`. Prefer a disposable database. |
 | `TCBOT_TEST_REDIS_URL` | No | Dedicated Redis URL for the Redis integration tests; those tests skip when it is unset. Keep it separate from `REDIS_URL`. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Compose only | Local `docker-compose.yml` PostgreSQL service settings. The bot reads `DATABASE_URL`, never these values. |
 
@@ -201,7 +201,7 @@ Mirror the gate locally before pushing: `uv run ruff format --check .`, `uv run 
 
 1. For gap-free chaining add `BOT_PAT`: a Personal Access Token with the `workflow` scope. Without it only the 15-minute cron restarts the bot.
 2. Actions → "TCF Bot - 24/7 Runner" → Run workflow (or wait for the schedule).
-3. Verify in the run logs (`Bot started`, `subsystems ready`); crash tails ship as credential-scrubbed artifacts kept 7 days.
+3. Verify in the run logs (`Bot initialised. Running Kurigram polling loop...`); crash tails ship as credential-scrubbed artifacts kept 7 days.
 
 Fail-fast guard: 5 deaths within 10 minutes aborts the run (usually bad config); the cron recovers after you fix secrets. Full reference: [`docs/operations/ci-cd.md`](docs/operations/ci-cd.md). Respect GitHub Actions usage limits and Terms of Service; this runner is a community convenience, not a hosting SLA.
 </details>
@@ -231,7 +231,7 @@ Heroku assigns `PORT` automatically and the bot reads it from the environment. K
 <details>
 <summary>VPS with systemd (Ubuntu/Debian)</summary>
 
-1. Install Python 3.14 and `uv`, then `git clone <repo-url> /opt/tcf-bot && cd /opt/tcf-bot && uv sync --frozen`.
+1. Install Python 3.14 and `uv`, then `git clone <repo-url> /opt/tcf-bot && cd /opt/tcf-bot && uv sync --locked`.
 2. Create `/opt/tcf-bot/config.env` with `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL` (a managed instance with the VPS IP allowlisted, or self-hosted PostgreSQL), `PROOFS`, and `API_ID`/`API_HASH` for MTProto lookups, mode `0600`.
 3. Install this unit as `/etc/systemd/system/tcf-bot.service` (adjust the `uv` path from `which uv`):
 
@@ -260,9 +260,9 @@ WantedBy=multi-user.target
 <details>
 <summary>Windows Server over RDP</summary>
 
-1. RDP in, install Python 3.14 (add to PATH) and `uv` (`irm https://astral.sh/uv/install.ps1 | iex`), then `git clone <repo-url> C:\tcf-bot` and `uv sync --frozen` inside it.
+1. RDP in, install Python 3.14 (add to PATH) and `uv` (`irm https://astral.sh/uv/install.ps1 | iex`), then `git clone <repo-url> C:\tcf-bot` and `uv sync --locked` inside it.
 2. Create `C:\tcf-bot\config.env` with `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL`, `PROOFS`, `API_ID`, and `API_HASH`; restrict it to the service account via file ACLs.
-3. Verify once interactively: `uv run python -m tcbot` (expect `subsystems ready`, `Ctrl+C` to stop).
+3. Verify once interactively: `uv run python -m tcbot` (expect `Bot initialised. Running Kurigram polling loop...`, `Ctrl+C` to stop).
 4. Persist with Task Scheduler: trigger "At startup", action `uv.exe run --frozen python -m tcbot` with start-in `C:\tcf-bot`, "Run whether user is logged on or not", "If the task fails, restart every 1 minute". Prefer a dedicated service account, never an admin's personal session.
 </details>
 

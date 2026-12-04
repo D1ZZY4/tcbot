@@ -115,7 +115,7 @@ retried by the enforcement worker.
 ## Validation commands
 
 ```bash
-uv sync --frozen
+uv sync --locked
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright .

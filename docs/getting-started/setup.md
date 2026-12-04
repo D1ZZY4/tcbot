@@ -15,7 +15,7 @@ the [root README](../../README.md).
 ## Install
 
 ```bash
-uv sync --frozen
+uv sync --locked
 ```
 
 Always use `uv`, never `pip`, `uv pip`, or manual paths into `.venv`. Install

@@ -40,7 +40,8 @@ them needs real secrets.
   is available. It uses no secrets.
 
 The test suite sets dummy environment values in `tests/conftest.py` at
-collection time and uses the `test` schema only. A collection hook marks any
+collection time and uses the shared `test` schema plus disposable worker-suffixed
+`tcbot_*` scratch schemas; it never targets `public` or `development`. A collection hook marks any
 test that requests the shared PostgreSQL fixtures so xdist cannot strand it on
 a worker that is not allowed to own that schema, and marks any test that
 requests the Redis fixture so a service-free local run cannot reach the cache.
