@@ -159,7 +159,9 @@ in-force decision against the one new chat, and skips a timed decision whose
 deadline has passed even before the daily sweep marks it expired. Idempotency
 is scoped to one connect invocation by a per-invocation token, so its retries
 share one key while a later reconnect files fresh repair work. The queue write
-is the durability boundary and is retried 3 times with 0.2 s backoff; exhausting it
+commits in bounded chunks of 100 users, so a large federation history cannot put
+thousands of statements in one interactive transaction. Each chunk is retried 3
+times with 0.2 s backoff; exhausting a chunk
 raises, because the group is already active and a lost queue write would leave
 active decisions unenforced with no durable record. A connection whose replay
 was truncated, timed out, or partly failed returns a "blind" flag and shows a

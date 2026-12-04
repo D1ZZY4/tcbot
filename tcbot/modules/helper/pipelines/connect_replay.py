@@ -66,6 +66,9 @@ _REPLAY_ROUND: int = 8
 # * missing federation decisions.
 _REPLAY_QUEUE_ATTEMPTS: int = 3
 _REPLAY_QUEUE_BACKOFF: float = 0.2
+# * The durable write is one run per decision, so it is committed in bounded
+# * chunks instead of thousands of statements inside one 20-second call.
+_REPLAY_QUEUE_CHUNK: int = 100
 
 
 async def _protected_user_ids(user_ids: list[int]) -> set[int]:
@@ -316,42 +319,52 @@ class ConnectionReplayMixin:
         )
         if pending_user_ids:
             queued = 0
-            for attempt in range(_REPLAY_QUEUE_ATTEMPTS):
-                try:
-                    queued = await db.moderation_delivery.queue_connect_replay(
-                        chat_id, pending_user_ids, owner_id, replay_token=replay_token
-                    )
-                    break
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    if attempt == _REPLAY_QUEUE_ATTEMPTS - 1:
-                        # ! CRITICAL: the group is already active, so a lost
-                        # queue write leaves active decisions unenforced with
-                        # no durable record. Surface the failure and undo the
-                        # activation so a retry replays from the start.
-                        log.exception(
-                            "Connect replay queue failed for chat %d after %d "
-                            "attempt(s); %d pending user(s): %s",
+            # * One durable run per decision, so a large federation history
+            # * cannot put thousands of statements in one interactive
+            # * transaction. Chunks are idempotent under the same replay token.
+            for start in range(0, len(pending_user_ids), _REPLAY_QUEUE_CHUNK):
+                chunk = pending_user_ids[start : start + _REPLAY_QUEUE_CHUNK]
+                for attempt in range(_REPLAY_QUEUE_ATTEMPTS):
+                    try:
+                        queued += await db.moderation_delivery.queue_connect_replay(
                             chat_id,
-                            attempt + 1,
-                            len(pending_user_ids),
-                            pending_user_ids,
+                            chunk,
+                            owner_id,
+                            replay_token=replay_token,
                         )
-                        try:
-                            await db.groups_db.deactivate_group(chat_id)
-                        except asyncio.CancelledError:
-                            raise
-                        except Exception:
+                        break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        if attempt == _REPLAY_QUEUE_ATTEMPTS - 1:
+                            # ! CRITICAL: the group is already active, so a lost
+                            # queue write leaves active decisions unenforced with
+                            # no durable record. Surface the failure and undo the
+                            # activation so a retry replays from the start.
                             log.exception(
-                                "Rollback of failed connection for chat %d failed",
+                                "Connect replay queue failed for chat %d after %d "
+                                "attempt(s); chunk %d-%d of %d pending user(s): %s",
                                 chat_id,
+                                attempt + 1,
+                                start,
+                                start + len(chunk),
+                                len(pending_user_ids),
+                                chunk,
                             )
-                        raise RuntimeError(
-                            f"connect replay queue failed for chat {chat_id} "
-                            f"with {len(pending_user_ids)} pending user(s)"
-                        ) from exc
-                    await asyncio.sleep(_REPLAY_QUEUE_BACKOFF * (attempt + 1))
+                            try:
+                                await db.groups_db.deactivate_group(chat_id)
+                            except asyncio.CancelledError:
+                                raise
+                            except Exception:
+                                log.exception(
+                                    "Rollback of failed connection for chat %d failed",
+                                    chat_id,
+                                )
+                            raise RuntimeError(
+                                f"connect replay queue failed for chat {chat_id} "
+                                f"with {len(pending_user_ids)} pending user(s)"
+                            ) from exc
+                        await asyncio.sleep(_REPLAY_QUEUE_BACKOFF * (attempt + 1))
             if queued:
                 log.warning(
                     "Connect replay for chat %d left %d decision(s); "
