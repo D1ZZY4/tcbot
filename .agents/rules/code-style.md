@@ -16,7 +16,7 @@ This file owns code and architecture conventions. Referenced documents own their
 - Every Python module must start with the project copyright header, followed by a one-line module docstring and `from __future__ import annotations` as the first non-comment code statement.
 - Use two blank lines between top-level functions and classes after formatting.
 - Prefer focused functions, explicit responsibilities, and early returns over deeply nested conditionals.
-- Keep every Python source file at or below 1,000 lines. Treat this as a hard limit, not a target to fill.
+- Keep every runtime Python module under `tcbot/` at or below 1,000 lines. Treat this as a hard limit, not a target to fill. Test modules may exceed it when splitting would obscure one scenario, but keep them cohesive and split by behavior when they grow unwieldy.
 - When a module exceeds the file budget, split it into a same-named package containing focused submodules.
 - When a split moves a public symbol, update every caller to import from the focused submodule. Do not keep old dotted import paths alive with a forwarding re-export layer.
 - Keep source compatible with the Ruff configuration in `pyproject.toml`.
@@ -234,7 +234,7 @@ The translator contract lives in [`i18n/README.md`](../../i18n/README.md). The u
 
 ### Help and Keyboards
 
-- Every module exposes `get_help(locale)` returning its `HelpEntry`.
+- Every help-bearing module exposes `get_help(locale)` returning its `HelpEntry`; the help index skips event-only modules that do not describe commands.
 - Keep `__help__` as the default-locale entry for tests and fallbacks.
 - The `help.py` module rebuilds content per request so topics, overviews, sections, and keyboards follow the requesting user's locale.
 - Section labels and scope bodies are shared through `common.toml` sections such as `[section]`, `[context]`, and `[target]`.

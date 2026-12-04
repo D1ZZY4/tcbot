@@ -85,7 +85,7 @@ unknown or denied.
 
 ## Help content
 
-Each module exposes `get_help(locale)` returning a `HelpEntry`. `__help__` is
+Each help-bearing module exposes `get_help(locale)` returning a `HelpEntry`; event-only modules are skipped by the help index. `__help__` is
 the default-locale entry for tests and fallbacks. `help.py` rebuilds topics,
 overviews, sections, and keyboards per request. Section labels and scope bodies
 are shared through `common.toml` tables; labels render as plain text and bodies

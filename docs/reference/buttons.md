@@ -211,6 +211,9 @@ three-part callbacks still work.
 | `help_topics_menu_btn`, `help_topics_btn`, `module_help_btn` | `helpc_*`, `helps_<module>:<index>` | blue |
 | `back_to_module_btn(callback, locale, close=False)` | module callback plus `close_msg` when the help section opts in | green + red |
 | `privacy_btn`, `privacy_policy_sections_btn` | `privacy_policy_menu`, `privacy_section_<n>`, Back | blue + none |
+| `about_sections_btn`, `back_to_about_btn` | `about_section_<n>` and the About index | blue + green |
+| `back_to_help_btn`, `back_to_help_cmd_btn`, `back_to_privacy_policy_btn` | Help and privacy return rows | green |
+| `stats_back_btn`, `stats_back_close_btn`, `check_back_markup`, `check_back_row`, `check_paged_markup`, `check_warns_back_row` | Stats and check return rows; the Close variant adds `close_msg` | green + red |
 | `language_list_btn(scope, items, selected)` | `lang:set:<scope>:<code>` | blue, selected green |
 
 A URL button is dropped when its resolved link is empty, so no dead button is

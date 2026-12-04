@@ -81,7 +81,7 @@ two-part shapes remain valid.
 
 | Callback pattern | Handled by |
 |---|---|
-| `about_menu`, `additional_menu` | `about.py`, `additional.py`. |
+| `about_menu`, `about_section_<n>`, `additional_menu` | `about.py`, `additional.py`. |
 | `help_menu`, `help_menu_group`, `helpc_main`, `help_<module>`, `helpc_<module>`, `helps_<module>:<index>`, `helpcs_<module>:<index>` | `help.py`. |
 | `privacy_menu`, `privacy_policy_menu`, `privacy_section_<n>` | `privacy.py`. |
 | `back_to_start`, `close_msg`, `menu_groups`, `menu_groups_simple`, `menu_groups_details` | `start.py`. |

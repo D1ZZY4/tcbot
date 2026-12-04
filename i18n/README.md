@@ -66,7 +66,7 @@ verbatim, section titles escape them via `bold()`), bodies render
 rich HTML. `who_section` / `where_section` / `target_section` take the
 locale alongside the body.
 
-Every module exposes `get_help(locale)` returning its `HelpEntry`;
+Every help-bearing module exposes `get_help(locale)` returning its `HelpEntry`;
 `__help__` stays as the default-locale entry for tests and fallbacks.
 `help.py` rebuilds content per request via `_builder_help(locale)`, so
 topics, overviews, sections, and keyboards all follow the tapper's
