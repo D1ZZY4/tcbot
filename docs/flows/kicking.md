@@ -142,6 +142,9 @@ with no parse mode. Module and flow failures log through the module logger with
 the target and action identifiers.
 
 - A failed ban cancels any in-flight proof upload and marks the audit row failed.
+- A timeout or cancellation while the ban RPC is in flight is treated as an
+  uncertain landed ban, so the reconcile unban is queued before the error or
+  cancellation propagates.
 - A failed unban gets one bounded retry. If it still fails with a benign
   Telegram refusal, the summary carries a warning; otherwise the row is marked
   failed and the reconcile run is queued.

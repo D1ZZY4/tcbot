@@ -130,6 +130,7 @@ async def execute_kick(
     kick_action_id: int | None = None
     kick_delivered = False
     ban_landed = False
+    ban_in_flight = False
     repair_queued = False
 
     async def _queue_unban_repair() -> None:
@@ -237,6 +238,7 @@ async def execute_kick(
                 log_label="execute_kick rank-refusal after demote",
             )
             return
+        ban_in_flight = True
         try:
             await asyncio.wait_for(
                 telegram_actions.ban_member(ctx.bot, chat_id, target_id),
@@ -247,7 +249,16 @@ async def execute_kick(
             # * have applied the ban. Treat it as landed so the repair path
             # * unbans defensively instead of stranding the target.
             ban_landed = True
+            ban_in_flight = False
             raise
+        except asyncio.CancelledError:
+            # * Keep the flag for the outer cancellation handler: the ban may
+            # * have landed before the cancellation was delivered.
+            raise
+        except Exception:
+            ban_in_flight = False
+            raise
+        ban_in_flight = False
         # * Only a ban that actually landed can leave the target stranded.
         # * Without this flag a failed ban queued a no-op repair that the
         # * worker settled as success, flipping the audit row back to
@@ -384,6 +395,10 @@ async def execute_kick(
         # * would skip the repair and leave a completed kick record with no
         # * enforcement and no reconcile run. Repair it, then re-raise so
         # * shutdown cancellation still propagates.
+        if ban_in_flight:
+            # * The ban RPC was in flight. Its outcome is uncertain, exactly
+            # * like a timeout, so treat it as landed and unban defensively.
+            ban_landed = True
         if proof_task is not None and not proof_task.done():
             proof_task.cancel()
             await asyncio.gather(proof_task, return_exceptions=True)
