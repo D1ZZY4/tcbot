@@ -168,9 +168,23 @@ async def queue_run(
     row = result.first()
     run_id = int(row[0]) if row is not None else None
     if run_id is None:
-        run_id = await sess.scalar(_RUN_BY_KEY, {"idempotency_key": idempotency_key})
-    if run_id is None:
-        raise RuntimeError(f"the enforcement run {idempotency_key!r} was not written")
+        existing = (
+            (await sess.execute(_RUN_BY_KEY, {"idempotency_key": idempotency_key}))
+            .mappings()
+            .first()
+        )
+        if existing is None:
+            raise RuntimeError(
+                f"the enforcement run {idempotency_key!r} was not written"
+            )
+        if str(existing["status"]) == "cancelled":
+            # * A cancelled run is terminal in the schema. Returning it would
+            # * tell a repair caller that durable work was queued while no
+            # * worker can ever claim it; a fresh versioned key is required.
+            raise RuntimeError(
+                f"the enforcement run {idempotency_key!r} is already cancelled"
+            )
+        run_id = int(existing["id"])
     targets = [chat_id for chat_id in dict.fromkeys(chat_ids) if chat_id]
     if targets:
         await sess.execute(

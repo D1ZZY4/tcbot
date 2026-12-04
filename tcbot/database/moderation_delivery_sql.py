@@ -176,7 +176,9 @@ _QUEUE_RUN = text(
 
 _RUN_BY_KEY = text(
     """
-    SELECT id FROM moderation_enforcement_runs WHERE idempotency_key = :idempotency_key
+    SELECT id, status
+      FROM moderation_enforcement_runs
+     WHERE idempotency_key = :idempotency_key
     """
 )
 

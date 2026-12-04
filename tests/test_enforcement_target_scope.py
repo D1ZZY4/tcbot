@@ -10,6 +10,8 @@ import asyncio
 import dataclasses
 from typing import Any
 
+import pytest
+
 from tcbot import cfg
 from tcbot.database import moderation_delivery
 
@@ -51,3 +53,40 @@ def test_queue_run_filters_inactive_non_primary_targets(
     assert "cc.is_active OR cc.chat_id = :primary_chat_id" in target_sql
     assert target_params["primary_chat_id"] == -100
     assert target_params["chat_ids"] == [-100, -200]
+
+
+def test_queue_run_refuses_a_terminal_cancelled_run() -> None:
+    """A cancelled run cannot own new durable work."""
+
+    class _Empty:
+        def first(self) -> None:
+            return None
+
+    class _Existing:
+        def mappings(self) -> _Existing:
+            return self
+
+        def first(self) -> dict[str, object]:
+            return {"id": 5, "status": "cancelled"}
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def execute(
+            self, _stmt: Any, _params: dict[str, Any] | None = None
+        ) -> Any:
+            self.calls += 1
+            return _Empty() if self.calls == 1 else _Existing()
+
+    with pytest.raises(RuntimeError, match="already cancelled"):
+        asyncio.run(
+            moderation_delivery.queue_run(
+                _Session(),  # type: ignore[arg-type]
+                action_id=1,
+                operation="apply",
+                idempotency_key="terminal-test",
+                requested_by_user_id=None,
+                chat_ids=(-100,),
+            )
+        )
