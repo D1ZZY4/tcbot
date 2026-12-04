@@ -135,5 +135,6 @@ async def test_a_failed_roster_read_is_marked_unavailable_not_empty(
 
     assert "staff count unavailable" in text
     assert "Some numbers could not be loaded" in text
-    assert "Admins Unavailable" in text
+    assert "<b>Admins</b>" in text
+    assert "Unavailable" in text
     assert text.count("No staff assigned") == 2

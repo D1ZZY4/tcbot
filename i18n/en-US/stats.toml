@@ -86,7 +86,6 @@ admins = "Admins"
 developers = "Developers"
 moderators = "Moderators"
 empty = "No staff assigned"
-footer = "Owner {owner} · Admins {admins} · Developers {developers} · Moderators {moderators}"
 
 [users]
 title = "Users"

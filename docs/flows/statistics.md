@@ -102,15 +102,17 @@ grow a second identical `Time` column.
 The overview gathers the owner id, role counts, active ban count, active group
 count, total users, and the viewer's owner status and effective role in one
 `asyncio.gather(return_exceptions=True)`. A `degraded` notice is added when any
-core count failed. The staff roster is one grouped table: a role row per section
-(Owner, Admins, Developers, Moderators), one member row per person, and a
-count footer. Names come from batched mention data; placeholders are resolved
-live with a bounded lookup and a bounded fan-out.
+core count failed. The staff roster opens with a centered title, then one
+compact table per role (Owner, Admins, Developers, Moderators), each with a
+centered count caption and one member row per person. There is no duplicate
+count footer; the keyboard carries Back and Close. Names come from batched
+mention data; placeholders are resolved live with a bounded lookup and a
+bounded fan-out.
 
 | Pane | Callback | Renderer |
 |---|---|---|
 | Overview | `stats_main` | `stats_panels.py::OverviewViews.main` |
-| Staff roster | `stats_admins` | `OverviewViews.staff_roster` (grouped role table) |
+| Staff roster | `stats_admins` | `OverviewViews.staff_roster` (one table per role, sorted names) |
 | Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last seen) |
 | Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date) |
 | Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Ban ID, Reason, Date) |

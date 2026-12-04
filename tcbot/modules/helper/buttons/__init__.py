@@ -59,6 +59,7 @@ from tcbot.modules.helper.buttons.menus import (
 from tcbot.modules.helper.buttons.nav import nav_row
 from tcbot.modules.helper.buttons.stats import (
     stats_back_btn,
+    stats_back_close_btn,
     stats_main_btn,
 )
 from tcbot.modules.helper.buttons.topics import (
@@ -121,6 +122,7 @@ __all__ = [
     "reason_step_btn",
     "role_change_btn",
     "stats_back_btn",
+    "stats_back_close_btn",
     "stats_list_btn",
     "stats_list_nav_btn",
     "stats_main_btn",

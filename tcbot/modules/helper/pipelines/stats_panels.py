@@ -16,6 +16,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.buttons import (
     stats_back_btn,
+    stats_back_close_btn,
     stats_list_nav_btn,
     stats_main_btn,
     stats_search_panel_btn,
@@ -36,9 +37,7 @@ from tcbot.utils.time_and_date import date_or_unknown, monotonic, time_or_unknow
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from tcbot.database.documents import AdminDoc, BanDoc, RoleRefDoc
+    from tcbot.database.documents import BanDoc
 
 log = get_logger(__name__)
 
@@ -60,6 +59,15 @@ SEARCH_DEADLINE_KEY = "stats_search_deadline"
 RESULTS_KEY = "stats_search_results"
 MSG_KEY = "stats_search_msg_id"
 CHAT_KEY = "stats_search_chat_id"
+
+
+def _centered_title(text: str) -> str:
+    """Render a bold title centered through a one-cell table."""
+    return table(
+        [],
+        [[table_cell(bold(text), align="center", raw=True)]],
+        bordered=False,
+    )
 
 
 # ─────────────────────── Overview and roster ────────────────────── #
@@ -140,22 +148,6 @@ class OverviewViews:
                 esc(t("stats.main.unavailable", locale, plain=True))
                 if unavailable
                 else esc(str(value))
-            )
-
-        def _section_title(key: str) -> str:
-            """Center a bold section title with the existing table cell fields."""
-            return table(
-                [],
-                [
-                    [
-                        table_cell(
-                            bold(t(key, locale, plain=True)),
-                            align="center",
-                            raw=True,
-                        )
-                    ]
-                ],
-                bordered=False,
             )
 
         show_users = False
@@ -263,10 +255,10 @@ class OverviewViews:
             title,
             owner_table,
             divider(),
-            _section_title("stats.main.table.staff"),
+            _centered_title(t("stats.main.table.staff", locale, plain=True)),
             staff_table,
             divider(),
-            _section_title("stats.help.drills.title"),
+            _centered_title(t("stats.help.drills.title", locale, plain=True)),
             drill_table,
         ]
         if degraded:
@@ -306,16 +298,14 @@ class OverviewViews:
             developers = []
         if moderators_failed:
             moderators = []
-        all_user_ids = []
-        owner_idx = None
+        all_user_ids: list[int] = []
         owner_id_int = 0
         if owner_id:
             owner_id_int = cast("int", owner_id)
-            owner_idx = 0
             all_user_ids.append(owner_id_int)
-        all_user_ids.extend(a.get("user_id", 0) for a in admins)
-        all_user_ids.extend(d.get("user_id", 0) for d in developers)
-        all_user_ids.extend(t.get("user_id", 0) for t in moderators)
+        all_user_ids.extend(doc.get("user_id", 0) for doc in admins)
+        all_user_ids.extend(doc.get("user_id", 0) for doc in developers)
+        all_user_ids.extend(doc.get("user_id", 0) for doc in moderators)
         mention_data_map = await db.users_cache.get_mention_data_batch(all_user_ids)
         # * Staff without an identity row render as raw numeric IDs.
         # * Resolve those names live (bounded, failures keep the ID) so a
@@ -373,124 +363,83 @@ class OverviewViews:
             # * refuses a tg://user button for someone who is not a participant.
             return user_ref(uid, label, uname, mention_url=False)
 
-        owner_count = 1 if owner_idx is not None else 0
-        known_staff = (
-            (0 if owner_failed else owner_count)
-            + (0 if admins_failed else len(admins))
-            + (0 if developers_failed else len(developers))
-            + (0 if moderators_failed else len(moderators))
-        )
+        owner_ids = [owner_id_int] if owner_id else []
+        admin_ids = [doc.get("user_id", 0) for doc in admins]
+        developer_ids = [doc.get("user_id", 0) for doc in developers]
+        moderator_ids = [doc.get("user_id", 0) for doc in moderators]
         unavailable = t("stats.main.unavailable", locale, plain=True)
-        rows: list[list[str | TableCell]] = []
 
-        def _role(
-            label: str,
-            docs: Sequence[AdminDoc | RoleRefDoc],
-            *,
-            failed: bool,
-        ) -> None:
-            """Append one role group and its members, marking a failed read."""
-            rows.append([table_cell(bold(label), colspan=2, raw=True)])
+        def _sort_key(uid: int) -> tuple[str, int]:
+            fname = mention_data_map.get(uid, ("", None))[0] or ""
+            return (fname.casefold(), uid)
+
+        def _member_row(uid: int) -> list[str | TableCell]:
+            fname, uname = mention_data_map[uid]
+            return [
+                table_cell(_mention(uid, fname, uname), raw=True),
+                table_cell(code(str(uid)), align="center", raw=True),
+            ]
+
+        def _role_table(label: str, ids: list[int], *, failed: bool) -> str:
+            caption = label if failed else f"{label} ({len(ids)})"
+            rows: list[list[str | TableCell]] = [
+                [table_cell(bold(caption), colspan=2, align="center", raw=True)]
+            ]
             if failed:
                 # * A failed read is not an empty role: showing "No staff
                 # * assigned" would claim the federation has no staff while
                 # * the database is unreachable.
+                rows.append([table_cell(unavailable, colspan=2, align="center")])
+            elif not ids:
                 rows.append(
                     [
                         table_cell(
-                            unavailable,
+                            t("stats.roster.empty", locale, plain=True),
                             colspan=2,
                             align="center",
                         )
                     ]
                 )
-                return
-            if not docs:
-                rows.append(
-                    [table_cell(t("stats.roster.empty", locale, plain=True), colspan=2)]
-                )
-                return
-            for doc in docs:
-                uid = doc.get("user_id", 0)
-                fname, uname = mention_data_map[uid]
-                rows.append(
-                    [
-                        table_cell(_mention(uid, fname, uname), raw=True),
-                        table_cell(code(str(uid)), align="center", raw=True),
-                    ]
-                )
+            else:
+                rows.extend(_member_row(uid) for uid in sorted(ids, key=_sort_key))
+            return table([], rows, compact=True, striped=True)
 
-        if owner_idx is not None:
-            rows.append(
-                [
-                    table_cell(
-                        bold(t("stats.roster.owner", locale, plain=True)),
-                        colspan=2,
-                        raw=True,
-                    )
-                ]
-            )
-            owner_fname, owner_uname = mention_data_map[owner_id_int]
-            rows.append(
-                [
-                    table_cell(
-                        _mention(owner_id_int, owner_fname, owner_uname), raw=True
-                    ),
-                    table_cell(code(str(owner_id_int)), align="center", raw=True),
-                ]
-            )
-        _role(
-            t("stats.roster.admins", locale, plain=True),
-            admins,
-            failed=admins_failed,
-        )
-        _role(
-            t("stats.roster.developers", locale, plain=True),
-            developers,
-            failed=developers_failed,
-        )
-        _role(
-            t("stats.roster.moderators", locale, plain=True),
-            moderators,
-            failed=moderators_failed,
-        )
-
-        body = table(
-            [
-                t("stats.table.user", locale, plain=True),
-                t("stats.table.id", locale, plain=True),
-            ],
-            rows,
-            compact=True,
-            striped=True,
-        )
         subtitle = t(
             "stats.roster.subtitle_partial" if degraded else "stats.roster.subtitle",
             locale,
             community=cfg.community_name,
-            n=known_staff,
+            n=len(owner_ids) + len(admin_ids) + len(developer_ids) + len(moderator_ids),
         )
         parts = [
-            heading(t("stats.roster.title", locale, plain=True), 2),
+            _centered_title(t("stats.roster.title", locale, plain=True)),
             paragraph(subtitle),
-            body,
+            _role_table(
+                t("stats.roster.owner", locale, plain=True),
+                owner_ids,
+                failed=owner_failed,
+            ),
+            divider(),
+            _role_table(
+                t("stats.roster.admins", locale, plain=True),
+                admin_ids,
+                failed=admins_failed,
+            ),
+            divider(),
+            _role_table(
+                t("stats.roster.developers", locale, plain=True),
+                developer_ids,
+                failed=developers_failed,
+            ),
+            divider(),
+            _role_table(
+                t("stats.roster.moderators", locale, plain=True),
+                moderator_ids,
+                failed=moderators_failed,
+            ),
         ]
         if degraded:
             parts.append(paragraph(t("stats.main.degraded", locale)))
-        parts.append(
-            footer(
-                t(
-                    "stats.roster.footer",
-                    locale,
-                    owner=unavailable if owner_failed else owner_count,
-                    admins=unavailable if admins_failed else len(admins),
-                    developers=unavailable if developers_failed else len(developers),
-                    moderators=unavailable if moderators_failed else len(moderators),
-                    plain=True,
-                )
-            )
-        )
-        return "\n".join(parts), stats_back_btn(locale)
+        return "\n".join(parts), stats_back_close_btn(locale)
 
 
 # ────────────────────────── Member lists ────────────────────────── #

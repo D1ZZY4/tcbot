@@ -9,7 +9,11 @@ from __future__ import annotations
 from pyrogram.enums import ButtonStyle as KeyboardButtonStyle
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from tcbot.modules.helper.buttons.common import back_markup, close_btn
+from tcbot.modules.helper.buttons.common import (
+    back_close_row,
+    back_markup,
+    close_btn,
+)
 from tcbot.utils.i18n import t
 
 
@@ -68,3 +72,8 @@ def stats_main_btn(
 def stats_back_btn(locale: str | None = None) -> InlineKeyboardMarkup:
     """Single Back button returning to the stats main menu."""
     return back_markup("stats_main", locale)
+
+
+def stats_back_close_btn(locale: str | None = None) -> InlineKeyboardMarkup:
+    """Back to the stats menu plus Close for a read-only stats panel."""
+    return InlineKeyboardMarkup([back_close_row("stats_main", locale)])

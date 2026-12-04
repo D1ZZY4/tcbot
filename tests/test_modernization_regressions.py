@@ -302,14 +302,17 @@ def test_staff_roster_renders_one_grouped_table(
     monkeypatch.setattr(db.users_roles, "all_by_role", _by_role)
     monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mention)
 
-    text, _ = asyncio.run(stats_panels.Stats.staff_roster("en-US"))
+    text, btn = asyncio.run(stats_panels.Stats.staff_roster("en-US"))
 
-    assert text.startswith("<h2>Staff Roster</h2>")
-    assert "<table" in text
-    assert '<td colspan="2"><b>Admins</b></td>' in text
+    assert len(btn.inline_keyboard) == 1
+    assert len(btn.inline_keyboard[0]) == 2
+    assert text.startswith("<table")
+    assert "<b>Staff Roster</b>" in text
+    assert '<td colspan="2" align="center"><b>Admins (2)</b></td>' in text
     for name in ("Owner", "Alpha", "Beta", "Gamma"):
         assert name in text
-    assert "<footer>" in text
+    assert "<footer>" not in text
+    assert "stats.roster.footer" not in text
 
 
 def test_staff_roster_links_only_users_mtproto_can_resolve(
