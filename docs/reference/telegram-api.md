@@ -178,6 +178,16 @@ eligibility for a bot identity and Telegram's chat-level authorization are
 separate checks, and MTProto does not supply an administrator right the bot was
 not granted.
 
+Re-checked on 2026-12-04 against the installed 2.2.28 source and the official
+rich-message pages. Context7 again served v2.2.27 for `/kurigram-org/kurigram`
+because 2.2.28 is not indexed; the installed source remains the deciding
+evidence. The official `core.telegram.org/bots/api/rich-messages` page confirms
+the HTML attribute spellings this project emits, including `forward-text`,
+`request-write-access`, `allow-*-chats`, table `colspan`/`rowspan`/`align`/
+`valign`, and the 20-column, 500-block, 32,768-character limits. `sendRichMessage`
+and `editMessageText` remain the rich-message entry points used by the installed
+wrapper.
+
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed
 server response.
