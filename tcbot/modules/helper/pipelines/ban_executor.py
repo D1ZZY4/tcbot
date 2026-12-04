@@ -207,6 +207,17 @@ async def _execute_ban_record(
     return log_msg_id, True, canonical_ban_id, enforcement_run_id
 
 
+def _origin_scope_id(prompt_chat_id: int) -> int:
+    """Return the group origin for enforcement, never a private-chat user id.
+
+    ``/tcban`` may be issued from the bot PM. That chat id is positive, so it
+    cannot be a group to enforce in; passing it to the group-scope helper used
+    to add a phantom target that Telegram silently dropped. Zero is the
+    helper's unset sentinel.
+    """
+    return prompt_chat_id if prompt_chat_id < 0 else 0
+
+
 async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) -> None:
     """Enforce a federation ban from a collected proof batch and flow scope."""
     target_id: int = meta.get("ban_target_id") or 0
@@ -217,6 +228,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     admin_fname: str = meta.get("ban_admin_fname", "Admin")
     prompt_msg_id: int = meta.get("ban_prompt_msg_id", 0)
     prompt_chat_id: int = meta.get("ban_prompt_chat_id", 0)
+    origin_scope_id = _origin_scope_id(prompt_chat_id)
     now = utc_now()
     proof_chat, proof_thread = cfg.proofs
     # * Re-check the executor against the target before anything is
@@ -343,7 +355,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         # * A ban issued from the bot PM has no group origin, so it never
         # * joins and the scope stays the primary group alone.
         groups = db.groups_db.with_primary_groups(
-            groups, (cfg.main_group,), prompt_chat_id
+            groups, (cfg.main_group,), origin_scope_id
         )
         # * The proof upload can outlive a demotion or a target promotion.
         # * Re-run the same fresh executor-versus-target gate immediately

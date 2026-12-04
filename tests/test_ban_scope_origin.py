@@ -20,6 +20,14 @@ from typing import Any
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.modules.helper.pipelines.ban_executor import _origin_scope_id
+
+
+def test_the_production_origin_filter_drops_a_private_chat() -> None:
+    """The executor must not add the moderator's positive DM id to the scope."""
+    assert _origin_scope_id(555) == 0
+    assert _origin_scope_id(0) == 0
+    assert _origin_scope_id(-1001) == -1001
 
 
 def _scope(groups: list[dict[str, Any]], origin_chat_id: int) -> list[int]:
