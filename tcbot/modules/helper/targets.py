@@ -274,7 +274,7 @@ async def resolve_staff_target(
         return None
     return StaffTarget(
         target_id=target_id,
-        target_name=target_name or str(target_id),
+        target_name=target_name or t("common.action.unknown_user", locale, plain=True),
         ident=ident,
         locale=locale,
     )

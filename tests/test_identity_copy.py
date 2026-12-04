@@ -51,6 +51,14 @@ def test_unknown_action_allows_everything() -> None:
     assert refuse_message("nope", _ident("user")) is None
 
 
+def test_refusal_uses_the_unknown_label_not_the_numeric_id() -> None:
+    """An unresolved name stays a name slot; the id is the identity key."""
+    text = refuse_message("ban", Identity("owner", 123, ""), "en-US")
+    assert text is not None
+    assert ">Unknown user</tg-button>" in text
+    assert ">123</tg-button>" not in text
+
+
 def test_promote_refuses_admin() -> None:
     assert isinstance(refuse_message("promote", _ident("admin")), str)
 

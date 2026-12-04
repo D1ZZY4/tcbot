@@ -132,9 +132,9 @@ async def classify(
     # * "User <id>" format, or a bare numeric string returned by _best_name().
     if db.users_cache.is_placeholder_name(target_fname):
         target_fname = cached_fname
-    # * Guard: cached_fname is None when the DB call itself raised an exception.
-    if not target_fname:
-        target_fname = str(target_id)
+    # * The numeric id is the identity key, never a nickname. Leave the name
+    # * empty; the refusal renderer substitutes the localized unknown label.
+    target_fname = target_fname or ""
 
     if target_id == executor_id:
         return Identity("self", target_id, target_fname, target_username, is_bot=False)
@@ -166,9 +166,14 @@ async def classify(
     return Identity("user", target_id, target_fname, target_username)
 
 
-def _line(ident: Identity) -> str:
-    """Build the canonical ``mention - <id>`` chunk for an identity."""
-    return user_ref(ident.target_id, ident.fname, ident.username)
+def _line(ident: Identity, locale: str | None = None) -> str:
+    """Build the canonical mention chunk for an identity.
+
+    A target with no resolved name keeps its numeric id as the identity key
+    but shows the localized unknown label instead of the id as a nickname.
+    """
+    label = ident.fname or t("common.action.unknown_user", locale, plain=True)
+    return user_ref(ident.target_id, label, ident.username)
 
 
 async def verify_not_bot(ctx: Ctx, target_id: int, bot: Client | None) -> bool | None:
@@ -366,7 +371,11 @@ def refuse_message(
     """
     if ident.kind not in _REFUSE_KEYS.get(action, frozenset()):
         return None
-    return t(f"identity.refuse.{action}.{ident.kind}", locale, line=Safe(_line(ident)))
+    return t(
+        f"identity.refuse.{action}.{ident.kind}",
+        locale,
+        line=Safe(_line(ident, locale)),
+    )
 
 
 def refuse_role(
@@ -385,10 +394,11 @@ def refuse_role(
     """
     if role not in _REFUSE_KEYS.get(action, frozenset()):
         return None
+    label = fname or t("common.action.unknown_user", locale, plain=True)
     return t(
         f"identity.refuse.{action}.{role}",
         locale,
-        line=Safe(user_ref(target_id, fname)),
+        line=Safe(user_ref(target_id, label)),
     )
 
 
@@ -450,7 +460,7 @@ def staff_notice(
     return t(
         "identity.staff.notice",
         locale,
-        line=Safe(_line(ident)),
+        line=Safe(_line(ident, locale)),
         community=community_name,
         role=ident.role_label or ident.kind,
         action=action,
