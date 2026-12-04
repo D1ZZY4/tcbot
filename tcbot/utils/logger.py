@@ -226,7 +226,11 @@ class TelegramErrorHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         """Forward the record to the registered sink."""
-        if any(record.name.startswith(p) for p in _SUPPRESS_PREFIXES):
+        # * The shim name is the application logger; record.name is the
+        # * caller module that Loguru captured. Checking only record.name
+        # * made the reporter suppression list unreachable.
+        origin = str(getattr(record, "tcbot_module", "") or record.name)
+        if any(origin.startswith(p) for p in _SUPPRESS_PREFIXES):
             return
         sink = _record_sink
         if sink is None:
@@ -271,6 +275,11 @@ def _bridge_to_stdlib(message: Any) -> None:
         (exc.type, exc.value, exc.traceback) if exc and exc.value is not None else None,
         func=record["function"] or "",
     )
+    shim_module = record["extra"].get("module")
+    if shim_module:
+        # * Keep the caller module in record.name for the console label, but
+        # * preserve the shim's application name for suppression decisions.
+        std_record.tcbot_module = str(shim_module)
     if std_record.exc_info:
         std_record.exc_text = None
     _in_sink.active = True

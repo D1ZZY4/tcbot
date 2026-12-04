@@ -94,6 +94,25 @@ def test_a_failing_sink_warning_reaches_stdlib_without_loguru_reentry(
     assert "Logging error in Loguru" not in capsys.readouterr().err
 
 
+def test_reporter_records_do_not_reenter_the_error_sink() -> None:
+    """An ERROR from the reporter itself must never be shipped recursively."""
+    setup()
+    seen: list[str] = []
+
+    def _record(record: logging.LogRecord) -> None:
+        seen.append(record.getMessage())
+
+    previous = utils.logger._record_sink
+    set_record_sink(_record)
+    try:
+        get_logger("tcbot.error_reporter").error("reporter failed")
+        get_logger("tcbot.modules.example").error("handler failed")
+    finally:
+        set_record_sink(previous)
+
+    assert seen == ["handler failed"]
+
+
 def test_formatter_handles_bad_percent_args() -> None:
     record = logging.LogRecord(
         "t", logging.INFO, __file__, 1, "count %d", ("not-int",), None
