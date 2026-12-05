@@ -183,6 +183,30 @@ def test_no_record_replies_without_touching_chats(
     ]
 
 
+def test_a_stale_pre_ban_cannot_demote_or_revoke(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The command snapshot must be confirmed again before a role demote."""
+    calls = _install(monkeypatch, ban=None)
+    msg, bot = _FakeMsg(), _FakeBot()
+
+    asyncio.run(
+        unban_executor.execute_unban(
+            _update(msg, _admin()),
+            _ctx(bot),
+            42,
+            "T",
+            pre_ban={"ban_id": "stale0001"},
+        )
+    )
+
+    assert calls["deactivate"] == []
+    assert bot.unbanned == []
+    assert msg.replies == [
+        t("unbanning.note.no_record", "en-US", user=Safe(user_ref(42, "T")))
+    ]
+
+
 def test_command_replies_with_a_no_record_notice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

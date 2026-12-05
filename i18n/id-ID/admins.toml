@@ -26,7 +26,7 @@ title = "Hierarki Peran"
 body = """
 *Owner* (peringkat 4) ➛ *Admin* (peringkat 3) ➛ *Developer* (peringkat 2) ➛ *Moderator* (peringkat 1)
 
-Kamu tidak bisa mempromosikan pengguna ke peringkat yang sama atau lebih tinggi darimu. Admin yang mempromosikan seseorang ke Admin mengantrekan permintaan ke Owner."""
+Kamu tidak bisa mempromosikan pengguna ke peringkat yang sama atau lebih tinggi darimu. Admin yang mempromosikan seseorang ke Admin mengirim permintaan ke Owner."""
 
 [help.promote]
 body = """
@@ -120,7 +120,7 @@ role_clear_failed = "Tidak bisa menghapus peran, mungkin sudah dihapus."
 role_lookup_failed = "Tidak bisa memverifikasi peran federasi sekarang. Coba lagi sebentar."
 request_not_found = "Permintaan tidak ditemukan atau sudah diputuskan."
 classify_failed = "Tidak bisa memverifikasi pengguna itu sekarang. Coba lagi sebentar."
-promote_needs_target = "Sebutkan siapa yang dipromosi: balas pesannya atau beri ID/@username, mis. /tcpromote @user developer."
+promote_needs_target = "Sebutkan siapa yang dipromosikan: balas pesannya atau beri ID/@username, mis. /tcpromote @user developer."
 promote_cancelled = "Promosi dibatalkan. Tidak ada perubahan."
 cancelled = "Dibatalkan. Tidak ada perubahan."
 not_prompt_owner = "Hanya staf yang membuka prompt ini yang bisa membatalkannya."
@@ -128,6 +128,8 @@ not_prompt_actor = "Hanya staf yang membuka prompt ini yang bisa bertindak atasn
 no_pending = "Tidak ada permintaan promosi tertunda."
 bot_target = "Bot tidak dapat memegang peran atau kepemilikan federasi."
 banned_target = "Pengguna ter-ban tidak dapat memegang peran atau kepemilikan federasi. Cabut ban dulu."
+muted_target = "Pengguna yang di-mute tidak dapat menjadi Owner. Cabut mute federasi dulu."
+erased_target = "Akun yang sudah dihapus atau sedang menunggu penghapusan tidak dapat menjadi Owner."
 
 # Promote/demote/transfer/list/decision UI. [role_picker]/[confirm]/
 # [transfer]/[list]/[card]/[decision.dm] render sebagai rich HTML.
@@ -146,7 +148,7 @@ done = "Beres. {user} sekarang Owner."
 [list]
 header = "{title}"
 header_text = "Permintaan Promosi Tertunda ({n})"
-cap_notice = "Menampilkan {shown} permintaan terbaru. {total} tertunda total."
+cap_notice = "Menampilkan {shown} permintaan terlama. {total} tertunda total."
 row = "- {user} {id} | {uname} | ID: {req}"
 no_username = "tanpa username"
 

@@ -16,9 +16,8 @@ from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import reply_rich, send_log
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
-from tcbot.modules.helper.rich.button import mention_button
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.workers.enforcement import deliver_queued_run
 
@@ -84,7 +83,9 @@ async def execute_unban(
                     t(
                         "unbanning.note.read_fail",
                         locale,
-                        user=Safe(user_ref(target_id, target_fname)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
                     ),
                     log_label="Unban read-fail",
                 )
@@ -97,13 +98,60 @@ async def execute_unban(
                 t(
                     "unbanning.note.no_record",
                     locale,
-                    user=Safe(user_ref(target_id, target_fname)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
                 ),
                 log_label=f"Unban no-record for user {target_id}",
             )
         return
 
     ban_id = ban.get("ban_id", "")
+
+    # * ``pre_ban`` is a snapshot taken by the command entry. The ban can be
+    # * revoked, expire, or be superseded before this point; removing a staff
+    # * role for an unban that will not happen is not acceptable. Confirm the
+    # * exact record again at the mutation boundary.
+    if pre_ban is not None:
+        try:
+            confirmed = await db.bans_db.get_active_ban(target_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("get_active_ban re-read failed during unban of %d", target_id)
+            if msg is not None:
+                await reply_rich(
+                    msg,
+                    t(
+                        "unbanning.note.read_fail",
+                        locale,
+                        user=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
+                    ),
+                    log_label="Unban confirm-fail",
+                )
+            return
+        if (
+            confirmed is None
+            or str(confirmed.get("id") or "") != str(pre_ban.get("id") or "")
+            or str(confirmed.get("ban_id") or "") != str(pre_ban.get("ban_id") or "")
+        ):
+            if msg is not None:
+                await reply_rich(
+                    msg,
+                    t(
+                        "unbanning.note.no_record",
+                        locale,
+                        user=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
+                    ),
+                    log_label=f"Unban stale-record for user {target_id}",
+                )
+            return
+        ban = confirmed
+        ban_id = str(ban.get("ban_id") or "")
 
     # * Fetch groups BEFORE deactivating: if the list cannot be loaded we
     # * must abort with the ban record intact so a retry re-drives the full
@@ -122,7 +170,9 @@ async def execute_unban(
                 t(
                     "unbanning.note.groups_fail",
                     locale,
-                    user=Safe(user_ref(target_id, target_fname)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
                 ),
                 log_label="Unban groups-fail",
             )
@@ -161,7 +211,9 @@ async def execute_unban(
                 t(
                     "unbanning.note.read_fail",
                     locale,
-                    user=Safe(user_ref(target_id, target_fname)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
                 ),
                 log_label="Unban role-read-fail",
             )
@@ -201,7 +253,9 @@ async def execute_unban(
                     t(
                         "demote.abort.body",
                         locale,
-                        user=Safe(user_ref(target_id, target_fname)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
                         target_role=live_role,
                         action="unban",
                     ),
@@ -251,7 +305,9 @@ async def execute_unban(
                 t(
                     "unbanning.note.db_fail",
                     locale,
-                    user=Safe(user_ref(target_id, target_fname)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
                 ),
                 log_label="Unban DB-fail",
             )
@@ -266,7 +322,9 @@ async def execute_unban(
                 t(
                     "unbanning.note.no_record",
                     locale,
-                    user=Safe(user_ref(target_id, target_fname)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
                 ),
                 log_label=f"Unban no-record for user {target_id}",
             )
@@ -302,7 +360,7 @@ async def execute_unban(
         unban_note = t(
             "unbanning.note.queued",
             locale,
-            user=Safe(user_ref(target_id, target_fname)),
+            user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         )
     elif failed:
         sample = ", ".join(
@@ -325,7 +383,7 @@ async def execute_unban(
         unban_note = t(
             "unbanning.note.unreachable",
             locale,
-            user=Safe(user_ref(target_id, target_fname)),
+            user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             done=landed,
             total=total,
         )
@@ -354,7 +412,9 @@ async def execute_unban(
                     [
                         (
                             t("checking.ban_info.table.user", locale, plain=True),
-                            mention_button(target_id, target_fname),
+                            identity.display_ref(
+                                target_id, target_fname, locale=locale
+                            ),
                         ),
                         (
                             t("common.outcome.result", locale, plain=True),

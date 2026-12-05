@@ -49,10 +49,10 @@ _UNMUTE_PERMISSIONS = ChatPermissions(
 
 _MUTE_PERMISSIONS = ChatPermissions(can_send_messages=False)
 
-# * Telegram treats a restriction shorter than 30 seconds as forever. Applying
-# * a nearly expired mute would leave a permanent restriction with no matching
-# * database record, so every direct path shares this floor.
-_MUTE_MIN_REMAINING = 30.0
+# * Telegram treats a restriction shorter than 30 seconds as forever. A
+# * delivery can still wait in the queue and in the transport, so keep a
+# * safety margin above the server's cliff instead of checking at exactly 30.
+_MUTE_MIN_REMAINING: float = 35.0
 
 # * Kurigram's message-cache fallback can return a from-message peer even for
 # * a bot session. Telegram documents those min constructors as bot-disabled for
@@ -64,11 +64,11 @@ _BOT_UNUSABLE_PEERS = (
 
 
 def mute_is_enforceable(*, until_date: datetime | None, server_now: datetime) -> bool:
-    """Return False when a timed mute has under 30 seconds left.
+    """Return False when a timed mute is too close to Telegram's 30s cliff.
 
     The caller supplies the clock from the same statement that proved the
-    mute active, so the 30-second floor agrees with the worker and the views
-    even when the host clock is skewed.
+    mute active, so the 35-second safety floor agrees with the worker and the
+    views even when the host clock is skewed.
     """
     if until_date is None:
         return True
@@ -113,6 +113,23 @@ async def resolve_target(bot: Client, user_id: int) -> object:
         raise UnresolvableTarget(
             f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
             "with a bot session: only a from-message min peer is available"
+        )
+    if (
+        isinstance(
+            peer,
+            (
+                raw.types.InputPeerUser,  # type: ignore[reportPrivateImportUsage]
+                raw.types.InputPeerChannel,  # type: ignore[reportPrivateImportUsage]
+            ),
+        )
+        and int(getattr(peer, "access_hash", 0) or 0) == 0
+    ):
+        # * A zero access hash is a bot lookup hint, not a usable final peer.
+        # * Production answered PEER_ID_INVALID for editBanned when one was
+        # * sent; a legacy stored row must stop before the fan-out.
+        raise UnresolvableTarget(
+            f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
+            "with a zero access hash"
         )
     return peer
 

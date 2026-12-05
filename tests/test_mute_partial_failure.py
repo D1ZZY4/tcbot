@@ -19,6 +19,16 @@ from tcbot.modules.helper.pipelines.mute_executor import execute_unmute
 from tcbot.utils.i18n import Safe, t, user_ref
 
 
+@pytest.fixture(autouse=True)
+def _stub_no_active_ban(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the mute/ban cross-state read out of these unit tests."""
+
+    async def _none(_user_id: int) -> None:
+        return None
+
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+
+
 class _FakeBot:
     """Bot double recording edits and restrictions, succeeding every call."""
 
@@ -243,6 +253,9 @@ def test_unmute_total_failure_keeps_its_delivery_run(
     async def _deliver(bot: Any, run_id: int) -> bool:
         return True
 
+    async def _no_active_ban(_user_id: int) -> None:
+        return None
+
     monkeypatch.setattr(mute_executor, "locale_for_update", _locale)
 
     async def _refusal(*_args: Any, **_kwargs: Any) -> str | None:
@@ -253,6 +266,7 @@ def test_unmute_total_failure_keeps_its_delivery_run(
         mute_executor, "cfg", SimpleNamespace(main_group=-1, logs=(-3, None))
     )
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _active_mute)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_active_ban)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
     monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
@@ -270,4 +284,4 @@ def test_unmute_total_failure_keeps_its_delivery_run(
 
     assert revoked == [(33, 7, [101, 102, -1])]
     assert len(msg.replies) == 1
-    assert "could not be unmuted yet" in msg.replies[0]
+    assert "could not be unmuted" in msg.replies[0]

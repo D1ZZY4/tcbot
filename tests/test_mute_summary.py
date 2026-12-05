@@ -52,6 +52,9 @@ def test_a_partial_mute_names_the_failed_groups(
     async def _groups() -> list[dict[str, Any]]:
         return groups
 
+    async def _no_ban(_user_id: int) -> None:
+        return None
+
     async def _record(*args: Any, **kwargs: Any) -> tuple[int, int]:
         return 1, 24
 
@@ -82,6 +85,7 @@ def test_a_partial_mute_names_the_failed_groups(
     monkeypatch.setattr(mute_executor.guards, "enforcement_refusal", _no_refusal)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "record_mute", _record)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
     monkeypatch.setattr(mute_executor, "demote_before_enforcement", _demote)
     monkeypatch.setattr(mute_executor, "deliver_queued_run", _no_delivery)
     monkeypatch.setattr(db.moderation_delivery, "run_report", _report)

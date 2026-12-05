@@ -120,6 +120,55 @@ async def execute_transfer(ctx: Ctx) -> None:
         )
         return
 
+    # * A muted Owner would be unable to speak in every group, and no bot
+    # * command can unmute an Owner. An erased or soon-erased account must not
+    # * become the federation's only owner either. Fail closed on every read.
+    try:
+        target_mute, target_user, pending_erasure = await asyncio.gather(
+            db.mutes_db.get_active_mute(target_id),
+            db.users_cache.get_user(target_id),
+            db.erasure_db.has_pending_erasure(target_id),
+            return_exceptions=True,
+        )
+    except asyncio.CancelledError:
+        raise
+    throw_if_cancelled((target_mute, target_user, pending_erasure))
+    if (
+        isinstance(target_mute, BaseException)
+        or isinstance(target_user, BaseException)
+        or isinstance(pending_erasure, BaseException)
+    ):
+        log.warning(
+            "cmd_transfer target state lookup failed for %d: mute=%s user=%s erasure=%s",
+            target_id,
+            target_mute,
+            target_user,
+            pending_erasure,
+        )
+        await reply_rich(
+            msg,
+            replies.err_role_verify(locale, plain=True),
+            log_label="cmd_transfer state-lookup-failed",
+        )
+        return
+    if target_mute is not None:
+        await reply_rich(
+            msg,
+            t("admins.error.muted_target", locale, plain=True),
+            log_label="cmd_transfer muted-target",
+        )
+        return
+    erased = bool(pending_erasure) or (
+        isinstance(target_user, dict) and target_user.get("erased_at") is not None
+    )
+    if erased:
+        await reply_rich(
+            msg,
+            t("admins.error.erased_target", locale, plain=True),
+            log_label="cmd_transfer erased-target",
+        )
+        return
+
     target_uname = ident.username
 
     # * Ownership may have moved while the target was classified and

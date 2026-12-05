@@ -26,7 +26,7 @@ title = "Role Hierarchy"
 body = """
 *Owner* (rank 4) ➛ *Admin* (rank 3) ➛ *Developer* (rank 2) ➛ *Moderator* (rank 1)
 
-You cannot promote a user to a rank equal to or above your own. Admins promoting someone to Admin queues a request for the Owner."""
+You cannot promote a user to a rank equal to or above your own. Admins promoting someone to Admin queue a request for the Owner."""
 
 [help.promote]
 body = """
@@ -128,6 +128,8 @@ not_prompt_actor = "Only the staff member who opened this prompt can act on it."
 no_pending = "No pending promotion requests."
 bot_target = "Bots cannot hold federation roles or ownership."
 banned_target = "Banned users cannot hold federation roles or ownership. Lift the ban first."
+muted_target = "Muted users cannot become Owner. Lift the federation mute first."
+erased_target = "An erased account or a pending erasure cannot become Owner."
 
 # Promote/demote/transfer/list/decision UI. [role_picker]/[confirm]/
 # [transfer]/[list]/[card]/[decision.dm] render as rich HTML.
@@ -146,7 +148,7 @@ done = "Done. {user} is now the Owner."
 [list]
 header = "{title}"
 header_text = "Pending Promotion Requests ({n})"
-cap_notice = "Showing the {shown} most recent requests. {total} pending in total."
+cap_notice = "Showing the {shown} oldest requests. {total} pending in total."
 row = "- {user} {id} | {uname} | ID: {req}"
 no_username = "no username"
 

@@ -81,6 +81,9 @@ def _install(
             return {"user_id": user_id}
         return mute
 
+    async def _no_active_ban(_user_id: int) -> None:
+        return None
+
     async def _active_groups() -> Any:
         if isinstance(groups, BaseException):
             raise groups
@@ -117,6 +120,7 @@ def _install(
         SimpleNamespace(main_group=-1, exec_group=-2, logs=(-3, None)),
     )
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _get_active_mute)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_active_ban)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
     monkeypatch.setattr(db.groups_db, "active_groups", _active_groups)
     monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
@@ -275,7 +279,7 @@ def test_a_total_failure_reports_every_group(monkeypatch: pytest.MonkeyPatch) ->
     msg, bot = _FakeMsg(), _FakeBot()
     asyncio.run(mute_executor.execute_unmute(_ctx(bot, msg), 42, "T"))
     assert len(msg.replies) == 1
-    assert "could not be unmuted yet" in msg.replies[0]
+    assert "could not be unmuted" in msg.replies[0]
     assert "2/2" in msg.replies[0]
 
 

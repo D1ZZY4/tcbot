@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -232,6 +233,9 @@ def _install_transfer(
     monkeypatch: pytest.MonkeyPatch,
     *,
     banned: bool = False,
+    muted: bool = False,
+    erased: bool = False,
+    pending_erasure: bool = False,
     bot_target: bool = False,
     add_admin_fails: bool = False,
     owner_still_current: bool = True,
@@ -257,6 +261,19 @@ def _install_transfer(
     async def _ban(user_id: int) -> Any:
         _ = user_id
         return {"_id": "b1"} if banned else None
+
+    async def _mute(user_id: int) -> Any:
+        _ = user_id
+        return {"_id": "m1"} if muted else None
+
+    async def _user(user_id: int) -> Any:
+        _ = user_id
+        if erased:
+            return {"user_id": 42, "erased_at": datetime(2026, 1, 1, tzinfo=UTC)}
+        return {"user_id": 42, "erased_at": None}
+
+    async def _pending(_user_id: int) -> bool:
+        return pending_erasure
 
     async def _classify(*args: Any, **kwargs: Any) -> Any:
         _ = (args, kwargs)
@@ -288,6 +305,9 @@ def _install_transfer(
 
     monkeypatch.setattr(transfer_owner, "reply_rich", _safe_reply)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
+    monkeypatch.setattr(db.mutes_db, "get_active_mute", _mute)
+    monkeypatch.setattr(db.users_cache, "get_user", _user)
+    monkeypatch.setattr(db.erasure_db, "has_pending_erasure", _pending)
     monkeypatch.setattr(db.users_cache, "upsert_user", _upsert)
     monkeypatch.setattr(transfer_owner.identity, "classify", _classify)
     monkeypatch.setattr(transfer_owner.identity, "verify_not_bot", _verify)
@@ -344,6 +364,29 @@ def test_transfer_refuses_a_banned_target(monkeypatch: pytest.MonkeyPatch) -> No
     assert seen["owner"] == []
     assert seen["admins"] == []
     assert seen["roles"] == []
+
+
+def test_transfer_refuses_a_muted_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A muted Owner could never be unmuted by the bot."""
+    seen = _install_transfer(monkeypatch, muted=True)
+    ctx = SimpleNamespace(bot=_bot())
+    asyncio.run(
+        transfer_owner.execute_transfer(_transfer_update(), ctx)  # type: ignore[arg-type]
+    )
+    assert seen["owner"] == []
+
+
+def test_transfer_refuses_an_erased_or_pending_erasure_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An erased account must not become the only Owner."""
+    for options in ({"erased": True}, {"pending_erasure": True}):
+        seen = _install_transfer(monkeypatch, **options)
+        ctx = SimpleNamespace(bot=_bot())
+        asyncio.run(
+            transfer_owner.execute_transfer(_transfer_update(), ctx)  # type: ignore[arg-type]
+        )
+        assert seen["owner"] == [], options
 
 
 def test_transfer_refuses_when_the_owner_changed_mid_flight(

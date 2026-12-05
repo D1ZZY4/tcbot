@@ -53,6 +53,12 @@ _TARGET_CLAIM = text(
         SELECT id
           FROM moderation_enforcement_targets
          WHERE run_id = :run_id
+           AND EXISTS (
+               SELECT 1
+                 FROM connected_chats AS cc
+                WHERE cc.chat_id = moderation_enforcement_targets.chat_id
+                  AND (cc.is_active OR cc.chat_id = :primary_chat_id)
+           )
            AND (
                status = 'pending'
                OR (status = 'failed' AND next_retry_at IS NOT NULL

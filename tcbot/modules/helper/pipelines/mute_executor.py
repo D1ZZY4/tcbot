@@ -13,7 +13,7 @@ from pyrogram import Client
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, messages
+from tcbot.modules.helper import buttons, guards, identity, messages
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import (
@@ -30,7 +30,7 @@ from tcbot.modules.helper.pipelines.proof_post import (
 )
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, t, user_ref
+from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_duration, utc_now
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
@@ -87,6 +87,39 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
+    # * channels.editBanned replaces the participant's complete rights. A
+    # * mute sent while a ban is active would clear the ban in Telegram while
+    # * the database still records it. A ban is the stronger decision; refuse
+    # * the mute until the ban is lifted.
+    try:
+        active_ban = await db.bans_db.get_active_ban(target_id)
+    except Exception:
+        log.exception("execute_mute active-ban read failed for target=%d", target_id)
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            replies.err_db_retry(locale, plain=True),
+            log_level="debug",
+            log_label="execute_mute ban-read-fail",
+            catch_all=True,
+        )
+        return
+    if active_ban is not None:
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            t(
+                "muting.note.banned",
+                locale,
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
+            ),
+            log_level="debug",
+            log_label="execute_mute banned-target",
+            catch_all=True,
+        )
+        return
     try:
         groups = await db.groups_db.active_groups()
     except Exception:
@@ -98,7 +131,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             t(
                 "muting.note.groups_fail",
                 locale,
-                user=Safe(user_ref(target_id, target_fname)),
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             ),
             log_level="debug",
             log_label="execute_mute groups-fail",
@@ -163,7 +196,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             t(
                 "identity.refuse.mute.owner",
                 locale,
-                line=Safe(user_ref(target_id, target_fname)),
+                line=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             ),
             reply_markup=None,
             log_level="debug",
@@ -242,7 +275,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             t(
                 "muting.note.db_fail",
                 locale,
-                user=Safe(user_ref(target_id, target_fname)),
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             ),
             log_level="debug",
             log_label="execute_mute DB-fail",
@@ -317,7 +350,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
     summary = t(
         "muting.summary.body",
         locale,
-        user=Safe(user_ref(target_id, target_fname)),
+        user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         dur=Safe(bold(dur_str)),
         reason=reason_text,
         applied=Safe(applied_line),
@@ -415,9 +448,33 @@ async def execute_unmute(
             t(
                 "muting.note.no_mute",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_unmute no-mute",
+        )
+        return
+    # * An unmute clears the participant's complete banned rights in
+    # * Telegram. If a federation ban is active, lifting the mute would also
+    # * lift the ban while the database still records it. The ban wins.
+    try:
+        active_ban = await db.bans_db.get_active_ban(target_id)
+    except Exception:
+        log.exception("get_active_ban failed for target=%d", target_id)
+        await reply_rich(
+            msg,
+            replies.err_db_retry(locale, plain=True),
+            log_label="execute_unmute ban-read-fail",
+        )
+        return
+    if active_ban is not None:
+        await reply_rich(
+            msg,
+            t(
+                "muting.note.banned",
+                locale,
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
+            ),
+            log_label="execute_unmute banned-target",
         )
         return
     # * Fetch the group list before revoking: if it cannot be loaded we
@@ -467,7 +524,7 @@ async def execute_unmute(
             t(
                 "muting.note.no_mute",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_unmute no-mute",
         )
@@ -508,7 +565,7 @@ async def execute_unmute(
         note = t(
             "muting.note.unmute_queued",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             total=total,
         )
     elif total == 0:
@@ -517,35 +574,35 @@ async def execute_unmute(
         note = t(
             "muting.unmute.body",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             applied=Safe(applied_line),
         )
     elif not settled:
         note = t(
             "muting.note.unmute_queued",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             total=total,
         )
     elif failed >= total:
         note = t(
             "muting.note.unmute_failed",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             applied=Safe(applied_line),
         )
     elif failed:
         note = t(
             "muting.note.unmute_partial",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             applied=Safe(applied_line),
         )
     else:
         note = t(
             "muting.unmute.body",
             locale,
-            user=Safe(user_ref(target_id, target_name)),
+            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             applied=Safe(applied_line),
         )
     log_text = messages.unmute_log(

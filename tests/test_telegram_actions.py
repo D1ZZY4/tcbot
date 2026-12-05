@@ -142,6 +142,17 @@ def test_preflight_rejects_a_from_message_min_peer() -> None:
     assert bot.queries == []
 
 
+def test_preflight_rejects_a_zero_access_hash_peer() -> None:
+    """A lookup hint is not a usable final participant."""
+    peer = raw.types.InputPeerUser(user_id=9, access_hash=0)
+    bot = _FakeBot(peer, miss=False)
+
+    with pytest.raises(UnresolvableTarget, match="zero access hash"):
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert bot.queries == []
+
+
 def test_unmute_restores_tag_editing_in_the_installed_layer() -> None:
     """Every right restored by the helper must clear the matching ban flag.
 
@@ -174,6 +185,14 @@ def test_a_nearly_expired_mute_is_not_enforceable() -> None:
     assert (
         telegram_actions.mute_is_enforceable(
             until_date=now + timedelta(seconds=10), server_now=now
+        )
+        is False
+    )
+    # * The 35-second safety margin also rejects a value the server would
+    # * still turn into a permanent restriction after queue latency.
+    assert (
+        telegram_actions.mute_is_enforceable(
+            until_date=now + timedelta(seconds=30), server_now=now
         )
         is False
     )

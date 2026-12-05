@@ -14,6 +14,8 @@ import pytest
 
 from tcbot import cfg
 from tcbot.database import moderation_delivery
+from tcbot.database.moderation_delivery_sql import _TARGET_CLAIM
+from tests.postgres_support import compile_sql
 
 
 def test_queue_run_filters_inactive_non_primary_targets(
@@ -53,6 +55,14 @@ def test_queue_run_filters_inactive_non_primary_targets(
     assert "cc.is_active OR cc.chat_id = :primary_chat_id" in target_sql
     assert target_params["primary_chat_id"] == -100
     assert target_params["chat_ids"] == [-100, -200]
+
+
+def test_pending_claim_requires_a_connected_chat() -> None:
+    """A group that left after queueing must not receive a pending target."""
+    sql = compile_sql(_TARGET_CLAIM)
+    pending = sql.index("status = 'pending'")
+    assert sql.index("cc.is_active") < pending
+    assert sql.count("cc.is_active") >= 2
 
 
 def test_queue_run_refuses_a_terminal_cancelled_run() -> None:

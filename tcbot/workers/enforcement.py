@@ -277,6 +277,22 @@ def _delivery_refusal(
             "a newer active decision of the same type supersedes this revoke",
             True,
         )
+    if (
+        operation == "apply"
+        and action_type == "mute"
+        and bool(action.get("active_ban"))
+    ):
+        # * A queued mute applied after a ban would replace the ban's complete
+        # * ChatBannedRights with a mute. The ban wins.
+        return ("an active federation ban supersedes this mute apply", True)
+    if (
+        operation == "revoke"
+        and action_type == "mute"
+        and bool(action.get("active_ban"))
+    ):
+        # * channels.editBanned replaces all rights. An unmute would clear an
+        # * active federation ban while the ban record stays in force.
+        return ("an active federation ban supersedes this mute revoke", True)
     if operation == "reconcile" and bool(action.get("active_ban")):
         return ("an active federation ban supersedes the kick repair", True)
     return None
@@ -297,8 +313,10 @@ def _delivery_expiry_refusal(
     remaining = to_utc(expires_at) - to_utc(server_now)
     if remaining <= timedelta(0):
         return ("the decision expired before its delivery", True)
-    if action_type == "mute" and remaining < timedelta(seconds=30):
-        return ("the mute would reach Telegram with under 30s left", True)
+    if action_type == "mute" and not telegram_actions.mute_is_enforceable(
+        until_date=expires_at, server_now=server_now
+    ):
+        return ("the mute would reach Telegram with too little time left", True)
     return None
 
 

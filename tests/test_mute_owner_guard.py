@@ -37,6 +37,16 @@ class _FakeChat:
     id = 22
 
 
+@pytest.fixture(autouse=True)
+def _no_active_ban(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Provide the mute path with a target that has no active ban."""
+
+    async def _none(_user_id: int) -> None:
+        return None
+
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+
+
 class _FakeUpdate:
     effective_chat = _FakeChat()
 

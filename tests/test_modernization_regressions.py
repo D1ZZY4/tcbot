@@ -172,6 +172,9 @@ def test_unmute_partial_queues_a_durable_delivery(
     async def _role(uid: int, *, fresh: bool = False) -> str | None:
         return "moderator" if uid == 1 else None
 
+    async def _no_ban(_uid: int) -> None:
+        return None
+
     # * The unmute executor re-checks the pair before revoking the mute; a
     # * fresh role keeps this test on the partial-delivery path it asserts.
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
@@ -180,6 +183,7 @@ def test_unmute_partial_queues_a_durable_delivery(
         mute_executor, "cfg", SimpleNamespace(main_group=-1, logs=(-3, None))
     )
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _active)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
     monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
