@@ -123,6 +123,18 @@ unban gate treats a surviving Owner as protected because the Owner row is not
 demotable. See [Roles](../flows/roles.md) and
 [Connection](../flows/connection.md).
 
+Ownership transfer applies the same protected-target bar before the swap: an
+active federation ban, an active federation mute, a pending erasure, or an
+already erased account refuses the transfer. A muted Owner could not be unmuted
+by the bot, and an erased account would remove the only Owner. The three state
+reads fail closed on an outage.
+
+Telegram stores a participant's ban and mute as one `ChatBannedRights` object.
+The application therefore refuses a mute while a ban is active, refuses an
+unmute while a ban is active, and makes a mute revoke yield to an active ban. A
+ban that is lifted still clears a mute at Telegram; the mute row is left for its
+own expiry/revoke path and remains a known cross-state limitation.
+
 ## Role cache freshness
 
 | Cache | L1 TTL | Redis TTL | Prefix |

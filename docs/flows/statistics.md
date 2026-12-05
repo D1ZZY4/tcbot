@@ -49,9 +49,11 @@ flowchart TD
 `/check` resolves its target with
 `extract_target(update, args, ctx.bot, prefer_explicit=True)`, so a typed id or
 username wins over a quoted message. `Check.profile()` then runs one
-`asyncio.gather` of ten independent reads plus an optional `identity.classify()`.
+`gather_bounded` of ten independent reads plus an optional recognition note.
 Per-group warn counts are summed into the federation total so no second query is
-needed. See [Extraction and user data](extraction-user-data.md).
+needed. A regular user with no role assignment sees `Not assigned` in the
+assignment rows; `Unknown - retry in a moment` is reserved for a failed role
+read. See [Extraction and user data](extraction-user-data.md).
 
 | Pane | Callback | Renderer |
 |---|---|---|
@@ -82,12 +84,14 @@ credited to the moderator, and a notes table (ban ID, status, date, time). The
 status is marked while active and italic once lifted.
 
 Warning groups render as a two-column table (group, warnings) with one drill-in
-button per group. Warnings inside a group render one collapsible `details` card
-per record whose summary names the warning and its number, and whose body carries
-the date, time, reason, and actor on separate lines. Kicks and mutes use the same
-card shape: the summary names the group, a kick adds its delivery status in the
-body, and a mute adds the requested and stored duration there. The cards start
-closed so a long history stays compact.
+button per group. A failed title lookup renders the localized unknown-group
+label, never the numeric chat id as the group name. Warnings inside a group
+render one collapsible `details` card per record whose summary names the warning
+and its number, and whose body carries the date, time, reason, and actor on
+separate lines. Kicks and mutes use the same card shape: the summary names the
+group, a kick adds its delivery status in the body, and a mute adds the requested
+and stored duration there. The cards start closed so a long history stays
+compact.
 
 `/checkme` has its own two-pane tree. `checkme_detail:<ban_id>` calls
 `on_checkme_detail`, which verifies `ban["target_user_id"] == q.from_user.id`
@@ -126,7 +130,8 @@ by `rich/formats.py::page_title()`. The overview then renders the Owner row, a
 the affected values and closes with a footer. The staff roster opens with the
 title, a centered staff count, and one compact table per role whose first row is
 a centered `Role (n)` header. It ends with Back and Close and has no duplicate
-count footer.
+count footer. The roster uses the full `Developer` label, and the user list
+labels its activity columns `Last seen date` and `Last seen time`.
 
 Each list is one rich table with a page footer. A row carries the whole record,
 so the stats lists have no per-item detail card and no numbered drill-in
@@ -218,7 +223,7 @@ Every drill-down ends with a back row: `check_main:<target_id>` for `/check`,
 | `all_users_page`, `total_users`, `search_by_name` | `users_cache.py` | Stats user pages and search. |
 | `active_groups` | `groups_db.py` | Stats group list and detail. |
 
-`Check.profile()` gathers its ten reads in one `asyncio.gather`. Each paginated
+`Check.profile()` runs its ten reads through `gather_bounded()`. Each paginated
 list resolves its total and display name in parallel, then fetches the page
 because that needs the clamped page number. `_event_list()` and
 `warns_in_group()` gather group titles and actor names in one batch after the

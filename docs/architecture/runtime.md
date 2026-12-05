@@ -78,8 +78,10 @@ each line until the handler returns.
 ones. `errors/report.py` owns dedupe, throttling, and delivery: it scrubs
 credential-shaped text and exact configured secrets, fingerprints and
 deduplicates incidents, and ships reports as rich payloads to the configured
-error destination or the Owner DM. Shipping is capped at 20 reports per 60
-seconds and the suppressed count is folded into a summary. The console
+error destination or the live Owner DM. The Owner target is the stored owner
+(after any transfer), with the configured `OWNER_ID` only as the seed or the
+fallback when the stored owner cannot be read. Shipping is capped at 20 reports
+per 60 seconds and the suppressed count is folded into a summary. The console
 formatter applies the same credential-shape redaction to every line and
 traceback, plus exact configured values once the reporter attaches. Sentry is
 opt-in through `SENTRY_DSN` and uses the same redaction hook.

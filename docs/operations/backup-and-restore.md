@@ -73,15 +73,21 @@ If the deployment uses pg_cron, capture its job definitions separately from
 
 ## Restore
 
-Restore into an empty or freshly reset target schema. Verify the target schema
-name before running destructive steps.
+Restore into a freshly created disposable database, never the deployment
+database and never `development`. `pg_restore --clean` drops objects in the
+target; that is safe only when the whole target database is disposable.
 
 ```bash
-PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore --dbname="$SAFE_TARGET_DATABASE_URL" \
+PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore --dbname="$TARGET_DATABASE_URL" \
   --schema=public \
   --clean --if-exists \
   tcbot-public.backup
 ```
+
+`$TARGET_DATABASE_URL` must point at the disposable restore database. Do not
+run this command against the URL the bot uses in production. `--schema=public`
+selects the dumped source schema; it does not rename it and does not make a live
+deployment safe.
 
 Use the same credential-free URL rule for the target connection. Alternatively,
 use a `.pgpass` file or a libpq service file so no password appears in a command
@@ -126,9 +132,9 @@ startup, so a restored database behind the code head is upgraded automatically.
 - Do not include secrets, tokens, or private chat ids in log excerpts or
   documentation.
 - Restrict access to dumps to the operators who need them.
-- Test a restore periodically into a disposable `tcbot_restore_check` schema or a
-  separate database rather than trusting an untested backup. Never restore into
-  `public` or `development`; both hold live state.
+- Test a restore periodically into a disposable `tcbot_restore_check` database
+  rather than trusting an untested backup. Never restore into the deployment
+  database or `development`.
 
 ## Validation hints
 

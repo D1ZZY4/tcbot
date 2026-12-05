@@ -3,10 +3,12 @@
 Configuration is loaded once from environment variables by
 `tcbot/__init__.py`. For local development `python-dotenv` loads `config.env`,
 falling back to `.env`. The immutable `Configs` model is built on first access,
-so importing submodules never requires credentials. A missing required value
-fails at load time with an actionable message; a malformed shape warns or fails
-at its first use, and the API credentials are checked at boot. The template is
-`config.env.example`.
+so importing most submodules does not read credentials. `tcbot.modules` is the
+exception: module discovery reads `MODULES_LOAD` and `MODULES_NO_LOAD`, so
+importing it (or a module beneath it) needs the mandatory settings. A missing
+required value fails at load time with an actionable message; a malformed shape
+warns or fails at its first use, and the API credentials are checked at boot.
+The template is `config.env.example`.
 
 ## Required values
 
@@ -39,17 +41,18 @@ at its first use, and the API credentials are checked at boot. The template is
 |---|---|---|
 | `MAIN_GROUP` | unset | Primary community group id; must be negative. A positive value is treated as unset. |
 | `MAIN_CHANNEL` | unset | Main community channel behind the menu link; must be negative. A positive value is treated as unset. |
-| `LOGS` | unset | Federation log destination. |
-| `LOGS_ERRORS` | unset | Separate error destination; falls back to the Owner DM when empty. |
-| `APPEALS` | unset | Appeal destination. |
+| `LOGS` | unset | Federation audit-log destination; must be a negative group or channel id. |
+| `LOGS_ERRORS` | unset | Separate error destination; a positive user id is a DM. Empty falls back to the Owner DM. |
+| `APPEALS` | unset | Appeal destination; must be a negative group or channel id. |
 | `INFRA_CHAT_IDS` | `[]` | Extra deployment-owned chat ids refused by the connect paths; list, tuple, or CSV, negative ids only. |
 
 `PROOFS`, `LOGS`, `LOGS_ERRORS`, and `APPEALS` accept `chat_id` or
 `chat_id/thread_id`. A thread id must be positive; a non-positive segment is
 dropped. `MAIN_GROUP` and `MAIN_CHANNEL` take a plain negative chat id only: a
-thread suffix is invalid there and resolves to the unset value. Community menu
-links derive from these ids through `rich/link.py`; no static URL variables
-remain.
+thread suffix is invalid there and resolves to the unset value. `LOGS` and
+`APPEALS` must name a group or channel; a positive value is treated as unset.
+`LOGS_ERRORS` may name a user DM. Community menu links derive from these ids
+through `rich/link.py`; no static URL variables remain.
 
 ## Database and cache
 
@@ -59,9 +62,9 @@ remain.
 | `DB_SCHEMA` | `public` | Only `public`, `test`, and `development` are accepted; any other value falls back to `public` instead of creating a fourth schema. |
 | `DB_POOL_SIZE` | `5` | Minimum 1. Must fit the server's connection limit. |
 | `DB_MAX_OVERFLOW` | `5` | Minimum 0. |
-| `REDIS_URL` | empty | Optional Redis L2 cache; empty runs on in-memory L1 only. A provider that sleeps an idle database degrades to L1; the startup log names the provider response instead of a generic timeout. |
+| `REDIS_URL` | empty | Optional Redis L2 cache; empty runs on in-memory L1 only. A provider that sleeps an idle Redis instance degrades to L1; the startup log names the provider response instead of a generic timeout. |
 | `PG_CRON_ENABLED` | `false` | Let pg_cron own database-only jobs when the extension exists. |
-| `MTPROTO_SESSION` | `tcbot_mtproto` | Namespace for the shared MTProto session. |
+| `MTPROTO_SESSION` | `tcbot_mtproto` | Namespace for the shared MTProto session. One namespace belongs to one bot identity; rotate the namespace or purge the old session when `BOT_TOKEN` changes. |
 
 ## Moderation policy
 

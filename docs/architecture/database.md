@@ -24,10 +24,11 @@ APScheduler job store. Schema objects always land in the schema named by the
 search path, not the one `current_schema()` would fall back to. A missing
 schema is created at startup for non-public values. The integration suite owns
 `test`, and the migration, schema, logging, and recovery tests create
-worker-suffixed `tcbot_*` scratch schemas. Operator scripts also use disposable
-`tcbot_*` schemas (`tcbot_schema_check`, `tcbot_migration_check`,
+dedicated or worker-suffixed `tcbot_*` scratch schemas. Operator scripts also use
+disposable `tcbot_*` schemas (`tcbot_schema_check`, `tcbot_migration_check`,
 `tcbot_guard_probe`) so a check never destroys a developer's `development` data.
-No test or script targets `public` or `development`.
+No test or script rebuilds or drops `public` or `development`; the schema
+exporter reads them to regenerate the committed schema files.
 
 ## Engine and write boundary
 

@@ -54,7 +54,10 @@ material, not a claim that MTProto grants privileges.
    `Client.invoke`. Member restrictions use Kurigram's high-level wrappers
    after one peer preflight; there is no raw `channels.editBanned` shortcut.
 3. **Identity.** A bot-token session remains a bot. `auth.importBotAuthorization`
-   does not turn it into a user account.
+   does not turn it into a user account. The stored session is verified at
+   startup against the numeric id encoded in `BOT_TOKEN` and the `is_bot` flag;
+   a user session or another bot's session under the same `MTPROTO_SESSION`
+   namespace refuses boot instead of running as that identity.
 4. **Chat authorization.** Telegram still checks membership, the exact
    administrator right, target state, and account-level flood or privacy rules.
    A raw call cannot supply a missing `ban_users`, `delete_messages`, or
@@ -62,6 +65,13 @@ material, not a claim that MTProto grants privileges.
    `messages.DeleteChatUser` and every mute, unmute, and unban to
    `channels.EditBanned`, so federation per-user moderation is only available
    in a supergroup or channel; the bot refuses to connect a basic group.
+5. **Participant rights are one object.** `channels.EditBanned` replaces the
+   participant's complete `ChatBannedRights`. A federation mute can therefore
+   clear a ban, an unmute can clear a ban, and an unban can clear a mute. The
+   application treats a ban as the stronger decision: it refuses a mute while a
+   ban is active and refuses to lift a mute while a ban is active. A mute expiry
+   also cannot revoke an active ban. A zero access hash is rejected as a final
+   peer in the target preflight.
 
 ## Method capability matrix
 
@@ -96,6 +106,14 @@ the wrapper used here; where a wrapper is narrower than its raw method, the row
 names the wrapper. The public method pages lag installed layer 234 for the
 rich-message fields, so the installed generated TL is the deciding evidence for
 those rows.
+
+`channels.editBanned` accepts one complete `ChatBannedRights` object. Ban,
+unban, mute, and unmute are therefore not independent Telegram states even
+though they are separate rows in this matrix. A finite mute must retain a
+35-second safety margin on top of Telegram's 30-second cliff; a shorter value
+is treated by the server as permanent. The primary group must be a supergroup
+or forum: a basic group has no per-user mute state and a channel has no member
+list.
 
 Federation roles in `users_roles` are database roles. Demotion before
 enforcement removes a federation role; it does not call `channels.editAdmin` and
@@ -187,6 +205,22 @@ the HTML attribute spellings this project emits, including `forward-text`,
 `valign`, and the 20-column, 500-block, 32,768-character limits. `sendRichMessage`
 and `editMessageText` remain the rich-message entry points used by the installed
 wrapper.
+
+Re-checked on 2026-12-05 against the installed 2.2.28 source. Context7 resolved
+`/kurigram-org/kurigram`, but a version-pinned 2.2.28 query returned no matching
+documentation; the installed source and the official `channels.editBanned`,
+`api/bots`, and `chatBannedRights` pages were used instead. The stored
+session is accepted by `Client.connect` on any stored `user_id` without using
+the bot token, so the application now verifies `me.is_bot` and the token's
+numeric bot id before the heartbeat starts. `AUTH_KEY_UNREGISTERED` is a
+recoverable dead session like `AUTH_KEY_NOT_FOUND`, and a failed start stops
+the client before releasing the lease. `channels.editBanned` replaces the full
+`ChatBannedRights` object, so a mute or unmute can clear a ban; the application
+now refuses those transitions while a ban is active and treats a mute revoke
+under an active ban as a terminal expected cancellation. `MESSAGE_EDIT_TIME_EXPIRED`,
+`BUTTON_USER_PRIVACY_RESTRICTED`, `USER_ADMIN_INVALID`, `CHANNEL_PRIVATE`, and
+`CHANNEL_INVALID` were added to the edit, mention, and permission classifiers.
+No live Telegram RPC was sent for this re-check.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed

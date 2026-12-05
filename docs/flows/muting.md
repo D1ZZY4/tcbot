@@ -136,7 +136,10 @@ is cancelled by the worker instead of muting a user after the deadline.
 
 `execute_unmute()` loads the active mute, fetches the groups before revoking,
 and calls `mutes_db.revoke_mute_and_queue_unmute()` with the mute id it read, so
-a newer re-mute cannot be revoked by a stale unmute. The transaction moves the
+a newer re-mute cannot be revoked by a stale unmute. It also refuses the unmute
+when an active federation ban exists: the Telegram mute and unban call both
+replace the participant's complete banned rights, so lifting the mute would
+also lift the ban while the database still records it. The transaction moves the
 decision to `revoked` and queues a `revoke` run with idempotency key
 `moderation:{action_id}:revoke:manual:v1`. The worker restores full permissions
 with an explicit all-allowed `ChatPermissions(...)` object, because the client
@@ -158,7 +161,7 @@ flowchart TD
 
 Join handling replays active mutes through `active_mute_docs()`. Both the join
 and replay paths share `telegram_actions.mute_is_enforceable()`: a timed mute
-with under 30 seconds left is left to expire instead of being applied as a
+with under 35 seconds left is left to expire instead of being applied as a
 permanent Telegram restriction.
 
 When a group

@@ -108,9 +108,13 @@ manager, not in committed files.
 Run `uv run python -m tcbot` as a long-lived process. The Kurigram client fetches
 updates itself, so no inbound port, public domain, or reverse proxy is needed for
 Telegram traffic. Keep exactly one process per bot token running, since two
-clients polling the same identity conflict. The Flask keep-alive server only
-serves `/`, `/health` and `/metrics`, and can be bound to `127.0.0.1` behind a
-local reverse proxy when those endpoints are scraped privately.
+clients polling the same identity conflict. One `MTPROTO_SESSION` namespace also
+belongs to exactly one bot identity; after rotating `BOT_TOKEN`, use a new
+namespace or purge the old session rows. The stored session is verified against
+the token's numeric bot id and the bot flag at startup, and a mismatch refuses
+boot. The Flask keep-alive server only serves `/`, `/health` and `/metrics`, and
+can be bound to `127.0.0.1` behind a local reverse proxy when those endpoints are
+scraped privately.
 
 On shutdown the process first drains proof sessions while the shared Kurigram
 client is still connected, so a flush that finishes within the bounded drain can
@@ -118,10 +122,12 @@ upload its proof and enforce. It then stops the scheduler, extends the shared
 MTProto lease, stops the heartbeat, and disconnects the client. The lease is
 released only after the client is confirmed disconnected; a free lease with a
 still-connected client would let a rolling-restart peer reuse the same auth key.
-Detached park teardowns and the dispatcher, error reports, identity refreshes,
-caches and queued Redis mutations drain within their bounded budgets. Every step
-runs even if an earlier one is cancelled; work that needs the stopped client is
-best-effort, and Redis and PostgreSQL close last.
+A failed or timed-out start follows the same rule: the client is stopped before
+the lease is released, and the lease is retained when disconnection cannot be
+confirmed. Detached park teardowns and the dispatcher, error reports, identity
+refreshes, caches and queued Redis mutations drain within their bounded budgets.
+Every step runs even if an earlier one is cancelled; work that needs the stopped
+client is best-effort, and Redis and PostgreSQL close last.
 
 ## Validate
 

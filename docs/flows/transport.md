@@ -342,6 +342,9 @@ hook.
 ## Transport tuning
 
 `utils/transport.py` owns the two application-level deadlines
-`TELEGRAM_LOOKUP_TIMEOUT = 3.0` and `TELEGRAM_ACTION_TIMEOUT = 20.0`. The
-Kurigram client owns its HTTP timeouts and connection pool. The notification
-worker wraps its card edit in `asyncio.timeout(TELEGRAM_ACTION_TIMEOUT)`.
+`TELEGRAM_LOOKUP_TIMEOUT = 3.0` and `TELEGRAM_ACTION_TIMEOUT = 20.0`. Every rich
+send, reply, edit, forward, keyboard clear, and callback acknowledgement is
+wrapped in `TELEGRAM_ACTION_TIMEOUT`, so a stalled call cannot sit through the
+client's internal retry budget. The Kurigram client owns its HTTP timeouts and
+connection pool. The notification worker wraps its card edit in the same
+deadline.

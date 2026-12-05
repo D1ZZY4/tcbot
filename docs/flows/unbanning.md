@@ -61,9 +61,12 @@ closed. The `may_proceed` property is the single check the caller uses. See
 ## Revoke and queue transaction
 
 `execute_unban()` in `unban_executor.py` accepts an optional `pre_ban` to skip the
-speculative read. It fetches the active groups before revoking, because
-deactivating first and then discovering the list cannot be loaded would leave
-chats banning a user with no record to retry from. It then re-runs
+initial read, but re-reads and compares the exact active record again before the
+role demote. A ban that was revoked, expired, or superseded in the meantime
+stops the command with the no-record notice and leaves the target's role
+untouched. It fetches the active groups before revoking, because deactivating
+first and then discovering the list cannot be loaded would leave chats banning a
+user with no record to retry from. It then re-runs
 `guards.enforcement_refusal(min_role="developer")` after the group load.
 
 The entry-time staff verdict is not authoritative for that window: a target can
