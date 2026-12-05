@@ -52,6 +52,7 @@ from tcbot.utils.i18n import _ensure_loaded
 from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
+from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 from tcbot.workers.enforcement import configure as configure_enforcement
 from tcbot.workers.enforcement import run as run_enforcement
 from tcbot.workers.review_cards import configure as configure_review_cards
@@ -326,6 +327,50 @@ async def _warm_hot_caches() -> None:
         log.debug("Cache warm-up failed (non-fatal): %s", exc)
 
 
+async def _validate_primary_group(client: Client) -> None:
+    """Refuse a MAIN_GROUP that cannot enforce per-user restrictions.
+
+    A basic group has no per-user ban or mute primitive, and a channel has no
+    member list. The connect flow already refuses both; the configured primary
+    group must pass the same bar before it joins every federation fan-out.
+    """
+    if not cfg.main_group:
+        return
+    try:
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            chat = await client.get_chat(cfg.main_group)
+    except Exception as exc:
+        raise RuntimeError(
+            "MAIN_GROUP could not be read; the bot needs access to the "
+            "configured primary group before it starts"
+        ) from exc
+    kind = getattr(getattr(chat, "type", None), "value", None)
+    if kind != "supergroup":
+        raise RuntimeError(
+            "MAIN_GROUP must be a supergroup or forum group; a basic group "
+            "or channel cannot be the federation primary group"
+        )
+
+
+async def _error_report_owner() -> int:
+    """Return the live Owner for infra-only error DMs.
+
+    The configured ``OWNER_ID`` is only the seed for a community that has no
+    Owner yet. After an ownership transfer, that configured id can name a
+    person who no longer holds the role, so the reporter must target the
+    stored Owner. A failed read keeps the configured seed rather than
+    disabling owner-only alerts.
+    """
+    try:
+        owner_id = await db.users_roles.get_owner_id(fresh=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning("Live owner read failed; using the configured seed: %s", exc)
+        return cfg.initial_owner_id
+    return owner_id or cfg.initial_owner_id
+
+
 async def init_shared_subsystems(client: Client) -> None:
     """Connect PostgreSQL/Redis, start MTProto, and attach the error reporter."""
     _ensure_loaded()
@@ -366,8 +411,9 @@ async def init_shared_subsystems(client: Client) -> None:
             "MTProto session is unavailable (duplicate instance or dead session). "
             "Stop the other instance or repair the session before starting again."
         )
+    await _validate_primary_group(client)
     lec, let = cfg.logs_errors
-    report.attach(client, lec, let, owner_id=cfg.initial_owner_id)
+    report.attach(client, lec, let, owner_id=await _error_report_owner())
     # * Cache the bot's own identity once, so display names, links, and
     # * self-target checks never pay for a lookup inside an update handler.
     await bot_identity(client)

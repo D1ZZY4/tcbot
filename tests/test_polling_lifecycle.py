@@ -96,6 +96,33 @@ def test_a_connected_client_enters_the_polling_loop(
     assert alive_mod._polling_active is False
 
 
+def test_the_primary_group_must_be_a_supergroup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A basic group or channel cannot host per-user federation moderation."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
+
+    class _GroupClient:
+        async def get_chat(self, _chat_id: int) -> Any:
+            return SimpleNamespace(type=SimpleNamespace(value="group"))
+
+    with pytest.raises(RuntimeError, match="must be a supergroup"):
+        asyncio.run(main_mod._validate_primary_group(_GroupClient()))  # type: ignore[arg-type]
+
+
+def test_an_unset_primary_group_needs_no_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deployment without MAIN_GROUP keeps its previous startup path."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=0))
+
+    class _NoLookupClient:
+        async def get_chat(self, _chat_id: int) -> Any:
+            raise AssertionError("an unset primary group must not be looked up")
+
+    asyncio.run(main_mod._validate_primary_group(_NoLookupClient()))  # type: ignore[arg-type]
+
+
 def test_workers_are_configured_before_the_scheduler_starts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

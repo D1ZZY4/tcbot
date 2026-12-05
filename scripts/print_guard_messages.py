@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
+from psycopg.errors import RaiseException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
@@ -173,10 +174,9 @@ def main() -> int:
                     # * error) must fail the check instead of printing a
                     # * false success. The class name avoids a dependency on
                     # * the driver's optional type stubs.
-                    if type(orig).__name__ in {
-                        "RaiseError",
-                        "CheckViolation",
-                    } or isinstance(exc, IntegrityError):
+                    if isinstance(orig, RaiseException) or isinstance(
+                        exc, IntegrityError
+                    ):
                         print(f"{label}: {first}")
                     else:
                         print(

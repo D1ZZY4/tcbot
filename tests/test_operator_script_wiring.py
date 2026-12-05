@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from psycopg.errors import RaiseException
+from psycopg.errors import CheckViolation, RaiseException, UniqueViolation
 from sqlalchemy.exc import DatabaseError
 
 from scripts.check_migration import CHECK_SCHEMA, _alembic_config
@@ -58,10 +58,16 @@ def test_only_a_guard_refusal_counts_as_a_held_invariant() -> None:
     """A broken probe statement must not be reported as a passing guard."""
     guard = DatabaseError("INSERT", {}, Exception("wrapped"))
     guard.orig = RaiseException("guard fired")
+    unique = DatabaseError("INSERT", {}, Exception("wrapped"))
+    unique.orig = UniqueViolation("duplicate key")
+    check = DatabaseError("INSERT", {}, Exception("wrapped"))
+    check.orig = CheckViolation("check failed")
     drift = DatabaseError("INSERT", {}, Exception("wrapped"))
     drift.orig = Exception("UndefinedColumn: column does not exist")
 
     assert _is_guard_error(guard) is True
+    assert _is_guard_error(unique) is True
+    assert _is_guard_error(check) is True
     assert _is_guard_error(drift) is False
 
 

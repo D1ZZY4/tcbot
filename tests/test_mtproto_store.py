@@ -608,9 +608,13 @@ def test_retry_write_integrity_error_propagates(
 @pytest.fixture
 async def postgres_store(postgres_db: str) -> AsyncIterator[PostgresStorage]:
     """Return a store backed by the test database with an empty state table."""
-    await engine_module.run(mtproto_state.delete())
+    await engine_module.run(
+        mtproto_state.delete().where(mtproto_state.c.id.like("test:%"))
+    )
     yield PostgresStorage("test")
-    await engine_module.run(mtproto_state.delete())
+    await engine_module.run(
+        mtproto_state.delete().where(mtproto_state.c.id.like("test:%"))
+    )
 
 
 async def test_the_scalar_round_trips(postgres_store: PostgresStorage) -> None:

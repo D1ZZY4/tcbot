@@ -103,6 +103,61 @@ def test_start_connects_bot_session(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fake.start_called is True
 
 
+def test_start_refuses_a_non_bot_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stored user session must never run under the bot credentials."""
+    _with_creds(monkeypatch, 12345, "hash")
+    _stub_lease(monkeypatch)
+    fake = _FakeClient(connected=False)
+    fake.me.is_bot = False
+    monkeypatch.setattr(mtproto, "_client", fake)
+
+    with pytest.raises(RuntimeError, match="not a bot identity"):
+        asyncio.run(mtproto.start())
+    assert fake.stopped is True
+    assert mtproto._lease_owner is None
+
+
+def test_start_refuses_a_session_for_another_bot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reused namespace must not silently impersonate another bot."""
+    _with_creds(monkeypatch, 12345, "hash")
+    _stub_lease(monkeypatch)
+    fake = _FakeClient(connected=False)
+    fake.me.id = 999
+    monkeypatch.setattr(mtproto, "_client", fake)
+
+    with pytest.raises(RuntimeError, match="belongs to bot 999"):
+        asyncio.run(mtproto.start())
+    assert fake.stopped is True
+    assert mtproto._lease_owner is None
+
+
+def test_a_failed_start_keeps_the_lease_when_the_client_stays_connected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A peer must not reuse the auth key of a client that never stopped."""
+    _with_creds(monkeypatch, 12345, "hash")
+    _stub_lease(monkeypatch)
+    fake = _FakeClient(connected=False)
+
+    async def _stuck_start() -> None:
+        fake.is_connected = True
+        raise TimeoutError("timed out")
+
+    async def _stuck_stop() -> None:
+        return
+
+    fake.start = _stuck_start  # type: ignore[method-assign]
+    fake.stop = _stuck_stop  # type: ignore[method-assign]
+    monkeypatch.setattr(mtproto, "_client", fake)
+
+    with pytest.raises(RuntimeError, match="timed out"):
+        asyncio.run(mtproto.start())
+    assert fake.is_connected is True
+    assert mtproto._lease_owner is not None
+
+
 def test_start_fatal_when_bot_session_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -203,6 +258,7 @@ class _FakeClient:
         self._start_errors = start_errors
         self._user: Any = _FakeMTUser()
         self._resolved: Any = None
+        self.me = SimpleNamespace(id=0, is_bot=True, username=None)
         self.start_called = False
         self.stopped = False
 

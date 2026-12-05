@@ -151,6 +151,23 @@ def test_invalid_chat_id_falls_back_to_zero(
     assert loaded.logs == (0, None)
 
 
+def test_a_positive_log_or_appeal_destination_is_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A user DM cannot hold the federation audit or appeal record."""
+    loaded = _load(monkeypatch, LOGS="123456789", APPEALS="987654321")
+    assert loaded.logs == (0, None)
+    assert loaded.appeals == (0, None)
+
+
+def test_an_error_dm_drops_a_forum_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A user DM has no forum topic; the thread must not reach Telegram."""
+    loaded = _load(monkeypatch, LOGS_ERRORS="123456789/7")
+    assert loaded.logs_errors == (123456789, None)
+
+
 def test_non_positive_thread_id_is_dropped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

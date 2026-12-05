@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -85,6 +86,7 @@ class _FakeClient:
         self.is_connected = connected
         self.start_called = False
         self.stopped = False
+        self.me = SimpleNamespace(id=0, is_bot=True, username=None)
 
     async def start(self) -> None:
         self.start_called = True

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import find_dotenv, load_dotenv
+from psycopg.errors import IntegrityError as PsycopgIntegrityError
 from psycopg.errors import RaiseException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DatabaseError
@@ -65,9 +66,17 @@ def _database_url() -> str:
 
 
 def _is_guard_error(exc: DatabaseError) -> bool:
-    """Return True only for an explicit PL/pgSQL guard refusal."""
+    """Return True for a schema guard refusal, explicit or constraint-based.
+
+    Some invariants are enforced by a partial unique index or a CHECK
+    constraint rather than a PL/pgSQL ``RAISE``. Both are legitimate
+    refusals: the probe proves the invariant still holds. An undefined
+    column or syntax error is still a broken probe.
+    """
     orig = getattr(exc, "orig", None)
-    return isinstance(orig, RaiseException) or "RaiseException" in str(exc)
+    if isinstance(orig, (RaiseException, PsycopgIntegrityError)):
+        return True
+    return "RaiseException" in str(exc) or isinstance(exc, PsycopgIntegrityError)
 
 
 def _expect_failure(conn, failures: list[str], label: str, action: Callable) -> None:

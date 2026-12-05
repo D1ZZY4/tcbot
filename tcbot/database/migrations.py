@@ -196,6 +196,11 @@ def upgrade_head(database_url: str, schema: str | None = None) -> None:
     process environment.
     """
     config = Config(str(_ALEMBIC_INI))
+    # * ``alembic.ini`` names the script directory relatively. Alembic
+    # * resolves that against the process working directory, so a service
+    # * started outside the repository would not find its migrations. Pin
+    # * the absolute path from this module instead.
+    config.set_main_option("script_location", str(_ROOT / "alembic"))
     set_database_url(config, database_url)
     if schema:
         config.set_main_option("db_schema", schema)

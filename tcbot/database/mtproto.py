@@ -28,6 +28,8 @@ from tcbot.utils.time_and_date import monotonic, utc_now
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from pyrogram import Client
     from pyrogram.types import User
 
@@ -83,12 +85,76 @@ _STOP_LEASE_TTL_S: float = 300.0
 # * of a mega-group would stall moderation traffic behind a backfill.
 _HARVEST_BUDGET_S: float = 25.0
 
+# * A failed start may have opened a socket. Fence the client before the
+# * lease is released; a peer that reuses a still-connected auth key gets
+# * AUTH_KEY_DUPLICATED and kills both sessions.
+_START_STOP_TIMEOUT_S: float = 20.0
+
 # ───────────────────────── Lifecycle ───────────────────────────── #
 
 
 def _instance_id() -> str:
     """Owner label for lease diagnostics (host:pid:random, no secrets)."""
     return f"{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}"
+
+
+def _expected_bot_id() -> int | None:
+    """Return the numeric bot id encoded in the configured token."""
+    prefix = cfg.bot_token.split(":", 1)[0]
+    return int(prefix) if prefix.isdigit() else None
+
+
+async def _verify_bot_identity(c: Client) -> None:
+    """Refuse a stored session that is not this bot.
+
+    ``Client.connect`` accepts any stored ``user_id`` and skips the bot-token
+    login, so a stale user session or another bot's session would run as that
+    identity. Verify ``me`` before the lease heartbeat starts.
+    """
+    me = getattr(c, "me", None)
+    if me is None:
+        get_me = getattr(c, "get_me", None)
+        if not callable(get_me):
+            raise RuntimeError("MTProto client did not expose its identity")
+        me = await cast("Callable[[], Awaitable[object]]", get_me)()
+    if not getattr(me, "is_bot", False):
+        raise RuntimeError(
+            "MTProto stored session is not a bot identity; purge the session "
+            "namespace before starting"
+        )
+    expected = _expected_bot_id()
+    actual = int(getattr(me, "id", 0) or 0)
+    if expected is not None and actual != expected:
+        raise RuntimeError(
+            f"MTProto stored session belongs to bot {actual}, but BOT_TOKEN "
+            f"names bot {expected}; use a new MTPROTO_SESSION namespace or "
+            "purge the old session"
+        )
+
+
+async def _fence_failed_start(c: Client, store: PostgresStorage, owner: str) -> None:
+    """Disconnect a failed startup before releasing the auth-key lease.
+
+    A timed-out or cancelled ``Client.start`` can leave the socket open.
+    Releasing the lease then lets a peer reuse a live auth key; keep it when
+    disconnection cannot be confirmed.
+    """
+    global _lease_owner
+    try:
+        if c.is_connected:
+            await asyncio.wait_for(c.stop(), timeout=_START_STOP_TIMEOUT_S)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning("MTProto failed-start fence could not stop the client: %s", exc)
+    if c.is_connected:
+        log.error(
+            "MTProto failed-start client is still connected; retaining the "
+            "owner lease until it expires."
+        )
+        return
+    await _release_lease_quietly(store, owner)
+    _lease_owner = None
 
 
 def _worker_count() -> int:
@@ -147,11 +213,8 @@ async def start() -> bool:
     itself failed. Kurigram is the sole transport, so startup treats False
     as fatal rather than silently degrading.
 
-    A revoked session or a missing auth key is recoverable from the bot
-    token: the stale session rows are cleared under the lease and one fresh
-    login is attempted. A duplicated key is not recoverable because it
-    means another instance is live; it fails closed. Bad credentials and
-    a failed recovery also fail closed with RuntimeError.
+    A revoked or missing session is recoverable from the bot token; a
+    duplicate key, bad credentials, or a failed recovery fail closed.
     """
     global _lease_owner, _heartbeat_task, _auth_dead, _client
     if _auth_dead:
@@ -163,6 +226,7 @@ async def start() -> bool:
         )
     c = client()
     if c.is_connected:
+        await _verify_bot_identity(c)
         return True
     from tcbot.database.mtproto_store import (  # noqa: PLC0415 (same as client())
         PostgresStorage,
@@ -189,15 +253,14 @@ async def start() -> bool:
     try:
         async with asyncio.timeout(_START_TIMEOUT_S):
             await c.start()
+        await _verify_bot_identity(c)
     except TimeoutError as exc:
-        await _release_lease_quietly(store, owner)
-        _lease_owner = None
+        await _fence_failed_start(c, store, owner)
         raise RuntimeError(
             f"MTProto bot session timed out after {_START_TIMEOUT_S:.0f}s."
         ) from exc
     except asyncio.CancelledError:
-        await _release_lease_quietly(store, owner)
-        _lease_owner = None
+        await _fence_failed_start(c, store, owner)
         raise
     except Exception as exc:
         if is_session_revoked(exc) or is_auth_key_not_found(exc):
@@ -205,6 +268,12 @@ async def start() -> bool:
             # * a new one. Clear only session rows under the held lease, then
             # * retry once on the same Client object, which start() resets to
             # * disconnected after a failed login.
+            if c.is_connected:
+                await _fence_failed_start(c, store, owner)
+                raise RuntimeError(
+                    "MTProto session recovery refused: the failed client is "
+                    "still connected"
+                ) from exc
             try:
                 # ! CRITICAL: the Client owns the peer cache. Clearing only
                 # ! the lease helper's separate storage instance leaves stale
@@ -215,14 +284,13 @@ async def start() -> bool:
                     raise RuntimeError("MTProto lease was lost during session recovery")
                 async with asyncio.timeout(_START_TIMEOUT_S):
                     await c.start()
+                await _verify_bot_identity(c)
             except asyncio.CancelledError:
-                await _release_lease_quietly(store, owner)
-                _lease_owner = None
+                await _fence_failed_start(c, store, owner)
                 raise
             except Exception as recover_exc:
                 _auth_dead = True
-                await _release_lease_quietly(store, owner)
-                _lease_owner = None
+                await _fence_failed_start(c, store, owner)
                 raise RuntimeError(
                     f"MTProto session recovery failed: {recover_exc}"
                 ) from recover_exc
@@ -234,17 +302,19 @@ async def start() -> bool:
             # * AUTH_KEY_DUPLICATED means a peer is already live. Recovering
             # * here would create two sessions and get both killed.
             _auth_dead = True
-            await _release_lease_quietly(store, owner)
-            _lease_owner = None
+            await _fence_failed_start(c, store, owner)
             raise RuntimeError(
                 "MTProto session is held by another live instance "
                 "(AUTH_KEY_DUPLICATED); stop it before starting this one."
             ) from exc
         else:
-            await _release_lease_quietly(store, owner)
-            _lease_owner = None
+            await _fence_failed_start(c, store, owner)
             raise RuntimeError(f"MTProto bot session failed: {exc}") from exc
-    log.info("MTProto connected (bot session).")
+    me = getattr(c, "me", None)
+    log.info(
+        "MTProto connected (bot session, id=%s).",
+        getattr(me, "id", "?"),
+    )
     _heartbeat_task = asyncio.get_running_loop().create_task(
         _heartbeat_lease(c, store, owner, claimed_at)
     )

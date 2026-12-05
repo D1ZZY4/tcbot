@@ -360,6 +360,32 @@ def _chat_id_from_env(key: str) -> int:
     return 0
 
 
+def _group_destination_from_env(key: str) -> tuple[int, int | None]:
+    """Read a log or appeal destination that must name a group or channel.
+
+    A positive id names a user and cannot hold the federation record. Treating
+    it as unset is better than accepting a destination the registry will later
+    filter out, which would leave audit or appeal posts silently undelivered.
+    """
+    chat_id, thread_id = parse_chat_id(os.getenv(key, "").strip())
+    if chat_id > 0:
+        log.warning(
+            "%s must be a negative group or channel chat id; treating the "
+            "configured value as unset.",
+            key,
+        )
+        return 0, None
+    return chat_id, thread_id
+
+
+def _errors_destination_from_env() -> tuple[int, int | None]:
+    """Read the error destination; a user DM never carries a forum thread."""
+    chat_id, thread_id = parse_chat_id(os.getenv("LOGS_ERRORS", "").strip())
+    if chat_id > 0:
+        return chat_id, None
+    return chat_id, thread_id
+
+
 def _main_group_from_env() -> int:
     """Read ``MAIN_GROUP``; a group id has to be negative.
 
@@ -520,10 +546,10 @@ class Configs:
             bind_host=_env_or("BIND_HOST", _DEFAULT_BIND_HOST),
             main_group=_main_group_from_env(),
             main_channel=_main_channel_from_env(),
-            logs=parse_chat_id(os.getenv("LOGS", "").strip()),
-            logs_errors=parse_chat_id(os.getenv("LOGS_ERRORS", "").strip()),
+            logs=_group_destination_from_env("LOGS"),
+            logs_errors=_errors_destination_from_env(),
             proofs=_proofs_from_env(),
-            appeals=parse_chat_id(os.getenv("APPEALS", "").strip()),
+            appeals=_group_destination_from_env("APPEALS"),
             album_debounce=_int_from_env("ALBUM_DEBOUNCE_SECONDS", 4, minimum=1),
             log_level=_parse_log_level(os.getenv("LOG_LEVEL", "INFO")),
             modules_load=tuple(_env_list("MODULES_LOAD")),

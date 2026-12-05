@@ -6,9 +6,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from types import SimpleNamespace
 from typing import Any
 
+from tcbot import __main__ as main_mod
+from tcbot import database as db
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 
 
@@ -30,3 +34,41 @@ def test_zero_chat_id_falls_back_to_owner(caplog: Any) -> None:
         _attach(0, caplog)
 
     assert "falling back" in caplog.text
+
+
+def test_error_report_owner_prefers_the_stored_owner(
+    monkeypatch: Any,
+) -> None:
+    """A transferred community must not send owner alerts to the old seed."""
+
+    async def _owner(*, fresh: bool = False) -> int:
+        _ = fresh
+        return 42
+
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner)
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(initial_owner_id=1))
+
+    assert asyncio.run(main_mod._error_report_owner()) == 42
+
+
+def test_error_report_owner_falls_back_to_the_configured_seed(
+    monkeypatch: Any,
+) -> None:
+    """An unset or unreadable owner keeps the configured alert target."""
+
+    async def _no_owner(*, fresh: bool = False) -> None:
+        _ = fresh
+        return
+
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _no_owner)
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(initial_owner_id=1))
+
+    assert asyncio.run(main_mod._error_report_owner()) == 1
+
+    async def _broken(*, fresh: bool = False) -> int:
+        _ = fresh
+        raise RuntimeError("owner read down")
+
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _broken)
+
+    assert asyncio.run(main_mod._error_report_owner()) == 1

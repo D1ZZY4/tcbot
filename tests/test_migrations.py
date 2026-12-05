@@ -98,6 +98,30 @@ def test_the_migration_reaches_the_database_with_a_percent_url(
     assert captured == [_PERCENT_URL]
 
 
+def test_the_alembic_script_directory_is_absolute(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A service started outside the repository still finds its migrations."""
+    captured: list[str] = []
+
+    def _upgrade(config: Config, revision: str) -> None:
+        _ = revision
+        captured.append(config.get_main_option("script_location", ""))
+
+    monkeypatch.setattr(migrations.command, "upgrade", _upgrade)
+    monkeypatch.setattr(
+        migrations,
+        "_migration_lock",
+        lambda _url, _schema: contextlib.nullcontext(),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    migrations.upgrade_head(_PERCENT_URL)
+
+    assert captured == [str(migrations._ROOT / "alembic")]
+    assert pathlib.Path(captured[0]).is_dir()
+
+
 def test_the_schema_travels_to_the_migration_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
