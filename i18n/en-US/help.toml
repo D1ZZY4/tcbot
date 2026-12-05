@@ -4,7 +4,7 @@
 
 [index]
 title = "{botname} Help"
-guidance = "Select a module below ↴ to read its overview and commands, or use /help module to jump straight to a topic."
+guidance = "Select a module below ↴ to read its overview and commands, or use /help <module> to jump straight to a topic."
 
 # Runtime strings (help.py). [error] sends plain; [module]/[section]/
 # [not_found] render as rich HTML. Titles are composed in Python and

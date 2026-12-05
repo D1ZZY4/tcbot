@@ -75,6 +75,16 @@ def _duration_text(seconds: object, locale: str | None) -> str:
     return t("muting.duration.permanent", locale, plain=True)
 
 
+def _group_title(titles: dict[int, str], chat_id: int, locale: str | None) -> str:
+    """Return a display title for one group, never its numeric id as a name.
+
+    A failed title lookup is not a group name. The localized fallback keeps
+    the title cell readable while the chat id, when needed, has its own
+    field or callback payload.
+    """
+    return titles.get(chat_id) or t("common.action.unknown_title", locale, plain=True)
+
+
 class CheckEventsMixin:
     """Warn, kick, and mute drill-down builders."""
 
@@ -118,7 +128,7 @@ class CheckEventsMixin:
         warn_groups: list[tuple[str, int, int]] = []
         rows: list[list[str]] = []
         for cid, count in groups:
-            group_title = titles.get(cid) or str(cid)
+            group_title = _group_title(titles, cid, locale)
             rows.append([Safe(esc(group_title)), Safe(bold(str(count)))])
             warn_groups.append((group_title, count, cid))
         parts = [
@@ -191,7 +201,7 @@ class CheckEventsMixin:
         if count_failed:
             count = len(warns)
             total_pages, _ = clamp_page(count, page, PAGE_SIZE)
-        group_title = titles.get(chat_id) or str(chat_id)
+        group_title = _group_title(titles, chat_id, locale)
         title_text = panel_title(locale, "checking.warns.group_title")
         group_line = centered_text(bold(group_title), raw=True)
         if not warns:
@@ -354,7 +364,7 @@ async def _event_list(
         date_s = date_or_unknown(raw_ts, locale)
         time_s = time_or_unknown(raw_ts, locale)
         chat_id = record.get("chat_id", 0)
-        group_title = titles.get(chat_id) or str(chat_id)
+        group_title = _group_title(titles, chat_id, locale)
         admin_id = record.get("actor_user_id", 0)
         admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
         admin_name = admin_name_map.get(admin_id, "")

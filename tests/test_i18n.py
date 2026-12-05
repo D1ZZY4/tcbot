@@ -975,8 +975,8 @@ def test_get_help_matches_default_import() -> None:
 
 
 def test_demote_auto_verb_is_localized() -> None:
-    assert t("demote.dm.verb.ban", "id-ID", plain=True) == "diblokir"
-    assert t("demote.dm.verb.mute", "id-ID", plain=True) == "dibisukan"
+    assert t("demote.dm.verb.ban", "id-ID", plain=True) == "di-ban"
+    assert t("demote.dm.verb.mute", "id-ID", plain=True) == "di-mute"
     assert t("demote.dm.verb.kick", "id-ID", plain=True) == "dikeluarkan"
     assert t("demote.dm.verb.ban", "en-US", plain=True) == "banned"
 

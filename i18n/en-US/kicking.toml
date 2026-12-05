@@ -36,7 +36,7 @@ Or reply to a message and run `/tck`."""
 body = "They can rejoin via invite link."
 
 [warn]
-unban = " WARNING: the post-kick unban step failed; the user is still banned in this chat. A repair task retries the unban automatically; if it remains banned, unban them manually from the chat member list."
+unban = " WARNING: the post-kick unban step failed; the user is still banned in this chat. A repair task may retry the unban; if it remains banned, unban them manually from the chat member list."
 
 [summary]
 title = "Kick Applied"

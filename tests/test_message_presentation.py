@@ -16,6 +16,7 @@ from tcbot import database as db
 from tcbot.database.documents import BanDoc
 from tcbot.modules.helper import ban_info
 from tcbot.modules.helper.ban_info import build_ban_detail
+from tcbot.modules.helper.identity import display_ref
 from tcbot.modules.helper.messages import audit_logs, replies
 from tcbot.modules.helper.pipelines import check_panels
 from tcbot.modules.helper.rich.block import degrade_mention_buttons
@@ -29,6 +30,14 @@ def test_outcome_card_escapes_labels_and_keeps_trusted_values() -> None:
     assert "<td>A &amp; B</td><td><b>value</b></td>" in text
     assert "<td>A & B</td>" not in text
     assert "&amp;amp;" not in text
+
+
+def test_a_numeric_placeholder_is_never_a_person_name() -> None:
+    """A prompt or outcome must not label a user with their numeric id."""
+    rendered = display_ref(42, "42", locale="en-US")
+
+    assert ">Unknown user</tg-button>" in rendered
+    assert ">42</tg-button>" not in rendered
 
 
 def test_ban_detail_labels_are_bolded_without_double_escaping(

@@ -86,10 +86,39 @@ def test_owner_cancel_collapses_prompt(
     async def _locale(update: Any) -> str:
         return "en-US"
 
+    async def _executor(*args: Any, **kwargs: Any) -> str:
+        return "owner"
+
     monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
+    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _executor)
     query = _FakeQuery("demote_cancel:7:1")
     asyncio.run(on_demote_cancel(_update(query, 1), None))  # type: ignore[arg-type]
-    assert query.edits != []
+    assert query.edits == [t("admins.error.cancelled", "en-US", plain=True)]
+
+
+def test_a_refused_cancel_does_not_render_the_cancel_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed executor check must not be mistaken for a successful cancel.
+
+    The permission notice is rendered by ``guards.check_callback_executor``,
+    which has its own tests; this test pins that the cancel handler itself
+    does not proceed after a refusal.
+    """
+
+    async def _locale(update: Any) -> str:
+        return "en-US"
+
+    async def _executor(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
+    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _executor)
+    query = _FakeQuery("demote_cancel:7:1")
+    asyncio.run(on_demote_cancel(_update(query, 1), None))  # type: ignore[arg-type]
+
+    assert query.edits == []
+    assert t("admins.error.cancelled", "en-US", plain=True) not in query.edits
 
 
 def test_a_tap_without_a_proven_user_is_not_the_prompt_owner(
@@ -136,10 +165,14 @@ def test_legacy_cancel_keeps_working(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _locale(update: Any) -> str:
         return "en-US"
 
+    async def _executor(*args: Any, **kwargs: Any) -> str:
+        return "owner"
+
     monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
+    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _executor)
     query = _FakeQuery("demote_cancel:7")
     asyncio.run(on_demote_cancel(_update(query, 2), None))  # type: ignore[arg-type]
-    assert query.edits != []
+    assert query.edits == [t("admins.error.cancelled", "en-US", plain=True)]
 
 
 def test_buttons_carry_executor_for_action() -> None:

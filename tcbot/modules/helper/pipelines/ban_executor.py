@@ -14,7 +14,7 @@ from pyrogram.types import Message
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, extraction, guards, messages
+from tcbot.modules.helper import buttons, extraction, guards, identity, messages
 from tcbot.modules.helper.context import bot_identity
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.messages import (
@@ -26,9 +26,8 @@ from tcbot.modules.helper.messages import (
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.errors.exceptions import is_user_unreachable
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
-from tcbot.modules.helper.rich.button import mention_button
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, t, user_ref
+from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
@@ -326,7 +325,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             _proof_fail_text = t(
                 "banning.proof_fail.body",
                 locale,
-                user=Safe(user_ref(target_id, target_fname)),
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             )
             if prompt_msg_id and prompt_chat_id:
                 await safe_edit_message(
@@ -407,7 +406,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                     t(
                         "identity.refuse.ban.owner",
                         locale,
-                        line=Safe(user_ref(target_id, target_fname)),
+                        line=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
                     ),
                     reply_markup=None,
                     log_level="debug",
@@ -464,7 +465,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         _db_fail_text = t(
             "banning.db_fail.body",
             locale,
-            user=Safe(user_ref(target_id, target_fname)),
+            user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         )
         if prompt_msg_id and prompt_chat_id:
             await safe_edit_message(
@@ -596,7 +597,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         [
             (
                 t("checking.ban_info.table.user", locale, plain=True),
-                mention_button(target_id, target_fname),
+                identity.display_ref(target_id, target_fname, locale=locale),
             ),
             (
                 t("checking.ban_info.table.reason", locale, plain=True),
@@ -613,6 +614,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     if prompt_msg_id and prompt_chat_id:
         # * One edit owns both the content and the keyboard. A separate
         # * clear-markup call would race this edit on the same message.
+        summary_btn = buttons.action_proof_btn(target_id, proof_link, locale)
         edit_result, upsert_result, pm_result = await asyncio.gather(
             safe_edit_message(
                 bot,
@@ -620,6 +622,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 prompt_msg_id,
                 summary,
                 clear_markup=True,
+                reply_markup=summary_btn,
             ),
             db.users_cache.upsert_user(target_id, None, target_fname),
             messages.send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
@@ -629,7 +632,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         if edit_result is False or isinstance(edit_result, BaseException):
             log.debug("Ban summary prompt edit failed: %s", edit_result)
             try:
-                await messages.send_text(bot, prompt_chat_id, summary)
+                await messages.send_text(
+                    bot, prompt_chat_id, summary, reply_markup=summary_btn
+                )
             except Exception as exc:
                 log.debug("Ban summary fallback send failed: %s", exc)
         if isinstance(upsert_result, BaseException):

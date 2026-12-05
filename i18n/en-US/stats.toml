@@ -27,12 +27,8 @@ body = """
 `/tcs`"""
 
 [error]
-user_not_found = "User not found on this page."
-group_not_found = "Group not found on this page."
-ban_not_found = "Ban record not found on this page."
-result_unavailable = "Result no longer available."
 access_retry = "I couldn't verify your access right now. Please try again in a moment."
-staff_only = "This panel is for TC Staff only."
+staff_only = "This panel is for federation staff only."
 db_fail = "Could not load the data. The database is unreachable, try again in a bit."
 
 # Runtime strings for stats views (stats_panels.py). All render rich HTML
@@ -46,6 +42,7 @@ users = "Users"
 
 [main]
 title = "Statistics"
+details_title = "Details"
 owner_unset = "Not set"
 degraded = "Some numbers could not be loaded; affected values are marked unavailable."
 unavailable = "Unavailable"
@@ -53,7 +50,7 @@ owner_unavailable = "Could not be verified"
 
 [main.breakdown]
 admin = "Admin"
-developer = "Dev"
+developer = "Developer"
 moderator = "Moderator"
 
 # Two-column overview rows. Values are built in Python and inserted raw.
@@ -75,8 +72,8 @@ reason = "Reason"
 ban = "Ban ID"
 date = "Date"
 time = "Time"
-last_seen_date = "Last date"
-last_seen_time = "Last time"
+last_seen_date = "Last seen date"
+last_seen_time = "Last seen time"
 
 [roster]
 title = "Staff Roster"
@@ -91,21 +88,22 @@ empty = "No staff assigned"
 [users]
 title = "Users"
 empty_body = "No cached users yet. The bot caches users as it sees them across connected groups."
-footer = "Page {page}/{pages} · {n} total"
+footer = "{n} total · page {page}/{pages}"
 
 [chats]
 title = "Connected Chats"
 empty_body = "No connected groups yet."
-footer = "Page {page}/{pages} · {n} total"
+footer = "{n} total · page {page}/{pages}"
 
 [bans_view]
 title = "User Bans"
 empty_body = "No active federation bans."
-footer = "Page {page}/{pages} · {n} total"
+footer = "{n} total · page {page}/{pages}"
 
 [search]
 title = "Search User Bans"
 prompt = "Send a name or user ID in the chat."
 results_title = "Search Results"
 summary = "{n} found for {query}"
+summary_capped = "At least {n} matches for {query}; showing the first {n}."
 empty_body = "No active federation ban matches {query}."

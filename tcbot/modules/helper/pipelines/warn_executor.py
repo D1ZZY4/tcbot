@@ -12,7 +12,7 @@ from pyrogram.types import Message
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, messages
+from tcbot.modules.helper import buttons, guards, identity, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich, send_log
@@ -27,7 +27,7 @@ from tcbot.modules.helper.pipelines.proof_post import (
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
 
@@ -169,7 +169,9 @@ async def execute_warn(
                     t(
                         "warnings.fed_fail.body",
                         locale,
-                        user=Safe(user_ref(target_id, target_name)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
                         count=count,
                         limit=warn_limit,
                         reason=reason_text,
@@ -241,7 +243,9 @@ async def execute_warn(
                     t(
                         "warnings.exempt.demoted",
                         locale,
-                        user=Safe(user_ref(target_id, target_name)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
                         role=target_role,
                     ),
                     log_label="Warn threshold staff exemption",
@@ -275,7 +279,9 @@ async def execute_warn(
                     t(
                         "warnings.exempt.failed",
                         locale,
-                        user=Safe(user_ref(target_id, target_name)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
                         role=live_role,
                     ),
                     log_label="Warn threshold staff exemption failed",
@@ -329,7 +335,9 @@ async def execute_warn(
                 t(
                     "warnings.exempt.failed",
                     locale,
-                    user=Safe(user_ref(target_id, target_name)),
+                    user=Safe(
+                        identity.display_ref(target_id, target_name, locale=locale)
+                    ),
                     role=db.users_roles.role_label("owner"),
                 ),
                 log_label="Warn threshold Owner protection",
@@ -411,7 +419,9 @@ async def execute_warn(
                     t(
                         "warnings.autoban.db_fail",
                         locale,
-                        user=Safe(user_ref(target_id, target_name)),
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
                     ),
                     log_label="Warn threshold DB-fail",
                     reply_markup=proof_btn,
@@ -521,27 +531,27 @@ async def execute_warn(
             ban_notice = t(
                 "warnings.autoban.notice_per_group",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 limit=warn_limit,
             )
             ban_fail_notice = t(
                 "warnings.autoban.fail_per_group",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 limit=warn_limit,
             )
         else:
             ban_notice = t(
                 "warnings.autoban.notice_fed",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 fed=fed_count,
                 fedlimit=fed_warn_limit,
             )
             ban_fail_notice = t(
                 "warnings.autoban.fail_fed",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 fed=fed_count,
                 fedlimit=fed_warn_limit,
             )
@@ -578,7 +588,7 @@ async def execute_warn(
             t(
                 "warnings.issued.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 count=count,
                 limit=warn_limit,
                 reason=reason_text,
@@ -647,7 +657,7 @@ async def execute_unwarn(
             t(
                 "warnings.none.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_unwarn no-warns",
         )
@@ -677,7 +687,7 @@ async def execute_unwarn(
             t(
                 "warnings.none.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_unwarn empty",
         )
@@ -711,7 +721,7 @@ async def execute_unwarn(
             t(
                 "warnings.removed.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 new=new_count,
                 limit=warn_limit,
             ),
@@ -765,7 +775,7 @@ async def execute_warnlist(
             t(
                 "warnings.none.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_warnlist no-warns",
         )
@@ -773,7 +783,7 @@ async def execute_warnlist(
     header = t(
         "warnings.list.header",
         locale,
-        user=Safe(user_ref(target_id, target_name)),
+        user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
         count=count,
         limit=cfg.warn_limit,
     )
@@ -791,6 +801,16 @@ async def execute_warnlist(
                 locale,
                 i=i,
                 reason=reason,
+            )
+        )
+    if count > len(warns):
+        lines.append(
+            t(
+                "warnings.list.cap_notice",
+                locale,
+                shown=len(warns),
+                total=count,
+                plain=True,
             )
         )
     # * The transport converts a newline-separated fragment into rich blocks,
@@ -852,7 +872,7 @@ async def execute_resetwarns(
             t(
                 "warnings.none_clear.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="execute_resetwarns no-warns",
         )
@@ -877,7 +897,7 @@ async def execute_resetwarns(
                 "warnings.cleared.body",
                 locale,
                 removed=removed,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
         ),
         return_exceptions=True,

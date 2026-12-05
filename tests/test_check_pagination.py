@@ -164,6 +164,42 @@ def test_kick_list_marks_a_failed_delivery(
     assert "<mark>Pending</mark>" in text
 
 
+def test_event_list_never_renders_the_chat_id_as_the_group_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missed title lookup uses the localized group fallback, not the id."""
+
+    async def _fetch(
+        user_id: int, *, skip: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "timestamp": None,
+                "actor_user_id": 7,
+                "reason": "spam",
+                "chat_id": 22,
+                "status": "completed",
+            }
+        ]
+
+    async def _count(user_id: int) -> int:
+        return 1
+
+    async def _missing_titles(ids: list[int]) -> dict[int, str]:
+        return {}
+
+    monkeypatch.setattr(check_common, "name", _fake_name)
+    monkeypatch.setattr(db.kicks_db, "user_kicks", _fetch)
+    monkeypatch.setattr(db.kicks_db, "user_kick_count", _count)
+    monkeypatch.setattr(db.groups_db, "get_group_titles", _missing_titles)
+    monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
+
+    text, _markup = asyncio.run(check_panels.Check.kicks_list(42, 0, "en-US"))
+
+    assert "<b>1. Unknown group</b>" in text
+    assert "<b>1. 22</b>" not in text
+
+
 def test_mute_list_renders_duration_details(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

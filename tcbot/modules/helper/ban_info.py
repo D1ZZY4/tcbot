@@ -59,9 +59,7 @@ def ban_date_text(ban: BanDoc, locale: str | None = None) -> str:
 def ban_time_text(ban: BanDoc, locale: str | None = None) -> str:
     """Return the ban clock time for display, or the unknown-date notice."""
     ts = ban.get("timestamp")
-    return (
-        fmt_time(ts) if ts else t("checking.ban_info.unknown_date", locale, plain=True)
-    )
+    return fmt_time(ts) if ts else t("common.action.unknown_time", locale, plain=True)
 
 
 def ban_status_text(ban: BanDoc, locale: str | None = None) -> str:
@@ -210,6 +208,7 @@ async def build_ban_summary(
         [label("user"), user_ref(user_id, user_fname or unknown, user_uname)],
         [label("user_id"), code(str(user_id))],
         [label("banned_by"), user_ref(aid, admin_fname or unknown, admin_uname)],
+        [label("ban_id"), code(ban.get("ban_id", ""))],
         [label("date"), date_str],
         [label("time"), time_str],
     ]

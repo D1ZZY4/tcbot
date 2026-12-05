@@ -27,7 +27,7 @@ def test_payload_uses_a_collapsible_details_list() -> None:
     html = payload["html"]
     assert "<h2>Error Report</h2>" in html
     assert "<details>" in html
-    assert "<summary><b>Details</b></summary>" in html
+    assert "<summary><b>[!] Code Bug</b></summary>" in html
     assert "<ul>" in html
     assert "Traceback:" in html
     assert "Context:" in html

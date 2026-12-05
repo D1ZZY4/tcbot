@@ -49,7 +49,7 @@ tail = "Kami tidak memakai data untuk iklan, profiling, atau keperluan apa pun d
 label = "Yang Bisa Mengakses"
 lead = "Membaca riwayat penegakan terbuka. Mengubahnya tidak."
 item_1 = "`/check` dan `/checkme` membiarkan siapa pun melihat ban, peringatan, mute, dan kick, agar penegakan tetap transparan."
-item_2 = "Menge-ban, mem-mute, mempromosi, dan menghubungkan grup butuh peran staf {community} yang sesuai, dicek ulang di tiap perintah."
+item_2 = "Menge-ban, mem-mute, mempromosikan, dan menghubungkan grup butuh peran staf {community} yang sesuai, dicek ulang di tiap perintah."
 item_3 = "Tujuan log dan banding adalah chat milik deployment; hanya staf yang bisa bertindak atas isinya."
 tail = "Tidak ada data yang dijual, disewakan, atau dibagikan ke pihak ketiga."
 

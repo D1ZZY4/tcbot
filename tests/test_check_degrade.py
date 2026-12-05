@@ -136,9 +136,11 @@ def test_a_failed_counter_is_not_rendered_as_zero(
     assert t("checking.profile.unknown", "en-US") in text
 
 
-def test_warns_by_group_titles_failure_renders_ids(
+def test_warns_by_group_titles_failure_uses_the_group_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A title outage is not a group name: never render the numeric chat id."""
+
     async def _groups(user_id: int) -> list[tuple[int, int]]:
         return [(111, 3), (222, 1)]
 
@@ -149,9 +151,10 @@ def test_warns_by_group_titles_failure_renders_ids(
     monkeypatch.setattr(db.warns_db, "user_warn_groups", _groups)
     monkeypatch.setattr(db.groups_db, "get_group_titles", _boom)
 
-    text, _markup = asyncio.run(check_panels.Check.warns_by_group(2, None))
-    assert "111" in text
-    assert "222" in text
+    text, _markup = asyncio.run(check_panels.Check.warns_by_group(2, "en-US"))
+    assert "Unknown group" in text
+    assert ">111<" not in text
+    assert ">222<" not in text
 
 
 def test_warns_by_group_normal_titles_unaffected(

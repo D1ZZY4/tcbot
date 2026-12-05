@@ -53,6 +53,7 @@ reason = "{reason}"
 [action]
 no_reason = "Tanpa alasan"
 unknown_date = "Tidak diketahui"
+unknown_time = "Tidak diketahui"
 unknown_title = "Grup tanpa nama"
 # * Label untuk orang yang nama tampilannya belum pernah terbaca. ID
 # * numerik tetap di kolomnya sendiri; label ini tidak pernah jadi nama.

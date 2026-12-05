@@ -35,11 +35,16 @@ from tcbot.modules.helper.pipelines.promote_steps import Promote
 from tcbot.modules.helper.pipelines.transfer_owner import execute_transfer
 from tcbot.modules.helper.targets import classify_and_load_role, resolve_executor_target
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, code, t, user_ref
+from tcbot.utils.i18n import Safe, bold, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 
 log = get_logger(__name__)
+
+# * The promotion list is a backlog view. Rendering every queued request used
+# * to overflow Telegram's 32,768-character rich limit at 200 rows. Twenty
+# * rows stay readable on a phone; deciding them reveals the next page.
+_PROMOTE_LIST_RENDER_CAP: int = 20
 
 __module_name__ = "Admin"
 
@@ -218,7 +223,7 @@ async def cmd_promote(ctx: Ctx) -> None:
             "admins.promote_ui.role_picker",
             locale,
             user=Safe(
-                user_ref(target_id, target_fname or str(target_id), ident.username)
+                identity.display_ref(target_id, target_fname, ident.username, locale)
             ),
         ),
         log_label="cmd_promote role-picker",
@@ -480,7 +485,7 @@ async def cmd_demote(ctx: Ctx) -> None:
             "admins.demote.confirm",
             locale,
             user=Safe(
-                user_ref(target_id, target_fname or str(target_id), ident.username)
+                identity.display_ref(target_id, target_fname, ident.username, locale)
             ),
             role=Safe(bold(role_label)),
         ),
@@ -670,7 +675,9 @@ async def on_demote_confirm(ctx: Ctx) -> None:
         t(
             "admins.demote.done",
             locale,
-            user=Safe(user_ref(target_id, target_fname, target_uname)),
+            user=Safe(
+                identity.display_ref(target_id, target_fname, target_uname, locale)
+            ),
             role=role_label,
         ),
         reply_markup=None,
@@ -889,19 +896,21 @@ async def cmd_promote_list(ctx: Ctx) -> None:
         + "\n"
     ]
     # * all_pending returns at most 200 rows, so surface the true backlog
-    # * count when the list is truncated.
-    if total_pending > len(pending):
+    # * count when the list is truncated. The render cap is smaller than the
+    # * query cap because 200 rows can exceed the rich-message limit.
+    render_rows = pending[:_PROMOTE_LIST_RENDER_CAP]
+    if total_pending > len(render_rows):
         lines.append(
             t(
                 "admins.list.cap_notice",
                 locale,
-                shown=len(pending),
+                shown=len(render_rows),
                 total=total_pending,
             )
         )
-    for req in pending:
+    for req in render_rows:
         target_id = req.get("target_user_id", 0)
-        target_fname = req.get("first_name", "unknown")
+        target_fname = req.get("first_name")
         uname_val = req.get("username")
         uname = (
             f"@{uname_val}"
@@ -912,7 +921,9 @@ async def cmd_promote_list(ctx: Ctx) -> None:
             t(
                 "admins.list.row",
                 locale,
-                user=Safe(user_ref(target_id, target_fname, uname_val)),
+                user=Safe(
+                    identity.display_ref(target_id, target_fname, uname_val, locale)
+                ),
                 id=Safe(code(str(target_id))),
                 uname=uname,
                 req=Safe(code(req.get("request_id", "unknown"))),

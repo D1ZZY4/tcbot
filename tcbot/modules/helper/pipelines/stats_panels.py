@@ -24,6 +24,7 @@ from tcbot.modules.helper.buttons import (
     stats_search_row,
 )
 from tcbot.modules.helper.context import Ctx, chat_id_of
+from tcbot.modules.helper.pipelines.check_common import reason_markup
 from tcbot.modules.helper.rich.button import is_mentionable_user_id
 from tcbot.modules.helper.rich.formats import (
     centered_text,
@@ -31,9 +32,8 @@ from tcbot.modules.helper.rich.formats import (
     page_title,
     paragraph,
 )
-from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.dispatch import throw_if_cancelled
+from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, divider, esc, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import clamp_page, paginate
@@ -102,7 +102,7 @@ class OverviewViews:
             group_count,
             user_count,
             *viewer_reads,
-        ) = await asyncio.gather(*_reads, return_exceptions=True)
+        ) = await gather_bounded(_reads)
         throw_if_cancelled(
             (
                 owner_id,
@@ -192,7 +192,7 @@ class OverviewViews:
         title = _title(locale, "stats.main.title")
         owner_table = table(
             [],
-            [[t("stats.main.table.owner", locale), owner_line]],
+            [[_label("stats.main.table.owner"), owner_line]],
             raw_cells=True,
             compact=True,
             striped=True,
@@ -249,7 +249,7 @@ class OverviewViews:
             page_title(t("stats.main.table.staff", locale, plain=True)),
             staff_table,
             divider(),
-            page_title(t("stats.help.drills.title", locale, plain=True)),
+            page_title(t("stats.main.details_title", locale, plain=True)),
             drill_table,
         ]
         if degraded:
@@ -668,7 +668,7 @@ class BanViews:
             uid = ban.get("target_user_id", 0)
             fname, uname = mention_map.get(uid, ("", None))
             name = fname or unknown
-            reason = truncate(ban.get("reason") or "-", _REASON_PREVIEW_LEN)
+            reason = reason_markup(ban.get("reason"), locale, _REASON_PREVIEW_LEN)
             banned_at = ban.get("timestamp")
             rows.append(
                 [
@@ -679,7 +679,7 @@ class BanViews:
                         align="center",
                         raw=True,
                     ),
-                    table_cell(reason, valign="top"),
+                    table_cell(reason, valign="top", raw=True),
                     table_cell(date_or_unknown(banned_at, locale), align="center"),
                     table_cell(time_or_unknown(banned_at, locale), align="center"),
                 ]
@@ -831,7 +831,10 @@ class SearchViews:
                         align="center",
                         raw=True,
                     ),
-                    table_cell(truncate(ban.get("reason") or "-", _REASON_PREVIEW_LEN)),
+                    table_cell(
+                        reason_markup(ban.get("reason"), locale, _REASON_PREVIEW_LEN),
+                        raw=True,
+                    ),
                 ]
             )
         body = table(
@@ -850,7 +853,14 @@ class SearchViews:
             (
                 _title(locale, "stats.search.results_title"),
                 paragraph(
-                    t("stats.search.summary", locale, query=query, n=len(results))
+                    t(
+                        "stats.search.summary_capped"
+                        if len(results) >= _SEARCH_LIMIT
+                        else "stats.search.summary",
+                        locale,
+                        query=query,
+                        n=len(results),
+                    )
                 ),
                 body,
             )

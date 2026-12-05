@@ -93,7 +93,7 @@ def test_stats_main_uses_role_counts_not_docs(monkeypatch: pytest.MonkeyPatch) -
     assert 'align="center"' in text
     assert "<th>" not in text
     assert '<td valign="middle"><b>Admin</b></td><td valign="middle">5</td>' in text
-    assert '<td valign="middle"><b>Dev</b></td><td valign="middle">2</td>' in text
+    assert '<td valign="middle"><b>Developer</b></td><td valign="middle">2</td>' in text
     assert '<td valign="middle"><b>Moderator</b></td><td valign="middle">3</td>' in text
     assert (
         '<td valign="middle"><b>Users tracked</b></td>'

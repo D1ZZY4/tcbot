@@ -74,6 +74,7 @@ body = "Semua {removed} peringatan untuk {user} dihapus. Mulai dari nol."
 header = "{user} punya {count}/{limit} peringatan:\n"
 item = "  {i}. {reason}"
 no_reason = "Tanpa alasan"
+cap_notice = "Menampilkan {shown} peringatan terbaru dari {total}."
 
 [exempt]
 demoted = "{user} adalah {role} dan telah didemosi, tetapi staf tidak ikut ban via peringatan."

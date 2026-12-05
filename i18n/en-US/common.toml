@@ -53,6 +53,7 @@ reason = "{reason}"
 [action]
 no_reason = "No reason provided"
 unknown_date = "Unknown"
+unknown_time = "Unknown"
 unknown_title = "Unknown group"
 # * Label for a person whose display name was never resolved. The numeric
 # * ID stays in its own field; this never renders as the nickname.

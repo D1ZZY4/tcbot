@@ -74,6 +74,7 @@ body = "All {removed} warning(s) cleared for {user}. Clean slate."
 header = "{user} has {count}/{limit} warnings:\n"
 item = "  {i}. {reason}"
 no_reason = "No reason"
+cap_notice = "Showing the {shown} most recent of {total} warnings."
 
 [exempt]
 demoted = "{user} is a {role} and was demoted, but staff are not banned via warnings."

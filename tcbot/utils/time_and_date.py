@@ -147,5 +147,5 @@ def time_or_unknown(value: datetime | None, locale: str | None = None) -> str:
     return (
         fmt_time(value)
         if value
-        else t("common.action.unknown_date", locale, plain=True)
+        else t("common.action.unknown_time", locale, plain=True)
     )

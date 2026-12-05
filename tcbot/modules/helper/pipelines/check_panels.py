@@ -39,7 +39,7 @@ from tcbot.modules.helper.pipelines.check_common import (
 from tcbot.modules.helper.pipelines.check_events import CheckEventsMixin
 from tcbot.modules.helper.rich.formats import highlight, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.dispatch import throw_if_cancelled
+from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, italic, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
@@ -87,7 +87,7 @@ class CheckProfileMixin:
         ]
         if executor_id is not None:
             _reads.append(recognition_note(bot, executor_id, target_id, locale))
-        _results = await asyncio.gather(*_reads, return_exceptions=True)
+        _results = await gather_bounded(_reads)
         throw_if_cancelled(_results)
         r_user_info = _results[0]
         r_role_meta = _results[1]
@@ -216,31 +216,29 @@ class CheckProfileMixin:
             [label("role"), Safe(bold(role_label))],
         ]
         # * The assignment rows keep one fixed position so the card layout does
-        # * not shift with role availability; a missing value renders unknown.
+        # * not shift with role availability. A regular user has no assignment,
+        # * not a failed read, so the fallback must say so.
+        no_role = not role and not isinstance(r_role_meta, BaseException)
+        assignment_fallback = t(
+            "checking.profile.not_assigned" if no_role else "checking.profile.unknown",
+            locale,
+        )
         if role and role != "owner" and role_by_id:
             by_name = await db.users_cache.get_first_name(role_by_id, "")
             assigned_by = Safe(user_ref(role_by_id, by_name or unknown))
         else:
-            assigned_by = Safe(t("checking.profile.unknown", locale))
+            assigned_by = Safe(assignment_fallback)
         identity_rows.append([label("assigned_by"), assigned_by])
         identity_rows.append(
             [
                 label("assigned_at_date"),
-                Safe(
-                    fmt_date(role_at)
-                    if role_at
-                    else t("checking.profile.unknown", locale)
-                ),
+                Safe(fmt_date(role_at) if role_at else assignment_fallback),
             ]
         )
         identity_rows.append(
             [
                 label("assigned_at_time"),
-                Safe(
-                    fmt_time(role_at)
-                    if role_at
-                    else t("checking.profile.unknown", locale)
-                ),
+                Safe(fmt_time(role_at) if role_at else assignment_fallback),
             ]
         )
         activity_rows: list[list[str | TableCell]] = [
@@ -473,6 +471,7 @@ async def _ban_list_render(
             row.append(
                 table_cell(
                     reason_markup(ban.get("reason"), locale, BAN_LIST_REASON_LEN),
+                    valign="top",
                     raw=True,
                 )
             )

@@ -16,7 +16,7 @@ body = "Anyone with an active federation ban. You can only have one active appea
 
 [help.where]
 title = "Where to start"
-body = "Bot PM only."
+body = "Bot PM, or the main group with `#appeal`."
 
 [help.how]
 title = "How it works"

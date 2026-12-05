@@ -455,7 +455,7 @@ def build_error_report_payload(
         body += (
             "\n" + html_esc("Context:") + code(_scrub_secrets(str(context))[:_MAX_CTX])
         )
-    return html_message(heading("Error Report", 2), details(bold("Details"), body))
+    return html_message(heading("Error Report", 2), details(bold(label), body))
 
 
 # * At most _SEND_BUDGET per window; overflow counts into one summary.

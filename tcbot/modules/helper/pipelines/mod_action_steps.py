@@ -14,7 +14,7 @@ from pyrogram import ContinuePropagation, filters
 from pyrogram.filters import Filter as BaseFilter
 from pyrogram.types import InlineKeyboardMarkup, Message
 
-from tcbot.modules.helper import guards
+from tcbot.modules.helper import guards, identity
 from tcbot.modules.helper.buttons import reason_step_btn
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.extraction import parse_user_id_token
@@ -40,7 +40,7 @@ from tcbot.modules.helper.scope import (
     flow_scope,
 )
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, esc, t, user_ref
+from tcbot.utils.i18n import Safe, bold, esc, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import (
     ALL_PREFIXES_CMD_FILTER,
@@ -186,7 +186,7 @@ class _FlowBase:
         )
         tid: int | None = scope.get(f"{self.action}_target_id")
         if tid:
-            return user_ref(tid, raw)
+            return identity.display_ref(tid, raw, locale=locale)
         return esc(raw)
 
     def _bind_prompt(self, scope: dict[str, Any], sent: Any) -> None:

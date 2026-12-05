@@ -78,6 +78,15 @@ def check_warn_groups_btn(
     return InlineKeyboardMarkup(rows)
 
 
+def _short_count(value: int | Safe) -> str:
+    """Return a compact count, or ``?`` when the read failed.
+
+    A failed count is not a number. Keeping the detailed explanation in the
+    profile table prevents the keyboard from growing a sentence per button.
+    """
+    return "?" if isinstance(value, Safe) else str(value)
+
+
 def check_profile_btn(
     target_id: int,
     *,
@@ -93,7 +102,12 @@ def check_profile_btn(
         [
             [
                 InlineKeyboardButton(
-                    t("checking.profile.button.bans", locale, n=ban_total, plain=True),
+                    t(
+                        "checking.profile.button.bans",
+                        locale,
+                        n=_short_count(ban_total),
+                        plain=True,
+                    ),
                     callback_data=f"check_bans:{target_id}:0",
                     style=KeyboardButtonStyle.PRIMARY,
                 ),
@@ -101,7 +115,7 @@ def check_profile_btn(
                     t(
                         "checking.profile.button.appeals",
                         locale,
-                        n=appeal_total,
+                        n=_short_count(appeal_total),
                         plain=True,
                     ),
                     callback_data=f"check_appeals:{target_id}:0",
@@ -113,7 +127,7 @@ def check_profile_btn(
                     t(
                         "checking.profile.button.warnings",
                         locale,
-                        n=fed_warn_total,
+                        n=_short_count(fed_warn_total),
                         plain=True,
                     ),
                     callback_data=f"check_warns:{target_id}",
@@ -125,7 +139,7 @@ def check_profile_btn(
                     t(
                         "checking.profile.button.kicks",
                         locale,
-                        n=kick_total,
+                        n=_short_count(kick_total),
                         plain=True,
                     ),
                     callback_data=f"check_kicks:{target_id}:0",
@@ -135,7 +149,7 @@ def check_profile_btn(
                     t(
                         "checking.profile.button.mutes",
                         locale,
-                        n=mute_total,
+                        n=_short_count(mute_total),
                         plain=True,
                     ),
                     callback_data=f"check_mutes:{target_id}:0",

@@ -16,10 +16,10 @@ title = "Rincian"
 body = """
 *Daftar Staf*: satu tabel berkelompok berisi Owner, Admin, Developer, dan Moderator, diikuti jumlah tiap peran.
 *Pengguna*: tabel semua pengguna yang di-cache per halaman dengan ID, username, dan aktivitas terakhir (hanya Owner, tombol dan tabelnya disembunyikan dari yang lain).
-*Chat Terhubung*: tabel semua grup aktif per halaman dengan ID, penghubung, dan tanggal connect.
+*Chat Terhubung*: tabel semua grup aktif per halaman dengan ID, penghubung, dan tanggal terhubung.
 *Ban Pengguna*: tabel semua ban aktif per halaman dengan ID, alasan, dan tanggal, plus pintasan *Cari* untuk mencari pengguna via nama atau ID.
 
-Tiap tabel dihalaman dengan *Sblm* dan *Lanjut* serta diakhiri tombol *Kembali* ke ringkasan utama."""
+Tiap tabel di halaman dengan *Sblm* dan *Lanjut* serta diakhiri tombol *Kembali* ke ringkasan utama."""
 
 [help.examples]
 body = """
@@ -27,12 +27,8 @@ body = """
 `/tcs`"""
 
 [error]
-user_not_found = "Pengguna tidak ditemukan di halaman ini."
-group_not_found = "Grup tidak ditemukan di halaman ini."
-ban_not_found = "Catatan ban tidak ditemukan di halaman ini."
-result_unavailable = "Hasil sudah tidak tersedia."
 access_retry = "Tidak bisa memverifikasi aksesmu sekarang. Coba lagi sebentar."
-staff_only = "Panel ini khusus untuk TC Staff."
+staff_only = "Panel ini khusus untuk staf federasi."
 db_fail = "Tidak bisa memuat data. Database tidak terjangkau, coba lagi sebentar."
 
 # Runtime strings for stats views (stats_panels.py). All render rich HTML
@@ -46,6 +42,7 @@ users = "Pengguna"
 
 [main]
 title = "Statistik"
+details_title = "Rincian"
 owner_unset = "Belum diatur"
 degraded = "Sebagian angka gagal dimuat; nilai yang terpengaruh ditandai tidak tersedia."
 unavailable = "Tidak tersedia"
@@ -53,7 +50,7 @@ owner_unavailable = "Tidak dapat diverifikasi"
 
 [main.breakdown]
 admin = "Admin"
-developer = "Dev"
+developer = "Developer"
 moderator = "Moderator"
 
 # Baris ringkasan dua kolom. Nilainya dibangun di Python dan disisipkan mentah.
@@ -75,8 +72,8 @@ reason = "Alasan"
 ban = "ID Ban"
 date = "Tanggal"
 time = "Waktu"
-last_seen_date = "Terakhir tanggal"
-last_seen_time = "Terakhir waktu"
+last_seen_date = "Tanggal terakhir"
+last_seen_time = "Waktu terakhir"
 
 [roster]
 title = "Daftar Staf"
@@ -91,21 +88,22 @@ empty = "Belum ada staf"
 [users]
 title = "Pengguna"
 empty_body = "Belum ada pengguna yang di-cache. Bot meng-cache pengguna saat melihat mereka di grup terhubung."
-footer = "Halaman {page}/{pages} · {n} total"
+footer = "{n} total · halaman {page}/{pages}"
 
 [chats]
 title = "Chat Terhubung"
 empty_body = "Belum ada grup terhubung."
-footer = "Halaman {page}/{pages} · {n} total"
+footer = "{n} total · halaman {page}/{pages}"
 
 [bans_view]
 title = "Ban Pengguna"
 empty_body = "Tidak ada ban federasi aktif."
-footer = "Halaman {page}/{pages} · {n} total"
+footer = "{n} total · halaman {page}/{pages}"
 
 [search]
 title = "Cari Ban Pengguna"
 prompt = "Kirim nama atau ID pengguna di chat."
 results_title = "Hasil Pencarian"
 summary = "{n} ditemukan untuk {query}"
+summary_capped = "Setidaknya {n} cocok untuk {query}; menampilkan {n} pertama."
 empty_body = "Tidak ada ban federasi aktif yang cocok dengan {query}."

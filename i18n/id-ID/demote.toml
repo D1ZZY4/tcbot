@@ -9,13 +9,13 @@
 [dm]
 manual = "Peran {role} kamu di {community} telah dicabut oleh {name}."
 auto = "Peran {role} kamu di {community} telah dicabut. Status federasi: {verb}."
-warn = "Peran {role} kamu di {community} telah dicabut - kamu mencapai batas peringatan, jadi kamu didemosi dan tidak diblokir."
+warn = "Peran {role} kamu di {community} telah dicabut - kamu mencapai batas peringatan, jadi kamu didemosi dan tidak di-ban."
 unban = "Peran {role} kamu di {community} telah dicabut oleh {name}. Ban federasi kamu juga sudah diangkat."
 appeal = "Peran {role} kamu di {community} telah dicabut karena {name} menyetujui banding kamu dan mengangkat ban federasi."
 
 [dm.verb]
-ban = "diblokir"
-mute = "dibisukan"
+ban = "di-ban"
+mute = "di-mute"
 kick = "dikeluarkan"
 
 [abort]

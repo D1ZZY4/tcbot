@@ -176,6 +176,31 @@ def _line(ident: Identity, locale: str | None = None) -> str:
     return user_ref(ident.target_id, label, ident.username)
 
 
+def display_ref(
+    target_id: int,
+    name: str | None,
+    username: str | None = None,
+    locale: str | None = None,
+    *,
+    mention_url: bool = True,
+) -> str:
+    """Render a person reference without ever using the numeric id as a name.
+
+    ``extract_target`` and the profile readers fall back to the decimal id
+    when no name can be resolved. Every user-facing prompt and outcome must
+    pass that fallback through the same placeholder check the audit logs and
+    panels use, so the localized unknown label replaces it while the id keeps
+    its own field. A private-chat surface can pass ``mention_url=False`` to
+    avoid a profile button Telegram would refuse.
+    """
+    label = (
+        name
+        if name and not db.users_cache.is_placeholder_name(name)
+        else t("common.action.unknown_user", locale, plain=True)
+    )
+    return user_ref(target_id, label, username, mention_url=mention_url)
+
+
 async def verify_not_bot(ctx: Ctx, target_id: int, bot: Client | None) -> bool | None:
     """Return True when the target is verified human, False when verified bot.
 

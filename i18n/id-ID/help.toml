@@ -4,7 +4,7 @@
 
 [index]
 title = "Bantuan {botname}"
-guidance = "Pilih modul di bawah ↴ untuk membaca ringkasan dan perintahnya, atau pakai /help module untuk langsung ke topik."
+guidance = "Pilih modul di bawah ↴ untuk membaca ringkasan dan perintahnya, atau pakai /help <module> untuk langsung ke topik."
 
 # Runtime strings (help.py). [error] dikirim polos; [module]/[section]/
 # [not_found] dirender sebagai rich HTML. Judul disusun di Python dan

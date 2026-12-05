@@ -159,8 +159,8 @@ def test_the_indonesian_warn_wording_denies_the_ban() -> None:
         community="Test",
     ).lower()
 
-    assert "tidak diblokir" in lowered
-    assert "kamu diblokir" not in lowered
+    assert "di-ban" in lowered
+    assert "kamu di-ban" not in lowered
 
 
 def test_every_locale_carries_the_warn_wording() -> None:

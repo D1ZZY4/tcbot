@@ -16,8 +16,9 @@ from pyrogram import filters
 from pyrogram.filters import Filter as BaseFilter
 from pyrogram.types import InlineKeyboardMarkup
 
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.buttons import proof_step_btn
-from tcbot.utils.i18n import Safe, bold, t, user_ref
+from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -42,7 +43,10 @@ def proof_prompt_content(
         raise ValueError("proof prompt requires a positive target id")
     return (
         BuildProof("ban", skip_allowed=False).noted_prompt(
-            "ban", reason, user_ref(target_id, target_fname), locale=locale
+            "ban",
+            reason,
+            identity.display_ref(target_id, target_fname, locale=locale),
+            locale=locale,
         ),
         BuildProof("ban", skip_allowed=False).keyboard(locale),
     )

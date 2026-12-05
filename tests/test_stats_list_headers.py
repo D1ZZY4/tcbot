@@ -89,11 +89,11 @@ def test_users_list_leads_with_heading_and_footer(
         "<b>Transsion Core Federation</b></td></tr></table>"
     )
     assert "<table" in text
-    assert "<footer>Page 1/1 · 1 total</footer>" in text
+    assert "<footer>1 total · page 1/1</footer>" in text
     # * First seen is not part of the compact list.
     assert "First seen" not in text
-    assert "Last date" in text
-    assert "Last time" in text
+    assert "Last seen date" in text
+    assert "Last seen time" in text
     assert "https://t.me/target" in text
 
 
@@ -103,7 +103,7 @@ def test_chats_header_is_a_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
     assert text.startswith("<table")
     assert "<b>Connected Chats</b>" in text
     assert '<th align="center" valign="middle">Time</th>' in text
-    assert "<footer>Page 1/1 · 1 total</footer>" in text
+    assert "<footer>1 total · page 1/1</footer>" in text
 
 
 def test_chats_empty_state_leads_with_a_heading(
@@ -132,8 +132,8 @@ def test_bans_list_leads_with_heading_and_footer(
     assert "<b>User Bans</b>" in text
     assert "<table" in text
     assert '<th align="center" valign="middle">Time</th>' in text
-    assert '<td valign="top">spam</td>' in text
-    assert "<footer>Page 1/1 · 1 total</footer>" in text
+    assert '<td valign="top"><i>spam</i></td>' in text
+    assert "<footer>1 total · page 1/1</footer>" in text
     assert "https://t.me/target" in text
     assert "tg://user?id=42" not in text
 

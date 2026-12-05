@@ -184,7 +184,7 @@ def test_stats_header_is_not_bold_twice(monkeypatch: pytest.MonkeyPatch) -> None
 
     assert "<b>Users</b>" in text
     assert "&lt;b&gt;" not in text
-    assert "Page 4/192" in text
+    assert "4/192" in text
 
 
 def test_the_daily_cleanup_allows_the_erasure_budget() -> None:

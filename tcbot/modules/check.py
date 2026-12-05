@@ -30,12 +30,7 @@ from tcbot.modules.helper.messages import (
     safe_edit_cb,
 )
 from tcbot.modules.helper.pipelines.check_panels import Check
-from tcbot.modules.helper.rich.formats import (
-    centered_text,
-    highlight,
-    page_title,
-    paragraph,
-)
+from tcbot.modules.helper.rich.formats import centered_text, page_title, paragraph
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
@@ -193,7 +188,7 @@ async def cmd_checkme(ctx: Ctx) -> None:
             (
                 status_title,
                 centered_text(
-                    highlight(t("checking.checkme.staff_badge", locale, plain=True)),
+                    bold(t("checking.checkme.staff_badge", locale, plain=True)),
                     raw=True,
                 ),
                 paragraph(
@@ -218,7 +213,7 @@ async def cmd_checkme(ctx: Ctx) -> None:
         (
             status_title,
             centered_text(
-                highlight(t("checking.checkme.clean_badge", locale, plain=True)),
+                bold(t("checking.checkme.clean_badge", locale, plain=True)),
                 raw=True,
             ),
             paragraph(

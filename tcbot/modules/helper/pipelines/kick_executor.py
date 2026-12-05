@@ -12,7 +12,7 @@ from pyrogram.types import Message
 
 from tcbot import cfg, telegram_actions
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, messages
+from tcbot.modules.helper import buttons, guards, identity, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import (
@@ -27,14 +27,13 @@ from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
-from tcbot.modules.helper.rich.button import mention_button
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,
     is_permanent_telegram_error,
     throw_if_cancelled,
 )
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
@@ -207,7 +206,9 @@ async def execute_kick(
                 t(
                     "identity.refuse.kick.owner",
                     locale,
-                    line=Safe(user_ref(target_id, target_name)),
+                    line=Safe(
+                        identity.display_ref(target_id, target_name, locale=locale)
+                    ),
                 ),
                 log_label="Kick Owner protection",
             )
@@ -354,7 +355,7 @@ async def execute_kick(
             [
                 (
                     t("checking.ban_info.table.user", locale, plain=True),
-                    mention_button(target_id, target_name),
+                    identity.display_ref(target_id, target_name, locale=locale),
                 ),
                 (
                     t("checking.ban_info.table.reason", locale, plain=True),
@@ -440,7 +441,7 @@ async def execute_kick(
             t(
                 "kicking.error.body",
                 locale,
-                user=Safe(user_ref(target_id, target_name)),
+                user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             ),
             log_label="Kick error",
         )

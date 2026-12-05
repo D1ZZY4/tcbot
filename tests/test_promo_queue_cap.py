@@ -106,7 +106,7 @@ def _set_up(
         return "en-US"
 
     async def _all_pending(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-        return _rows()
+        return _rows(min(total_pending, 200))
 
     async def _pending_count(*args: Any, **kwargs: Any) -> int:
         return total_pending
@@ -146,8 +146,14 @@ def test_promote_list_appends_cap_notice_when_backlog_exceeds_cap(
     captured = _set_up(monkeypatch, total_pending=234)
 
     assert len(captured) == 1
-    notice = t("admins.list.cap_notice", "en-US", shown=200, total=234)
+    notice = t(
+        "admins.list.cap_notice",
+        "en-US",
+        shown=admins._PROMOTE_LIST_RENDER_CAP,
+        total=234,
+    )
     assert notice in captured[0]
+    assert captured[0].count("- ") <= admins._PROMOTE_LIST_RENDER_CAP
 
 
 def test_promote_list_header_shows_true_total_when_truncated(
@@ -162,7 +168,7 @@ def test_promote_list_header_shows_true_total_when_truncated(
 def test_promote_list_omits_cap_notice_within_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    captured = _set_up(monkeypatch, total_pending=200)
+    captured = _set_up(monkeypatch, total_pending=10)
 
     assert len(captured) == 1
     assert "Showing the" not in captured[0]
