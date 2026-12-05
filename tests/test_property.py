@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from html import unescape
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -30,6 +32,9 @@ def _is_fully_escaped(text: str) -> bool:
 def test_esc_escapes_every_html_special(text: str) -> None:
     """esc() output must leave no raw HTML metacharacter."""
     assert _is_fully_escaped(esc(text))
+    # * A round trip also covers '&', which is meaningful only as the start
+    # * of an entity. Unescaping once must restore the original text.
+    assert unescape(esc(text)) == text
 
 
 @given(st.text(max_size=60))
