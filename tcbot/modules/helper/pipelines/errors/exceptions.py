@@ -11,9 +11,11 @@ from datetime import timedelta
 
 from pyrogram.errors import (
     AuthKeyDuplicated,
+    AuthKeyUnregistered,
     BadRequest,
     BotMethodInvalid,
     ButtonUserInvalid,
+    ButtonUserPrivacyRestricted,
     ChatAdminRequired,
     ChatWriteForbidden,
     Flood,
@@ -59,6 +61,7 @@ OWNER_ONLY_ERRORS: tuple[type[BaseException], ...] = (
 MTPROTO_AUTH_TYPE_NAMES: tuple[str, ...] = (
     "AuthKeyDuplicated",
     "AuthKeyNotFound",
+    "AuthKeyUnregistered",
     "SessionRevoked",
 )
 
@@ -66,19 +69,21 @@ MTPROTO_AUTH_TYPE_NAMES: tuple[str, ...] = (
 _INVALID_BUTTON_USER_MARKERS: tuple[str, ...] = (
     "button_user_invalid",
     "buttonuserinvalid",
+    "button_user_privacy_restricted",
+    "buttonuserprivacyrestricted",
 )
 
 
 def is_invalid_button_user(exc: object) -> bool:
-    """Return True for a stale or invalid user-profile button in a rich message.
+    """Return True for a stale or privacy-restricted user-profile button.
 
-    Kurigram 2.2.27 maps the 400 ``BUTTON_USER_INVALID`` RPC to the exact
-    ``ButtonUserInvalid`` class. Durable records rebuild the refusal as text,
-    so the marker check stays as a fallback for those rebuilt exceptions.
+    Kurigram 2.2.28 exposes separate 400 classes for ``BUTTON_USER_INVALID``
+    and ``BUTTON_USER_PRIVACY_RESTRICTED``. Durable records rebuild the
+    refusal as text, so the marker check stays as a fallback.
     """
     if exc is None:
         return False
-    if isinstance(exc, ButtonUserInvalid):
+    if isinstance(exc, (ButtonUserInvalid, ButtonUserPrivacyRestricted)):
         return True
     text = str(exc).lower()
     return any(marker in text for marker in _INVALID_BUTTON_USER_MARKERS)
@@ -303,8 +308,13 @@ def is_auth_key_not_found(exc: object) -> bool:
 
 
 def is_session_revoked(exc: object) -> bool:
-    """Check whether Telegram revoked the stored session (401 SESSION_REVOKED)."""
-    return isinstance(exc, SessionRevoked)
+    """Check whether Telegram no longer accepts the stored auth key.
+
+    ``SESSION_REVOKED`` means another client terminated the session and
+    ``AUTH_KEY_UNREGISTERED`` means Telegram has no record of the key. Both
+    are recoverable by a fresh bot-token login, unlike a duplication.
+    """
+    return isinstance(exc, (SessionRevoked, AuthKeyUnregistered))
 
 
 __all__ = [

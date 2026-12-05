@@ -311,7 +311,12 @@ async def _should_remove(bot: Client, grp: GroupDoc) -> bool:
             timeout=_MEMBERSHIP_CHECK_TIMEOUT,
         )
         status = getattr(member.status, "value", member.status)
-        return status in ("left", "kicked")
+        # * Kurigram parses a kicked bot as BANNED (a full ban), not a
+        # * "kicked" status. is_member=False also covers a membership object
+        # * that reports the loss without the status enum changing.
+        return (
+            status in ("left", "banned") or getattr(member, "is_member", True) is False
+        )
     except API_REFUSAL_ERRORS as exc:
         # * A bare API refusal is ambiguous, but these specific answers mean
         # * Telegram no longer has the bot in the chat. Keeping such a row
@@ -324,6 +329,7 @@ async def _should_remove(bot: Client, grp: GroupDoc) -> bool:
                 "user_not_participant",
                 "not a member",
                 "bot is not a member",
+                "channel_private",
             )
         )
         if gone:

@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
+
+from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
     from pyrogram.types import Message
@@ -22,7 +25,8 @@ async def forward_rich(
     module reaches into a Telegram send method directly, and a future rich
     forward block has one owner to change.
     """
-    return await msg.forward(chat_id, message_thread_id=message_thread_id)
+    async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+        return await msg.forward(chat_id, message_thread_id=message_thread_id)
 
 
 __all__ = ["forward_rich"]

@@ -115,6 +115,9 @@ _PERMANENT_BAD_REQUEST_SUBSTRINGS: tuple[str, ...] = (
     "NOT_ENOUGH_RIGHTS",  # bot lacks the right the operation needs
     "BOT_WAS_KICKED",  # bot is no longer a member of the chat
     "BOT_IS_NOT_A_MEMBER",  # bot was removed from the chat
+    "USER_ADMIN_INVALID",  # target admin cannot be restricted
+    "CHANNEL_PRIVATE",  # bot is not a member of the channel
+    "CHANNEL_INVALID",  # channel was deleted or is invalid
     # * A server peer refusal means Telegram cannot address the target at all.
     # * It is terminal, not a no-op: the action did not land anywhere. The
     # * local variant with no raw response is handled by UnresolvableTarget.
@@ -150,6 +153,7 @@ _EDIT_NOT_MODIFIED: tuple[str, ...] = (
 _EDIT_TARGET_GONE: tuple[str, ...] = (
     "MESSAGETOEDITNOTFOUND",
     "MESSAGEIDINVALID",
+    "MESSAGEEDITTIMEEXPIRED",
     "CHATNOTFOUND",
     "CHANNELINVALID",
     "PEERIDINVALID",

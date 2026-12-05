@@ -6,9 +6,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
-from pyrogram.errors import ButtonUserInvalid
+from pyrogram.errors import ButtonUserInvalid, ButtonUserPrivacyRestricted
 from pyrogram.types import ReplyParameters
 
 from tcbot.modules.helper.rich.block import (
@@ -18,6 +19,7 @@ from tcbot.modules.helper.rich.block import (
     text_message,
 )
 from tcbot.utils.logger import get_logger
+from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -44,8 +46,9 @@ async def deliver_rich[T](
     is never retried.
     """
     try:
-        return await call(_input_rich(payload))
-    except ButtonUserInvalid:
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            return await call(_input_rich(payload))
+    except ButtonUserInvalid, ButtonUserPrivacyRestricted:
         degraded = degrade_mention_buttons(payload)
         if degraded is None:
             raise
@@ -53,7 +56,8 @@ async def deliver_rich[T](
             "%s: Telegram refused a profile mention; resent with plain labels",
             label,
         )
-        return await call(_input_rich(degraded))
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            return await call(_input_rich(degraded))
 
 
 async def send_rich(

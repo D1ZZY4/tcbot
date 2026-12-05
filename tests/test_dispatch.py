@@ -83,6 +83,7 @@ def test_real_rpc_names_do_not_collide_with_benign_markers() -> None:
     assert is_benign_telegram_error(UserIsBot()) is True
     assert is_edit_target_gone_error(OffsetPeerIdInvalid()) is False
     assert is_edit_target_gone_error(ReplyMessageIdInvalid()) is False
+    assert is_edit_target_gone_error(BadRequest("MESSAGE_EDIT_TIME_EXPIRED")) is True
 
 
 def test_a_local_peer_resolution_failure_is_not_a_no_op() -> None:
@@ -90,6 +91,16 @@ def test_a_local_peer_resolution_failure_is_not_a_no_op() -> None:
     local = PeerIdInvalid()
     assert local.raw is None
     assert is_benign_telegram_error(local) is False
+
+
+def test_terminal_edit_banned_refusals_are_permanent() -> None:
+    """A target admin, lost channel, and invalid channel cannot recover."""
+    for message in (
+        "USER_ADMIN_INVALID",
+        "CHANNEL_PRIVATE",
+        "CHANNEL_INVALID",
+    ):
+        assert is_permanent_telegram_error(BadRequest(message)) is True, message
 
 
 def test_pagination_and_local_miss_are_not_expected_refusals() -> None:

@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 from pyrogram.enums import ButtonStyle
-from pyrogram.errors import ButtonUserInvalid
+from pyrogram.errors import ButtonUserInvalid, ButtonUserPrivacyRestricted
 from pyrogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -170,6 +170,49 @@ def test_a_refused_profile_mention_degrades_to_its_label_once() -> None:
     assert "tg://user?id=42" in bot.payloads[0].html
     assert "tg://user?id=42" not in bot.payloads[1].html
     assert "User: Ann" in bot.payloads[1].html
+
+
+def test_a_privacy_restricted_profile_mention_also_degrades() -> None:
+    """Telegram separates privacy refusal from an invalid profile button."""
+
+    class _RefusingBot:
+        def __init__(self) -> None:
+            self.payloads: list[Any] = []
+
+        async def send_rich_message(
+            self, chat_id: int | str, rich_message: Any, **kwargs: Any
+        ) -> str:
+            self.payloads.append(rich_message)
+            if len(self.payloads) == 1:
+                raise ButtonUserPrivacyRestricted()
+            return "sent"
+
+    bot = _RefusingBot()
+    payload = rich_block.html_message(f"User: {user_ref(42, 'Ann')}")
+    sent = asyncio.run(
+        rc.deliver_rich(
+            payload,
+            lambda rich: bot.send_rich_message(-100, rich),
+            label="test",
+        )
+    )
+
+    assert sent == "sent"
+    assert len(bot.payloads) == 2
+    assert "tg://user?id=42" not in bot.payloads[1].html
+
+
+def test_a_stalled_rich_transport_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stalled Telegram call must not hold a handler for the client retries."""
+    monkeypatch.setattr(rc, "TELEGRAM_ACTION_TIMEOUT", 0.01)
+
+    async def _stall(_rich: Any) -> None:
+        await asyncio.sleep(1)
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(rc.deliver_rich({"html": "<p>x</p>"}, _stall, label="test"))
 
 
 def test_mention_id_gate_rejects_every_non_user_shape() -> None:

@@ -25,6 +25,7 @@ from tcbot.utils.dispatch import (
     throw_if_cancelled,
 )
 from tcbot.utils.logger import get_logger
+from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -223,11 +224,12 @@ async def safe_edit_message(
 async def clear_markup(bot: Client, chat_id: int | str, message_id: int) -> None:
     """Remove the inline keyboard from a message identified by chat and id."""
     try:
-        await bot.edit_message_reply_markup(
-            chat_id=chat_id,
-            message_id=message_id,
-            reply_markup=InlineKeyboardMarkup([]),
-        )
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            await bot.edit_message_reply_markup(
+                chat_id=chat_id,
+                message_id=message_id,
+                reply_markup=InlineKeyboardMarkup([]),
+            )
     except Exception as exc:
         if is_edit_target_gone_error(exc) or is_edit_not_modified_error(exc):
             return
@@ -237,7 +239,8 @@ async def clear_markup(bot: Client, chat_id: int | str, message_id: int) -> None
 async def clear_markup_cb(q: CallbackQuery) -> None:
     """Remove the inline keyboard from a callback-query message."""
     try:
-        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([]))
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([]))
     except Exception as exc:
         if is_edit_target_gone_error(exc) or is_edit_not_modified_error(exc):
             return
@@ -247,7 +250,8 @@ async def clear_markup_cb(q: CallbackQuery) -> None:
 async def answer_alert(q: CallbackQuery, text: str) -> None:
     """Answer a callback query with a plain alert; never raises."""
     try:
-        await q.answer(text, show_alert=True)
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            await q.answer(text, show_alert=True)
     except Exception as exc:
         log.debug("callback alert answer failed: %s", exc)
 
@@ -255,7 +259,8 @@ async def answer_alert(q: CallbackQuery, text: str) -> None:
 async def answer_ack(q: CallbackQuery) -> None:
     """Acknowledge a callback query without a message; never raises."""
     try:
-        await q.answer()
+        async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
+            await q.answer()
     except Exception as exc:
         log.debug("callback ack failed: %s", exc)
 

@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
+from pyrogram.enums import ChatMemberStatus
 
 from tcbot import cfg
 from tcbot.modules import maintenance
@@ -36,4 +38,28 @@ async def test_cleanup_keeps_a_configured_log_destination(
             {"chat_id": log_chat, "title": "log"},
         )
         is False
+    )
+
+
+class _BannedBot:
+    """A bot whose membership probe reports a full ban from the group."""
+
+    me = SimpleNamespace(id=1)
+
+    async def get_chat_member(self, *_args: object, **_kwargs: object) -> object:
+        return SimpleNamespace(status=ChatMemberStatus.BANNED, is_member=False)
+
+
+async def test_cleanup_treats_a_banned_bot_as_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kurigram reports a kicked bot as BANNED, not a 'kicked' status."""
+    monkeypatch.setattr(maintenance, "cfg", dataclasses.replace(cfg, logs=(0, None)))
+
+    assert (
+        await maintenance._should_remove(
+            _BannedBot(),  # type: ignore[arg-type]
+            {"chat_id": -1007000001, "title": "gone"},
+        )
+        is True
     )
