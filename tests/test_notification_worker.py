@@ -676,3 +676,34 @@ def test_a_second_cancellation_still_returns_the_claim(
             "expected_next_retry_at": "claimed-deadline",
         }
     ]
+
+
+def test_group_locale_reads_both_tiers_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The group preference and community fallback must overlap, not chain."""
+    group_started = asyncio.Event()
+    community_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _group(chat_id: int) -> str:
+        group_started.set()
+        await release.wait()
+        return "en-US"
+
+    async def _community() -> None:
+        community_started.set()
+        await release.wait()
+        return
+
+    monkeypatch.setattr(db.groups_db, "get_group_locale", _group)
+    monkeypatch.setattr(db.settings_db, "get_community_locale", _community)
+
+    async def _scenario() -> str:
+        task = asyncio.create_task(review_cards._group_locale(7))
+        await asyncio.wait_for(group_started.wait(), timeout=1)
+        await asyncio.wait_for(community_started.wait(), timeout=1)
+        release.set()
+        return await asyncio.wait_for(task, timeout=1)
+
+    assert asyncio.run(_scenario()) == "en-US"

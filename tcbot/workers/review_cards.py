@@ -29,6 +29,7 @@ from tcbot.utils.dispatch import (
     is_edit_not_modified_error,
     is_edit_target_gone_error,
     is_permanent_telegram_error,
+    throw_if_cancelled,
 )
 from tcbot.utils.i18n import resolve_locale, t
 from tcbot.utils.logger import get_logger
@@ -182,27 +183,28 @@ def _card_is_still_decidable(action: dict[str, object], message_id: int) -> bool
 
 
 async def _group_locale(chat_id: int) -> str:
-    """Resolve the locale of the card destination."""
-    try:
-        group_locale = await db.groups_db.get_group_locale(chat_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.debug("Notification locale read failed for %d: %s", chat_id, exc)
-        group_locale = None
-    try:
-        community_locale = await db.settings_db.get_community_locale()
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.debug("Community locale read failed: %s", exc)
-        community_locale = None
+    """Resolve the locale of the card destination.
+
+    The group preference and the community fallback are independent reads;
+    both are required by the shared resolver, so they run together instead
+    of paying two sequential cache/DB round trips per card.
+    """
+    group_r, community_r = await asyncio.gather(
+        db.groups_db.get_group_locale(chat_id),
+        db.settings_db.get_community_locale(),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((group_r, community_r))
+    if isinstance(group_r, BaseException):
+        log.debug("Notification locale read failed for %d: %s", chat_id, group_r)
+        group_r = None
+    if isinstance(community_r, BaseException):
+        log.debug("Community locale read failed: %s", community_r)
+        community_r = None
     return resolve_locale(
         chat_type="supergroup",
-        group_locale=group_locale if isinstance(group_locale, str) else None,
-        community_locale=community_locale
-        if isinstance(community_locale, str)
-        else None,
+        group_locale=group_r if isinstance(group_r, str) else None,
+        community_locale=community_r if isinstance(community_r, str) else None,
     )
 
 

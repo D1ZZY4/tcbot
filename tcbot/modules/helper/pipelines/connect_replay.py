@@ -82,8 +82,7 @@ async def _protected_user_ids(user_ids: list[int]) -> set[int]:
     if not ids:
         return set()
     results = await gather_bounded(
-        [db.users_roles.is_owner(uid, fresh=True) for uid in ids],
-        max_concurrent=10,
+        [db.users_roles.is_owner(uid, fresh=True) for uid in ids]
     )
     throw_if_cancelled(results)
     protected: set[int] = set()
