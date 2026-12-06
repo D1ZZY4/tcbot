@@ -10,7 +10,6 @@ import asyncio
 
 import pytest
 
-import tcbot.database.cache as cache_mod
 import tcbot.database.redis_client as redis_client_mod
 from tcbot.database.cache import redis_io
 
@@ -50,14 +49,6 @@ def _reset_liveness(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(redis_client_mod, "_liveness", None)
 
 
-def _cache() -> cache_mod.TwoLevelCache[object]:
-    return cache_mod.TwoLevelCache(
-        memory_ttl=60.0,
-        redis_ttl=90.0,
-        redis_prefix="test-redis-outage",
-    )
-
-
 def test_redis_set_marks_unhealthy_on_a_driver_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -65,7 +56,7 @@ def test_redis_set_marks_unhealthy_on_a_driver_timeout(
     fake = _FakeTimedOutRedis()
     monkeypatch.setattr(redis_io, "usable_redis_client", lambda: fake)
 
-    asyncio.run(_cache()._redis_set("k", "v"))
+    asyncio.run(redis_io.set_value("k", "v", ttl_s=90))
 
     assert fake.completed is True
     assert redis_client_mod.liveness() is False
@@ -78,7 +69,7 @@ def test_redis_delete_marks_unhealthy_on_a_driver_timeout(
     fake = _FakeTimedOutRedis()
     monkeypatch.setattr(redis_io, "usable_redis_client", lambda: fake)
 
-    asyncio.run(_cache()._redis_delete("k"))
+    asyncio.run(redis_io.delete_value("k"))
 
     assert fake.completed is True
     assert redis_client_mod.liveness() is False
@@ -88,5 +79,5 @@ def test_redis_set_marks_healthy_on_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(redis_io, "usable_redis_client", lambda: _FakeOkRedis())
-    asyncio.run(_cache()._redis_set("k", "v"))
+    asyncio.run(redis_io.set_value("k", "v", ttl_s=90))
     assert redis_client_mod.liveness() is True

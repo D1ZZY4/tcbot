@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-import tcbot.database.cache as cache_mod
 import tcbot.database.redis_client as redis_client_mod
 from tcbot import cfg
 from tcbot.database.cache import redis_io
@@ -155,10 +154,7 @@ def test_cache_resolves_the_client_through_the_reconnect_path(
 
     monkeypatch.setattr(redis_client_mod, "connect", _connect)
 
-    cache = cache_mod.TwoLevelCache(
-        memory_ttl=60.0, redis_ttl=90.0, redis_prefix="test-reconnect"
-    )
-    asyncio.run(cache._redis_set("k", "v"))
+    asyncio.run(redis_io.set_value("k", "v", ttl_s=90))
     assert redis_client_mod.client() is fake
 
 

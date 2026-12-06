@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Shutdown drain must never cancel a proof flush that began enforcing."""
+"""Shutdown drain waits out the grace window, then cancels survivors."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from tcbot.modules.helper.pipelines.proof_session import (
 )
 
 
-def test_drain_keeps_a_flush_that_crossed_into_execution(
+def test_drain_cancels_a_flush_still_executing_after_the_grace_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ban already executing must survive the shutdown grace window."""
+    """A flush still executing after grace is cancelled and awaited."""
     monkeypatch.setattr(proof_session, "_PROOF_DRAIN_TIMEOUT_S", 0.01)
     registry = ProofSessionRegistry()
     session = ProofSession()
@@ -37,9 +37,7 @@ def test_drain_keeps_a_flush_that_crossed_into_execution(
         await asyncio.sleep(0)
         await registry.drain()
         assert session.flushing is True
-        assert not task.cancelled()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        assert task.cancelled()
 
     asyncio.run(_scenario())
 
@@ -106,10 +104,10 @@ def test_drain_waits_for_execution_even_with_an_idle_session(
     asyncio.run(_scenario())
 
 
-def test_drain_cancels_only_idle_sessions_in_a_mixed_registry(
+def test_drain_cancels_every_survivor_in_a_mixed_registry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A long-running idle session is cancelled; an executing one is not."""
+    """After grace, both an idle and an executing survivor are cancelled."""
     monkeypatch.setattr(proof_session, "_PROOF_DRAIN_TIMEOUT_S", 0.02)
     registry = ProofSessionRegistry()
     executing = ProofSession(flushing=True)
@@ -131,7 +129,7 @@ def test_drain_cancels_only_idle_sessions_in_a_mixed_registry(
 
         await registry.drain()
 
-        assert not exec_task.cancelled()
+        assert exec_task.cancelled()
         assert wait_task.cancelled()
         for task in (exec_task, wait_task):
             await asyncio.gather(task, return_exceptions=True)

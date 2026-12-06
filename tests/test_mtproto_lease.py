@@ -655,15 +655,19 @@ def test_the_heartbeat_fences_before_the_lease_ttl(
 
     asyncio.run(_do())
 
-    assert calls == 1
+    assert calls == 2
     assert client.stopped is True
     assert mtproto._client is None
 
 
-def test_the_heartbeat_fences_an_already_old_claim(
+def test_the_heartbeat_refreshes_immediately_on_the_first_beat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A slow client start must not hide the lease age from the first beat."""
+    """A successful refresh on the first beat proves ownership.
+
+    However old the claim was when the client finished starting, a
+    refresh that lands extends it instead of fencing the client.
+    """
     calls = 0
 
     class _Store:
@@ -679,8 +683,20 @@ def test_the_heartbeat_fences_an_already_old_claim(
     monkeypatch.setattr(mtproto, "_client", client)
     monkeypatch.setattr(mtproto, "_lease_owner", "owner")
 
-    asyncio.run(mtproto._heartbeat_lease(client, _Store(), "owner", 0.0))  # type: ignore[arg-type]
+    async def _do() -> None:
+        task = asyncio.create_task(
+            mtproto._heartbeat_lease(client, _Store(), "owner", 0.0)  # type: ignore[arg-type]
+        )
+        for _ in range(20):
+            if calls >= 1:
+                break
+            await asyncio.sleep(0)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
-    assert calls == 0
-    assert client.stopped is True
-    assert mtproto._client is None
+    asyncio.run(_do())
+
+    assert calls >= 1
+    assert client.stopped is False
+    assert mtproto._client is client

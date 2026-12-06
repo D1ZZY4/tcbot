@@ -186,6 +186,10 @@ def test_promo_approve_refuses_a_demoted_owner(
     async def _resolve(request_id: str, status: str, resolved_by: int) -> bool:
         raise AssertionError("a demoted owner must not resolve the request")
 
+    async def _no_bot_refusal(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(promote_decision.identity, "bot_grant_refusal", _no_bot_refusal)
     monkeypatch.setattr(promote_decision, "locale_for_update", _locale)
     monkeypatch.setattr(db.users_roles, "is_owner", _owner)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _target_role)

@@ -14,7 +14,7 @@ import pytest
 from pyrogram import ContinuePropagation
 
 from tcbot.modules import stats
-from tcbot.modules.helper.menus import stats as stats_menus
+from tcbot.modules.helper.menus.stats import search as stats_menus
 from tcbot.utils.time_and_date import monotonic
 
 

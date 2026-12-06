@@ -221,6 +221,29 @@ def build_test_schema(url: str, schema: str | None = None) -> None:
         scoped.dispose()
 
 
+def _require_disposable_schema(schema: str) -> str:
+    """Return *schema* when it is a schema the test suite may drop.
+
+    The drop helpers interpolate the name into ``DROP SCHEMA ... CASCADE``,
+    so the name is refused unless it is a plain PostgreSQL identifier
+    naming the shared test schema or a ``tcbot_`` scratch schema. A
+    mis-wired caller against a deployment database therefore fails
+    here instead of destroying ``public`` or ``development``.
+    """
+    plain = (
+        bool(schema)
+        and schema.isascii()
+        and (schema[0].isalpha() or schema[0] == "_")
+        and all(char.isalnum() or char == "_" for char in schema)
+    )
+    if not plain or not (schema == TEST_SCHEMA or schema.startswith("tcbot_")):
+        raise ValueError(
+            f"Refusing to drop schema {schema!r}: only {TEST_SCHEMA!r} and "
+            "tcbot_ scratch schemas are disposable."
+        )
+    return schema
+
+
 def create_empty_schema(url: str, schema: str) -> None:
     """Recreate *schema* as an empty schema.
 
@@ -230,6 +253,7 @@ def create_empty_schema(url: str, schema: str) -> None:
     clearing the schema first keeps the next run from seeding an already
     populated one and failing on duplicate rows.
     """
+    _require_disposable_schema(schema)
     admin_engine = create_engine(sync_database_url(url), pool_pre_ping=True)
     try:
         with admin_engine.begin() as conn:
@@ -241,6 +265,7 @@ def create_empty_schema(url: str, schema: str) -> None:
 
 def drop_schema(url: str, schema: str) -> None:
     """Drop *schema* and everything it holds."""
+    _require_disposable_schema(schema)
     admin_engine = create_engine(sync_database_url(url), pool_pre_ping=True)
     try:
         with admin_engine.begin() as conn:
@@ -251,7 +276,7 @@ def drop_schema(url: str, schema: str) -> None:
 
 def drop_test_schema(url: str, schema: str | None = None) -> None:
     """Drop the test schema and everything it holds."""
-    scope = schema if schema is not None else test_schema()
+    scope = _require_disposable_schema(schema if schema is not None else test_schema())
     scoped = create_engine(
         sync_database_url(url),
         pool_pre_ping=True,

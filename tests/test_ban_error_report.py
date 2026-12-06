@@ -154,8 +154,8 @@ async def test_a_partial_enforcement_reports_its_actual_error(
             documents=list,
         )
 
-    async def _record(*_args: Any, **_kwargs: Any) -> tuple[int, bool, str, int]:
-        return 7, True, "ban00000001", 23
+    async def _record(*_args: Any, **_kwargs: Any) -> tuple[int, bool, str, int, str]:
+        return 7, True, "ban00000001", 23, ""
 
     async def _report(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {"id": 23}
