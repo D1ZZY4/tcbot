@@ -51,7 +51,6 @@ Callback-only panels are listed at the end.
 
 | Module | Commands | Access |
 |---|---|---|
-| `broadcast.py` | `/tcbroadcast`, `/bc` | Staff. |
 | `maintenance.py` | `/leaveall`, `/exitall`, `/tcleave` | Owner only. |
 | `maintenance.py` | `/cleanup`, `/tcclean`, `/tcc`, `/tcrepair`, `/tcr` | Staff and Owner. |
 | `netspeed.py` | `/ping`, `/p`, `/speedtest`, `/st` | Owner. |

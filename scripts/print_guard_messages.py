@@ -121,10 +121,6 @@ _PROBES: tuple[tuple[str, str], ...] = (
         "INSERT INTO moderation_enforcement_targets (run_id, chat_id, status) "
         "VALUES (1, -1001, 'succeeded')",
     ),
-    (
-        "broadcast audience",
-        'SELECT validate_broadcast_audience_filter(\'{"mode": "all_actve"}\'::jsonb)',
-    ),
 )
 
 

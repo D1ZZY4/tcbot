@@ -285,7 +285,6 @@ Current stack:
 │   │   ├── disconnecting.py  /tcdisconnect and /rmtc commands
 │   │   ├── check.py          /check and /checkme commands
 │   │   ├── unban.py          /tcunban command
-│   │   ├── broadcast.py      /tcbroadcast command
 │   │   ├── greeting.py       Greeting messages
 │   │   ├── about.py          About panel (callback-only, via start menu)
 │   │   ├── additional.py     Additional menu

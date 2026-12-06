@@ -48,7 +48,6 @@ Run from a checkout with `uv sync --locked`, or use the container image. Non-edi
 | `/language` | Per-user or per-group interface language. |
 | `/leaveall`, `/cleanup` | Owner-only mass leave and staff-only cleanup of dead group records. |
 | `/tcrepair` (alias `/tcr`) | Staff-only list of unsettled enforcement runs and re-drive of their failed groups. |
-| `/tcbroadcast` | Staff-only broadcast to every connected group. |
 | `/ping`, `/speedtest` | Latency check and throughput measurement; `/st full` uses a larger sample. |
 
 Appeals are submitted by the banned user in bot DM through a deep link, or with `#appeal` in the main group. Command prefixes are configurable (default `/`, `!`, `.`).

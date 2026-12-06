@@ -769,38 +769,3 @@ async def test_a_disabled_job_is_never_claimed(community: str) -> None:
         "SELECT scheduled_job_claim('role.expire', 'verify-run-2', 'cron')"
     )
     assert claimed is None
-
-
-# ───────────────────────── The broadcast audience ───────────────────────── #
-
-
-async def test_an_unknown_audience_mode_is_refused(community: str) -> None:
-    """A typo in the audience filter must not broadcast to every group."""
-    # * The filter is validated when the campaign is written, so a
-    # * campaign with an unknown mode never reaches the queue.
-    with pytest.raises(Exception, match="Unsupported broadcast audience mode"):
-        await _run(
-            "INSERT INTO broadcast_campaigns "
-            "(title, idempotency_key, audience_filter) "
-            "VALUES ('campaign', 'verify-campaign-1', '{\"mode\": \"all_actve\"}')"
-        )
-
-
-async def test_the_audience_snapshot_names_the_active_groups(community: str) -> None:
-    """A campaign reaches the groups that are managed when it is queued."""
-    await seed_chats(-1002)
-    campaign_id = await engine_module.fetch_one(
-        text(
-            "INSERT INTO broadcast_campaigns (title, idempotency_key, audience_filter) "
-            "VALUES ('campaign', 'verify-campaign-2', '{\"mode\": \"all_active\"}') "
-            "RETURNING id"
-        )
-    )
-    assert campaign_id is not None
-
-    await _run("SELECT queue_broadcast_campaign(:id)", id=int(campaign_id["id"]))
-    targets = await _fetch_all(
-        "SELECT chat_id FROM broadcast_targets WHERE campaign_id = :id",
-        id=int(campaign_id["id"]),
-    )
-    assert {int(row["chat_id"]) for row in targets} == {-1001, -1002}

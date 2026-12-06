@@ -35,11 +35,17 @@ def upgrade() -> None:
     deployment holds a ``guard_broadcast_campaign`` body that reads
     ``NEW.parse_mode`` and would fail on the next campaign write.
     """
+    # * Guarded on the table existing: after the broadcast schema was
+    # * dropped (0033), a from-scratch replay reaches this revision with
+    # * no broadcast_campaigns table to alter.
     op.execute(
-        "ALTER TABLE broadcast_campaigns "
-        "DROP CONSTRAINT IF EXISTS ck_broadcast_campaigns_parse_mode"
+        "DO $$ BEGIN "
+        "IF to_regclass('broadcast_campaigns') IS NOT NULL THEN "
+        "EXECUTE 'ALTER TABLE broadcast_campaigns "
+        "DROP CONSTRAINT IF EXISTS ck_broadcast_campaigns_parse_mode'; "
+        "EXECUTE 'ALTER TABLE broadcast_campaigns DROP COLUMN IF EXISTS parse_mode'; "
+        "END IF; END $$"
     )
-    op.execute("ALTER TABLE broadcast_campaigns DROP COLUMN IF EXISTS parse_mode")
     apply_schema(op.get_bind())
 
 
@@ -50,10 +56,13 @@ def downgrade() -> None:
     empty and remains unused by the application.
     """
     op.execute(
-        "ALTER TABLE broadcast_campaigns ADD COLUMN IF NOT EXISTS parse_mode text"
-    )
-    op.execute(
-        "ALTER TABLE broadcast_campaigns "
+        "DO $$ BEGIN "
+        "IF to_regclass('broadcast_campaigns') IS NOT NULL THEN "
+        "EXECUTE 'ALTER TABLE broadcast_campaigns "
+        "ADD COLUMN IF NOT EXISTS parse_mode text'; "
+        "EXECUTE 'ALTER TABLE broadcast_campaigns "
         "ADD CONSTRAINT ck_broadcast_campaigns_parse_mode CHECK "
-        "(parse_mode IS NULL OR parse_mode IN ('HTML', 'Markdown', 'MarkdownV2'))"
+        "(parse_mode IS NULL OR parse_mode IN "
+        "(''HTML'', ''Markdown'', ''MarkdownV2''))'; "
+        "END IF; END $$"
     )

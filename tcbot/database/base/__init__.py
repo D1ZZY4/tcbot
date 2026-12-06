@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from . import (
     automation,
-    broadcast,
     community,
     enforcement,
     identity,
@@ -32,7 +31,6 @@ from .automation import (
     automation_run_steps,
     automation_runs,
 )
-from .broadcast import broadcast_attempts, broadcast_campaigns, broadcast_targets
 from .community import community_settings
 from .enforcement import (
     moderation_enforcement_attempts,
@@ -107,9 +105,6 @@ SCHEMA_TABLES: tuple[str, ...] = (
     "automation_runs",
     "automation_run_steps",
     "automation_run_step_attempts",
-    "broadcast_campaigns",
-    "broadcast_targets",
-    "broadcast_attempts",
     "scheduled_jobs",
     "scheduled_job_runs",
     "telegram_user_erasures",
@@ -129,10 +124,6 @@ __all__ = [
     "automation_run_step_attempts",
     "automation_run_steps",
     "automation_runs",
-    "broadcast",
-    "broadcast_attempts",
-    "broadcast_campaigns",
-    "broadcast_targets",
     "chat_members",
     "chat_settings",
     "community",

@@ -67,7 +67,7 @@ ordered inventory used by the schema checks and the test fixture.
 | Settings | `community_settings`, `user_settings`, `chat_settings` |
 | Moderation | `moderation_cases`, `moderation_actions`, `moderation_evidence_uploads`, `moderation_evidence_items`, `moderation_messages`, `moderation_appeals`, `moderation_notification_tasks`, `audit_events` |
 | Enforcement | `moderation_enforcement_runs`, `moderation_enforcement_targets`, `moderation_enforcement_attempts` |
-| Automation and broadcast | `automation_*`, `broadcast_campaigns`, `broadcast_targets`, `broadcast_attempts` (declared schema; no command currently writes these tables) |
+| Automation | `automation_*` |
 | Jobs and runtime | `scheduled_jobs`, `scheduled_job_runs`, `retention_policies`, `telegram_user_erasures`, `apscheduler_jobs`, `mtproto_state` |
 
 `documents.py` holds `TypedDict` row shapes and status `Literal` aliases.
@@ -92,7 +92,7 @@ same revocation as a default privilege for later functions, so the
 the platform `service_role`.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0031_drop_blank_reason_check`.
+`0033_drop_broadcast`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at

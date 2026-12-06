@@ -7,7 +7,7 @@ All notable changes to this project are documented here. For workflow details, s
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
 must apply Alembic revisions `0029_drop_stale_overloads`,
 `0030_index_active_expiry`, `0031_drop_blank_reason_check`,
-`0032_lock_run_refresh` on the next start.
+`0032_lock_run_refresh`, and `0033_drop_broadcast` on the next start.
 
 ### Added
 
@@ -245,6 +245,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **`python-telegram-bot`, MarkdownV2 helpers, Mongo-era code, Replit/Kilo deployment files, and the auto-fix workflow**: these paths are deleted, not wrapped. No compatibility module or forwarding import was added.
 - **The static `COMMUNITY_*_URL` settings**: use the chat ids instead.
 - **The last parse-mode remnant in persistence** (`tcbot/database/base/broadcast.py`, `tcbot/database/schema/functions/automation.sql`, `alembic/versions/0028_remove_broadcast_parse_mode.py`): `broadcast_campaigns.parse_mode`, its check constraint, and the campaign-guard clause that compared it are gone. No application code wrote or read the column; the rich message payload owns every format decision. Migration `0028` drops the column and reinstalls the campaign guard so a deployed trigger cannot reference a dropped field.
+- **The `/tcbroadcast` and `/bc` commands and the broadcast campaign schema** (`tcbot/modules/broadcast.py`, `tcbot/modules/helper/logs/broadcast.py`, `i18n/en-US/broadcasting.toml`, `i18n/id-ID/broadcasting.toml`, `tcbot/database/base/broadcast.py`, `alembic/versions/0033_drop_broadcast.py`): the staff broadcast command never wrote the campaign tables, which were declared schema with SQL helpers and no application writer. The command, its audit-log builder, its catalogs, the `broadcast_campaigns`, `broadcast_targets`, and `broadcast_attempts` tables, their helpers, and the `community.broadcast` permission are gone. Migration `0033_drop_broadcast` removes them on upgraded databases. Behavior changes: `/tcbroadcast` and `/bc` no longer answer.
 
 ### Documentation
 
@@ -285,6 +286,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Local validation guidance excludes deployment-backed tests** (`CONTRIBUTING.md`, `docs/README.md`, `docs/getting-started/setup.md`, `docs/operations/ci-cd.md`): the documented local command excludes both integration groups and states that they rebuild a database schema and write cache keys. A plain local run no longer contacts the configured endpoint.
 - **The Telegram reference records the reachable documentation host and current retrieval limits** (`docs/reference/telegram-api.md`): the error column is described as a representative subset of Telegram's documented errors rather than a complete table, the Identity column is marked as wrapper eligibility, and the rich-message rows note that the public method pages lag installed layer 234.
 - **The transport and keyboard guides match the payload path now in use** (`docs/flows/transport.md`, `docs/reference/buttons.md`): the payload table, send and edit flows, block conversion, table grid rule, and empty-label rule now describe `text_message()` and the shape validation the transports apply.
+- **The operator guides match the removed broadcast command and the new refusals** (`README.md`, `docs/reference/commands.md`, `docs/operations/performance.md`, `docs/flows/transport.md`, `docs/architecture/overview.md`, `docs/reference/configuration.md`, `config.env.example`, `AGENTS.md`): the broadcast rows and prose are gone, the configuration reference names the test Redis suffix, and the migration schema refusal matches the boot refusal.
 
 ## Releases
 

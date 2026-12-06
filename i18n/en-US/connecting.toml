@@ -4,7 +4,7 @@
 # Placeholders: {community} = raw community name.
 
 [help]
-overview = "Connects your group to the {community} federation so federation bans, mutes, and broadcasts are applied automatically."
+overview = "Connects your group to the {community} federation so federation bans and mutes are applied automatically."
 
 [help.commands]
 body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
@@ -19,8 +19,7 @@ body = "Inside the group you want to connect to {community}; `/tcreconnect` runs
 body = """
 Connects your group to the {community} federation. Once connected:
 - Federation bans are automatically enforced: currently banned users are removed, and newly banned users are kicked on ban.
-- Federation mutes are applied when issued.
-- Broadcast messages from TC Staff are forwarded to your group."""
+- Federation mutes are applied when issued."""
 
 [help.permissions]
 title = "Required permissions"

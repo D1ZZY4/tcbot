@@ -117,8 +117,8 @@ helpers accept no parse mode and no arbitrary keyword arguments.
 `forward_rich(msg, chat_id, *, message_thread_id=None)` lives in
 `rich/forward_msg.py` and calls `msg.forward(...)`. A forward keeps the original
 sender header, so it cannot be rendered as a bot-authored `InputRichMessage`.
-It is the single owned forwarding path used by appeal record posting and
-broadcasts; it has no parse-mode variant and no alternate text transport. See
+It is the single owned forwarding path used by appeal record posting; it
+has no parse-mode variant and no alternate text transport. See
 [Appeals](appeals.md#atomic-submit-and-review-posting).
 
 ## Inline keyboard to rich buttons
@@ -310,7 +310,7 @@ tables. `send_log(bot, text, **kwargs)` in `rich/edit_msg.py` always posts to
 | Kick, mute, warn | `kick_log`, `mute_log`, `unmute_log`, `warn_log`, `unwarn_log`, `resetwarns_log` |
 | Appeals | `appeal_received_log`, `appeal_submitted_log`, `appeal_approved_edit`, `appeal_rejected_edit`, `appeal_unban_log` |
 | Roles | `promoted`, `demoted`, `ownership_transferred`, `promote_request_log`, `promote_approved_log`, `promote_rejected_log` |
-| Groups and broadcast | `group_connected_log`, `group_connection_rejected_log`, `group_disconnected_log`, `group_bot_removed_log`, `broadcast_log` |
+| Groups | `group_connected_log`, `group_connection_rejected_log`, `group_disconnected_log`, `group_bot_removed_log` |
 
 `modules/helper/rich/link.py` owns every link builder:
 

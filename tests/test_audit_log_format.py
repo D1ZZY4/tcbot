@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from tcbot.modules.helper.logs import appeals as appeal_logs
 from tcbot.modules.helper.logs import bans as ban_logs
 from tcbot.modules.helper.logs import proof as proof_logs
-from tcbot.modules.helper.logs.broadcast import broadcast_log
 from tcbot.modules.helper.logs.groups import (
     group_bot_removed_log,
     group_connected_log,
@@ -78,7 +77,6 @@ def _samples() -> dict[str, str]:
         "group_rejected": group_connection_rejected_log(-100, "Group", 2, "Bob"),
         "group_disconnected": group_disconnected_log(-100, "Group", 2, "Bob"),
         "group_bot_removed": group_bot_removed_log(-100, "Group"),
-        "broadcast": broadcast_log(2, "Bob", "hello", 10, 1),
     }
 
 

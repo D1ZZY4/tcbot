@@ -4,7 +4,7 @@
 # Placeholders: {community} = raw community name.
 
 [help]
-overview = "Menghubungkan grupmu ke federasi {community} agar ban, mute, dan broadcast federasi diterapkan otomatis."
+overview = "Menghubungkan grupmu ke federasi {community} agar ban dan mute federasi diterapkan otomatis."
 
 [help.commands]
 body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
@@ -19,8 +19,7 @@ body = "Di dalam grup yang ingin dihubungkan ke {community}; `/tcreconnect` bisa
 body = """
 Menghubungkan grupmu ke federasi {community}. Setelah terhubung:
 - Ban federasi ditegakkan otomatis: pengguna yang sedang di-ban dikeluarkan, dan pengguna yang baru di-ban di-kick saat ban dijatuhkan.
-- Mute federasi diterapkan saat dijatuhkan.
-- Pesan broadcast dari Staf federasi diteruskan ke grupmu."""
+- Mute federasi diterapkan saat dijatuhkan."""
 
 [help.permissions]
 title = "Izin yang Dibutuhkan"

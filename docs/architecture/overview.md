@@ -134,7 +134,7 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `pipelines/` | Domain-named backend and flow modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, and focused shared modules such as `check_common.py`), plus the shared error pipeline (`errors/`). |
 | `menus/` | Presentation surfaces grouped by domain: `stats/` (overview, roster, lists, search), `check/` (profile, ban/appeal lists, event histories), and the shared reason/proof prompt builders. |
 | `buttons/` | Every inline keyboard builder. |
-| `logs/` | Audit log surfaces by domain (bans, moderation, appeals, proof captions, roles, promotions, groups, broadcast); import each builder from its domain module. |
+| `logs/` | Audit log surfaces by domain (bans, moderation, appeals, proof captions, roles, promotions, groups); import each builder from its domain module. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |
 
 ## Worker package

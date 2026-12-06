@@ -39,22 +39,6 @@ CREATE TRIGGER trg_automation_runs_prevent_delete BEFORE DELETE ON %SCHEMA%.auto
 
 CREATE TRIGGER trg_automation_runs_set_updated_at BEFORE UPDATE ON %SCHEMA%.automation_runs FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.set_updated_at();
 
-CREATE TRIGGER trg_broadcast_attempts_guard BEFORE INSERT OR DELETE OR UPDATE ON %SCHEMA%.broadcast_attempts FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_broadcast_attempt();
-
-CREATE TRIGGER trg_broadcast_campaigns_guard BEFORE INSERT OR UPDATE ON %SCHEMA%.broadcast_campaigns FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_broadcast_campaign();
-
-CREATE TRIGGER trg_broadcast_campaigns_prevent_delete BEFORE DELETE ON %SCHEMA%.broadcast_campaigns FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.prevent_historical_record_delete();
-
-CREATE TRIGGER trg_broadcast_campaigns_set_updated_at BEFORE UPDATE ON %SCHEMA%.broadcast_campaigns FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.set_updated_at();
-
-CREATE TRIGGER trg_broadcast_targets_prepare BEFORE INSERT OR UPDATE ON %SCHEMA%.broadcast_targets FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.prepare_broadcast_target();
-
-CREATE TRIGGER trg_broadcast_targets_prevent_delete BEFORE DELETE ON %SCHEMA%.broadcast_targets FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.prevent_historical_record_delete();
-
-CREATE TRIGGER trg_broadcast_targets_refresh_campaign AFTER INSERT OR UPDATE ON %SCHEMA%.broadcast_targets FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.refresh_broadcast_campaign();
-
-CREATE TRIGGER trg_broadcast_targets_set_updated_at BEFORE UPDATE ON %SCHEMA%.broadcast_targets FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.set_updated_at();
-
 CREATE TRIGGER trg_community_settings_guard_singleton BEFORE INSERT OR DELETE OR UPDATE ON %SCHEMA%.community_settings FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_community_settings_singleton();
 
 CREATE TRIGGER trg_community_settings_prevent_truncate BEFORE TRUNCATE ON %SCHEMA%.community_settings FOR EACH STATEMENT EXECUTE FUNCTION %SCHEMA%.prevent_historical_record_delete();

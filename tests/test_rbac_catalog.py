@@ -66,7 +66,6 @@ _COMMAND_CAPABILITIES: dict[str, str] = {
     "community.leave_all": "owner",
     "community.speedtest": "owner",
     # * The community-wide operations are Admin work.
-    "community.broadcast": "admin",
     "community.cleanup": "admin",
     "groups.remove": "admin",
 }

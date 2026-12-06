@@ -288,11 +288,6 @@ _AUTOMATION_PREFIXES = (
     "guard_automation",
     "validate_automation",
     "refresh_automation",
-    "guard_broadcast",
-    "prepare_broadcast",
-    "queue_broadcast",
-    "refresh_broadcast",
-    "validate_broadcast",
 )
 _SCHEDULER_PREFIXES = (
     "scheduled_",

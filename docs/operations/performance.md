@@ -44,8 +44,7 @@ pool, capped at five, and leaves one connection for interactive handlers.
 `count_transient_errors()` and friends turn the result list into operator
 counts for moderation. There, benign refusals such as `USER_NOT_PARTICIPANT`
 or `CHAT_NOT_FOUND` are not reported as failed groups, because there was
-nothing to enforce. `/tcbroadcast` deliberately differs: it promises delivery,
-so it counts every failed send, including benign refusals, in its Failed line.
+nothing to enforce.
 
 Circuit breakers open after five accumulated transient failures; successes in
 CLOSED do not reset that count, and a long healthy streak decays it. They admit

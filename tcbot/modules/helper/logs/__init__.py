@@ -6,6 +6,6 @@
 
 Every module here builds the human-readable log message for one domain
 (bans, moderation actions, appeals, proof captions, roles, promotions,
-groups, broadcast). Local runtime and error logging stays in
+groups). Local runtime and error logging stays in
 ``tcbot.utils.logger`` and the error pipeline.
 """

@@ -178,7 +178,7 @@ BEGIN
         'promotion_request', 'moderation_case', 'moderation_action',
         'moderation_appeal', 'evidence_upload', 'evidence_item',
         'enforcement_run', 'enforcement_target', 'automation_policy',
-        'automation_run', 'broadcast_campaign', 'scheduled_job_run'
+        'automation_run', 'scheduled_job_run'
     );
 
     IF v_numeric AND NEW.entity_id !~ '^-?[0-9]+$' THEN
@@ -220,8 +220,6 @@ BEGIN
             SELECT EXISTS (SELECT 1 FROM %SCHEMA%.automation_policies WHERE id = NEW.entity_id::bigint) INTO v_exists;
         WHEN 'automation_run' THEN
             SELECT EXISTS (SELECT 1 FROM %SCHEMA%.automation_runs WHERE id = NEW.entity_id::bigint) INTO v_exists;
-        WHEN 'broadcast_campaign' THEN
-            SELECT EXISTS (SELECT 1 FROM %SCHEMA%.broadcast_campaigns WHERE id = NEW.entity_id::bigint) INTO v_exists;
         WHEN 'scheduled_job' THEN
             SELECT EXISTS (SELECT 1 FROM %SCHEMA%.scheduled_jobs WHERE job_key = NEW.entity_id) INTO v_exists;
         WHEN 'scheduled_job_run' THEN

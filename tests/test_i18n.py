@@ -30,7 +30,6 @@ from tcbot.modules import (
     admins,
     appeals,
     bans,
-    broadcast,
     check,
     connect,
     disconnecting,
@@ -617,19 +616,7 @@ def test_language_list_marks_selected_locale() -> None:
     assert btn.inline_keyboard[0][0].callback_data == "lang:set:user:en-US"
 
 
-# ─────── Help rollout: broadcast/connect/disconnecting ─────── #
-
-
-def test_broadcasting_help_golden() -> None:
-    assert broadcast.__help__["overview"] == t(
-        "broadcasting.help.overview", community=cfg.community_name
-    )
-    sections = _module_sections(broadcast)
-    assert sections["Commands & Aliases"] == t("broadcasting.help.commands.body")
-    assert sections["What it does"] == t(
-        "broadcasting.help.what.body", community=cfg.community_name
-    )
-    assert sections["Examples"] == t("broadcasting.help.examples.body")
+# ─────── Help rollout: connect/disconnecting ─────── #
 
 
 def test_connecting_help_golden() -> None:
@@ -942,7 +929,6 @@ def test_get_help_matches_default_import() -> None:
         "admins",
         "appeals",
         "bans",
-        "broadcast",
         "check",
         "connect",
         "disconnecting",
