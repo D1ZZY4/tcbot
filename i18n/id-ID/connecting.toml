@@ -10,7 +10,7 @@ overview = "Menghubungkan grupmu ke federasi {community} agar ban dan mute feder
 body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
 
 [help.who]
-body = "Hanya admin dan pemilik grup untuk `/tcconnect` (dicek per grup); `/tcreconnect` hanya Owner."
+body = "Hanya pemilik grup untuk `/tcconnect` (dicek per grup); `/tcreconnect` hanya Owner."
 
 [help.where]
 body = "Di dalam grup yang ingin dihubungkan ke {community}; `/tcreconnect` bisa dijalankan di mana saja."
@@ -45,7 +45,7 @@ role_check_failed = "Tidak bisa memverifikasi peranmu."
 owner_only = "Hanya pemilik grup yang bisa memutuskan."
 bot_perms_verify = "Tidak bisa memverifikasi izinku sendiri. Angkat aku jadi admin lalu coba lagi."
 complete_join = "Koneksi gagal. Coba lagi nanti."
-admin_required = "Hanya admin grup yang bisa meminta connect."
+admin_required = "Hanya pemilik grup yang bisa menghubungkan grup ini."
 anon_admin = "Kirim /tcconnect dari akunmu sendiri, bukan sebagai admin anonim grup. Matikan \"Remain Anonymous\" untuk satu pesan lalu jalankan perintahnya lagi."
 pending_request = "Permintaan connect untuk grup ini sudah tertunda."
 primary_group = "Ini grup utama federasi. Grup utama tidak dihubungkan via /tcconnect."

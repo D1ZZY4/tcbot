@@ -10,7 +10,7 @@ overview = "Connects your group to the {community} federation so federation bans
 body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
 
 [help.who]
-body = "Group admins and creators only for `/tcconnect` (checked per-group); `/tcreconnect` is Owner only."
+body = "Only the group creator for `/tcconnect` (checked per-group); `/tcreconnect` is Owner only."
 
 [help.where]
 body = "Inside the group you want to connect to {community}; `/tcreconnect` runs anywhere."
@@ -45,7 +45,7 @@ role_check_failed = "Could not verify your role."
 owner_only = "Only the group owner can decide."
 bot_perms_verify = "Could not verify my own permissions. Please promote me as admin and try again."
 complete_join = "Connection failed. Please try again later."
-admin_required = "Only group admins can request to connect."
+admin_required = "Only the group owner can connect this group."
 anon_admin = "Send /tcconnect from your own account, not as the anonymous group admin. Turn off \"Remain Anonymous\" for one message and run the command again."
 pending_request = "A connect request for this group is already pending."
 primary_group = "This is the main group of the federation. The main group is not connected via /tcconnect."

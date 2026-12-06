@@ -80,10 +80,10 @@ __help__: replies.HelpEntry = get_help()
 async def cmd_tcconnect(ctx: Ctx) -> None:
     """Request to connect the current group to the federation.
 
-    Group-only command. Checks admin status, existing connection, and pending
+    Group-only command. Checks creator status, existing connection, and pending
     requests in parallel (Telegram lookup is bounded to avoid stalls). On
     success, the group is connected right away: the command requires Telegram
-    administrator rights in the group, which is the authorization, so no
+    group ownership in the group, which is the authorization, so no
     separate owner approval step exists.
     """
     chat = ctx.effective_chat
@@ -174,10 +174,10 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
         )
         return
 
-    if getattr(member.status, "value", member.status) not in (
-        "administrator",
-        "owner",
-    ):
+    # * Only the group creator may enroll the group: connecting replays
+    # * every active federation ban and mute into it, so the direct
+    # * command carries the same owner-only rule as the wizard buttons.
+    if getattr(member.status, "value", member.status) != "owner":
         await reply_rich(
             msg,
             t("connecting.state.admin_required", locale, plain=True),
