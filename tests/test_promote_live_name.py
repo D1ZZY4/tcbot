@@ -56,7 +56,7 @@ def test_picker_resolves_live_name_on_cache_miss(
 
     async def _not_bot(update: Any, target_id: int, bot: Any) -> bool:
         _ = (update, target_id, bot)
-        return False
+        return True
 
     async def _first_name(user_id: int, fallback: str = "") -> str:
         return fallback
@@ -98,7 +98,7 @@ def test_picker_resolves_live_name_on_cache_miss(
 
     monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
     monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _staff)
-    monkeypatch.setattr("tcbot.modules.admins.identity.is_proven_bot", _not_bot)
+    monkeypatch.setattr("tcbot.modules.admins.identity.verify_not_bot", _not_bot)
     monkeypatch.setattr("tcbot.modules.admins.identity.classify", _classify)
     monkeypatch.setattr("tcbot.database.users_cache.get_first_name", _first_name)
     monkeypatch.setattr("tcbot.database.users_roles.get_effective_role", _role)

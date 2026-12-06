@@ -156,6 +156,10 @@ table of refused `(action, kind)` pairs. A `None` return means the caller procee
 | `unban` | `self`, `this_bot`, `telegram`, `anon_admin`, `owner`, `admin`, `developer`, `moderator` |
 | `unmute` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 | `promote` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner`, `admin` |
+
+An indeterminate bot verdict (`verify_not_bot() is None`) is not an identity
+kind, so it is not in this table: `bot_grant_refusal()` additionally refuses
+Admin grants and Admin approvals when the target cannot be proven human.
 | `demote`, `transfer`, `unwarn`, `resetwarns` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 
 Special IDs: `TELEGRAM_USER_ID = 777000` (service account) and

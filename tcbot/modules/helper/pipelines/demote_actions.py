@@ -349,6 +349,32 @@ async def demote_before_enforcement(
             # * A promotion landed between the conditional revoke and this
             # * re-read. Retry once against the live role; a single no-op
             # * must not leave a known staff holder with rank after a ban.
+            # * The retry removes a higher role than the one authorized, so
+            # * the executor must still outrank the live role; otherwise the
+            # * role stays and the caller's post-demote gate refuses.
+            if executor_id > 0:
+                try:
+                    executor_live = await db.users_roles.get_effective_role(
+                        executor_id, fresh=True
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception(
+                        "Pre-%s executor re-read failed for %d; refusing the retry demote",
+                        trigger,
+                        executor_id,
+                    )
+                    return live_role
+                if not outranks(executor_live, live_role):
+                    log.warning(
+                        "Pre-%s refused retry: executor=%d no longer outranks target=%d role=%s",
+                        trigger,
+                        executor_id,
+                        target_id,
+                        live_role,
+                    )
+                    return live_role
             try:
                 removed_again = await Demote.execute(
                     bot,
@@ -429,6 +455,8 @@ async def demote_before_unban(
             executor_fname,
             trigger=trigger,
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception(
             "Demote before unban failed for target=%d role=%s",
@@ -442,6 +470,8 @@ async def demote_before_unban(
     # * may proceed. A split-brain where the role still resolves must not.
     try:
         live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception(
             "Live role re-read failed after no-op demote for target=%d", target_id

@@ -159,14 +159,12 @@ async def cmd_promote(ctx: Ctx) -> None:
         return
     ident, entry_role = classified
 
-    # * A bot that already holds a staff role would otherwise be moved up a
-    # * tier. Verified-only; unknown stays allowed for off-group promotions.
-    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-        await reply_rich(
-            msg,
-            t("admins.error.bot_target", locale, plain=True),
-            log_label="cmd_promote bot-target",
-        )
+    # * The shared bot gate also fails Admin grants closed on unknown.
+    bot_refusal = await identity.bot_grant_refusal(
+        ctx, target_id, ctx.bot, role, locale
+    )
+    if bot_refusal is not None:
+        await reply_rich(msg, bot_refusal, log_label="cmd_promote bot-gate")
         return
 
     # * A user who already holds a role is a role change, not a fresh grant.
@@ -280,12 +278,11 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
     if await check_callback_executor(ctx, q, admin) is None:
         return
 
-    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-        await cb_error_edit(
-            q,
-            t("admins.error.bot_target", locale, plain=True),
-            log_label="on_promote_role_btn bot-target",
-        )
+    bot_refusal = await identity.bot_grant_refusal(
+        ctx, target_id, ctx.bot, role, locale
+    )
+    if bot_refusal is not None:
+        await cb_error_edit(q, bot_refusal, log_label="on_promote_role_btn bot-gate")
         return
 
     if role not in db.users_roles.STAFF_ROLES:

@@ -226,7 +226,7 @@ def test_promote_refuses_a_staff_bot_before_the_role_change(
         replies.append(text)
 
     async def _is_bot(*_args: Any, **_kwargs: Any) -> bool:
-        return True
+        return False
 
     monkeypatch.setattr(admins, "locale_for_update", _locale)
     monkeypatch.setattr(admins, "require_federation_origin", _origin)
@@ -234,7 +234,7 @@ def test_promote_refuses_a_staff_bot_before_the_role_change(
     monkeypatch.setattr(admins, "classify_and_load_role", _classify)
     monkeypatch.setattr(role_change, "change_role_for_staff", _change)
     monkeypatch.setattr(admins, "reply_rich", _reply)
-    monkeypatch.setattr(admins.identity, "is_proven_bot", _is_bot)
+    monkeypatch.setattr(admins.identity, "verify_not_bot", _is_bot)
 
     msg = SimpleNamespace(
         text="/tcpromote @Bot admin",

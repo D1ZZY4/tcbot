@@ -217,11 +217,13 @@ async def verify_not_bot(ctx: Ctx, target_id: int, bot: Client | None) -> bool |
     """Return True when the target is verified human, False when verified bot.
 
     ``None`` means indeterminate (membership probe failed or absent and
-    MTProto down or unknown). Ownership transfer fails closed on ``None``:
-    a bot owner bricks the federation, so an unverified target must refuse
-    rather than proceed on the benefit of the doubt. Promotion keeps the
-    best-effort ``is_proven_bot`` gate instead, where off-group promotions
-    of unknown targets stay allowed by design. Cancellation propagates.
+    MTProto down or unknown). Ownership transfer and Admin grants fail
+    closed on ``None``: a bot owner bricks the federation, and an
+    unverified Admin grant could hand the governing tier to a bot account,
+    so both refuse rather than proceed on the benefit of the doubt.
+    Subrole grants keep the best-effort ``is_proven_bot`` gate, where
+    off-group promotions of unknown targets stay allowed by design.
+    Cancellation propagates.
     """
     msg = getattr(ctx, "effective_message", None)
     reply = getattr(msg, "reply_to_message", None) if msg is not None else None
@@ -264,8 +266,9 @@ async def _mtproto_bot_hit(target_id: int) -> bool | None:
 
     The lookup runs against the shared MTProto session, which is down
     whenever the bot runs without it. An outage is an unknown answer,
-    never an exception: the ownership transfer fails closed on unknown,
-    and the promotion gate treats unknown as "not proven a bot".
+    never an exception: ownership transfer and Admin grants fail closed
+    on unknown, and the subrole promotion gate treats unknown as "not
+    proven a bot".
     """
     try:
         return await db.mtproto.is_bot_user(target_id)
@@ -282,13 +285,38 @@ async def is_proven_bot(ctx: Ctx, target_id: int, bot: Client | None) -> bool:
     Best-effort by design and only ever positive: a quoted sender names
     itself for free, otherwise one bounded membership probe runs in the
     current chat, then one MTProto peer lookup. Unknown (lookup failure,
-    target absent, MTProto down) returns False so legitimate promotions
-    of off-group users keep working, and it never raises: a moderator
-    gets a reply either way. Callers guard promotion and ownership
-    transfer, where a bot target would otherwise receive privilege or
-    brick the federation.
+    target absent, MTProto down) returns False so legitimate subrole
+    promotions of off-group users keep working, and it never raises: a
+    moderator gets a reply either way. Admin grants and ownership
+    transfer use :func:`verify_not_bot` directly and fail closed on
+    unknown, because there a bot target would receive the governing tier
+    or brick the federation.
     """
     return (await verify_not_bot(ctx, target_id, bot)) is False
+
+
+async def bot_grant_refusal(
+    ctx: Ctx,
+    target_id: int,
+    bot: Client | None,
+    role: str | None,
+    locale: str | None,
+) -> str | None:
+    """Return the refusal text when a role grant must not proceed.
+
+    A proven bot refuses every tier. An indeterminate verdict (the target
+    cannot be proven human) refuses only the governing Admin tier, where
+    handing rank to a bot account needs certainty; subrole grants keep the
+    best-effort gate so off-group promotions survive lookup outages. A
+    ``None`` role (the picker has not chosen yet) defers the indeterminate
+    check to the callback that carries the concrete tier.
+    """
+    verdict = await verify_not_bot(ctx, target_id, bot)
+    if verdict is False:
+        return t("admins.error.bot_target", locale, plain=True)
+    if verdict is None and role == "admin":
+        return t("common.err.role_verify", locale, plain=True)
+    return None
 
 
 class _MemberLookup(Protocol):

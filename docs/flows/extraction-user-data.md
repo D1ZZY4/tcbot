@@ -134,8 +134,11 @@ localized unknown label through `identity.display_label()` or
 `identity.verify_not_bot()` returns `True` (human), `False` (bot), or `None`
 (unknown). It checks a quoted sender first, then one bounded `get_chat_member`
 probe, then one MTProto `is_bot_user` lookup. Ownership transfer fails closed on
-`None`; promotion uses the best-effort positive-only gate `is_proven_bot()` so
-off-group promotions still work. Cancellation always propagates. See
+`None`. Promotion goes through `identity.bot_grant_refusal()`: a proven bot
+refuses every tier, an indeterminate verdict refuses the Admin tier only, and
+Developer and Moderator subroles keep the best-effort positive-only
+`is_proven_bot()` gate so off-group promotions still work. Cancellation always
+propagates. See
 [Permissions](permissions.md) for how the resulting kind drives refusals and
 [Roles](roles.md) for the verified-human gate on transfer.
 

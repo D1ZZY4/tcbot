@@ -56,6 +56,8 @@ async def _executor_role_at_mutation(
     """
     try:
         role = await db.users_roles.get_effective_role(admin_id, fresh=True)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.warning("%s executor role recheck failed for %d", log_label, admin_id)
         return None, t("admins.error.role_lookup_failed", locale)
@@ -330,12 +332,11 @@ async def on_role_change_btn(ctx: Ctx) -> None:
     # * proven-bot gate. A bot that already holds a staff role is
     # * classified by that role, not as a bot, so the identity table alone
     # * does not refuse it.
-    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-        await cb_error_edit(
-            q,
-            t("admins.error.bot_target", locale, plain=True),
-            log_label="on_role_change_btn bot-target",
-        )
+    bot_refusal = await identity.bot_grant_refusal(
+        ctx, target_id, ctx.bot, role, locale
+    )
+    if bot_refusal is not None:
+        await cb_error_edit(q, bot_refusal, log_label="on_role_change_btn bot-gate")
         return
     # * The callback reaches the role write directly, so it needs the
     # * protected-identity gate. The rank checks inside

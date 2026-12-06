@@ -168,9 +168,13 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         # * A queued request can outlive the target becoming a bot (or the
         # * request can be filed before the bot is verified). Approving it
         # * would grant privilege to a non-actor; leave the request pending
-        # * for the Owner to reject. Verified-only; unknown stays allowed.
-        if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-            await answer_alert(q, t("admins.error.bot_target", locale, plain=True))
+        # * for the Owner to reject. An Admin grant also fails closed when
+        # * the target cannot be proven human.
+        bot_refusal = await identity.bot_grant_refusal(
+            ctx, target_id, ctx.bot, "admin", locale
+        )
+        if bot_refusal is not None:
+            await answer_alert(q, bot_refusal)
             return
         if not await _still_owner(q, locale, admin.id):
             return

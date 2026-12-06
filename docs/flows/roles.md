@@ -23,7 +23,10 @@ privilege. `role_rank()` maps an unknown stored value to `0`.
 ## Direct promotion versus queued request
 
 `/tcpromote` is a staff command. It resolves the target, classifies the identity,
-rejects bots and protected targets, then calls `Promote.execute()`. The single
+rejects bots and protected targets, then calls `Promote.execute()`. Bots are
+refused at every tier by `identity.bot_grant_refusal()`, and an indeterminate
+bot verdict additionally refuses Admin grants; the picker callback and the
+role-change callback apply the same gate to the chosen tier. The single
 owner of the grant table is `Promote.available_roles_for(executor_role)`:
 
 | Executor | Roles offered / granted |
@@ -85,8 +88,9 @@ same grant table applies:
 
 `change_role_for_staff()` in `promote_steps.py` re-reads both roles fresh, refuses
 an Owner target, a role-less user, the role already held, a tier outside the grant
-table, and a target at or above the executor's rank. It also applies the banned
-target guard. `db.users_roles.change_role()` validates the destination against
+table, and a target at or above the executor's rank. The picker callback also
+applies `bot_grant_refusal()` for the chosen tier before reaching it. It also
+applies the banned target guard. `db.users_roles.change_role()` validates the destination against
 the three assignable tiers and delegates to the same one-transaction
 `_assign_role()` that `add_admin()` and `set_role()` use, so the revoked and new
 assignments land together. The Owner row is never revoked. Log and DM are sent
@@ -126,6 +130,7 @@ queue.
 | Status check | A request whose status is not `pending` is refused early to avoid a second success message |
 | Owner target | Refused on approve: rewriting an Owner assignment as Admin would leave the federation ownerless |
 | Ban guard | `banned_target_refusal()` on approve; a request filed before a ban must not grant rank |
+| Bot guard | `bot_grant_refusal(..., "admin", ...)` on approve; a proven bot or an indeterminate verdict alerts and leaves the request `pending` |
 | Claim and grant | `queues_db.resolve_and_grant_admin()` claims the request and grants Admin in one transaction, so a concurrent tap cannot win a claim without the role. Reject uses `queues_db.resolve()` to claim before editing the card. |
 | Acknowledge | `answer_ack()` after the decision is reached but before the notification fan-out, so the spinner stops exactly once |
 
