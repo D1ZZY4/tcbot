@@ -196,8 +196,9 @@ The application's own role and group checks decide whether to call any of them
 at all. `BOT_CHANNELS_NA` and `BOT_GROUPS_BLOCKED` are account-level limits
 documented by Telegram, not something the bot can override. Flood waits, target
 state, and chat membership remain server-side checks. Expected refusals
-(missing rights, an absent participant, a deleted account, or a target Telegram
-cannot address) are terminal ledger outcomes with no automatic retry. The
+(missing rights, a refused rights object (`BANNED_RIGHTS_INVALID`), an absent
+participant, a deleted account, or a target Telegram cannot address) are
+terminal ledger outcomes with no automatic retry. The
 shared partial-delivery reporter reads that stored classification: a confirmed
 Telegram refusal or an expected terminal cancellation is logged as a warning,
 while an internal cancellation or a failure with no recognized refusal code
