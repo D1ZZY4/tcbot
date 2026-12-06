@@ -7,8 +7,8 @@
 from __future__ import annotations
 
 from tcbot import cfg
-from tcbot.modules.helper.rich.formats import page_title
-from tcbot.utils.i18n import divider, t
+from tcbot.modules.helper.rich.formats import panel_header
+from tcbot.utils.i18n import t
 
 # * Five rows keep each table well inside Telegram's rich-message limits
 # * (32768 UTF-8 characters, 500 blocks) while staying easy to scan.
@@ -30,5 +30,4 @@ def title(locale: str | None, key: str) -> str:
     The centered bold title and its divider are one unit, so every stats
     panel opens with the same header shape as the check panels.
     """
-    heading = page_title(t(key, locale, plain=True), community=cfg.community_name)
-    return f"{heading}\n{divider()}"
+    return panel_header(t(key, locale, plain=True), community=cfg.community_name)

@@ -54,6 +54,15 @@ def page_title(title: object, *, community: object | None = None) -> str:
     return centered_text(label, raw=True)
 
 
+def panel_header(title: object, community: object | None = None) -> str:
+    """Render the centered panel title followed by its divider.
+
+    The one header shape every stats and check panel opens with, so the
+    title-plus-divider unit cannot drift between menu packages.
+    """
+    return f"{page_title(title, community=community)}\n{divider()}"
+
+
 def heading(text: object, level: int = 2) -> str:
     """Render an h1-h6 section heading. Empty text renders nothing."""
     content = esc(text)
@@ -170,6 +179,7 @@ __all__ = [
     "math",
     "math_block",
     "page_title",
+    "panel_header",
     "paragraph",
     "pre",
     "pull_quote",

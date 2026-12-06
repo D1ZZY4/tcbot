@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from tcbot import cfg
-from tcbot.modules.helper.rich.formats import divider, footer, highlight, page_title
+from tcbot.modules.helper.rich.formats import footer, highlight, panel_header
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.i18n import bold, italic, t
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
@@ -30,8 +30,7 @@ def panel_title(locale: str | None, key: str) -> str:
     The centered bold title and its divider are one unit, so every check
     panel opens with the same header shape.
     """
-    heading = page_title(t(key, locale, plain=True), community=cfg.community_name)
-    return f"{heading}\n{divider()}"
+    return panel_header(t(key, locale, plain=True), community=cfg.community_name)
 
 
 def record_footer(
