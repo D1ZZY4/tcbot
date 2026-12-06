@@ -111,12 +111,21 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
         )
         return
 
+    # * The anonymous-admin placeholder has no addressable identity, so it is
+    # * refused before the membership probe instead of after it.
+    if is_anon_admin(user):
+        await reply_rich(
+            msg,
+            t("disconnecting.state.anon_admin", locale, plain=True),
+            log_label="cmd_tcdisconnect anon-admin",
+        )
+        return
     if not await can_manage_group(ctx.bot, chat_id_of(chat), user.id, fresh=True):
-        if is_anon_admin(user):
-            msg_text = t("disconnecting.state.anon_admin", locale, plain=True)
-        else:
-            msg_text = t("disconnecting.state.not_authorized", locale, plain=True)
-        await reply_rich(msg, msg_text, log_label="cmd_tcdisconnect not-authorized")
+        await reply_rich(
+            msg,
+            t("disconnecting.state.not_authorized", locale, plain=True),
+            log_label="cmd_tcdisconnect not-authorized",
+        )
         return
 
     # * Deactivate first: only leave after the DB confirms, otherwise a
@@ -139,7 +148,10 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
         send_log(
             ctx.bot,
             messages.group_disconnected_log(
-                chat_id_of(chat), chat.title or "Unknown", user.id, display_name(user)
+                chat_id_of(chat),
+                chat.title or t("common.action.unknown_title", locale, plain=True),
+                user.id,
+                display_name(user),
             ),
         ),
         reply_rich(
@@ -238,13 +250,24 @@ async def cmd_rmtc(ctx: Ctx) -> None:
         )
         return
     if removed:
+        # * The audit card has its own Group ID row. A numeric title would
+        # * duplicate the ID and lose the name, so an unavailable title uses
+        # * the localized unknown label instead.
+        source_chat = msg.chat
+        chat_title = (
+            source_chat.title
+            if source_chat is not None
+            and source_chat.title
+            and chat_id_of(source_chat) == chat_id
+            else t("common.action.unknown_title", locale, plain=True)
+        )
         # * log, leave, and reply all run in parallel
         log_r, leave_r, reply_r = await asyncio.gather(
             send_log(
                 ctx.bot,
                 messages.group_disconnected_log(
                     chat_id,
-                    str(chat_id),
+                    chat_title,
                     admin.id,
                     display_name(admin),
                 ),

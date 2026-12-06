@@ -17,7 +17,11 @@ from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import answer_and_edit, reply_rich
 from tcbot.modules.helper.rich.block import blocks
-from tcbot.modules.helper.rich.edit_msg import callback_text_of
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    answer_alert,
+    callback_text_of,
+)
 from tcbot.modules.helper.rich.table import table, table_cell
 from tcbot.utils.i18n import Safe, bold, code, divider, esc, quote, t
 from tcbot.utils.logger import get_logger
@@ -381,9 +385,8 @@ async def on_help_menu_group(ctx: Ctx) -> None:
     if q is None:
         return
 
-    await q.answer(
-        t("help.group.alert", await locale_for_update(ctx), plain=True),
-        show_alert=True,
+    await answer_alert(
+        q, t("help.group.alert", await locale_for_update(ctx), plain=True)
     )
 
 
@@ -403,7 +406,7 @@ async def on_help_topic_any(ctx: Ctx) -> None:
         return
     data = callback_text_of(q)
     if not data:
-        await q.answer()
+        await answer_ack(q)
         return
 
     if data.startswith("helpc_"):
@@ -421,7 +424,7 @@ async def on_help_section(ctx: Ctx) -> None:
         return
     data = callback_text_of(q)
     if not data:
-        await q.answer()
+        await answer_ack(q)
         return
 
     is_menu_path = data.startswith("helps_")
@@ -431,21 +434,19 @@ async def on_help_section(ctx: Ctx) -> None:
         idx = int(idx_str)
     except ValueError:
         # * split(":", 1) unpacking raises ValueError (never IndexError).
-        await q.answer(
+        await answer_alert(
+            q,
             t(
                 "help.error.invalid_section",
                 await locale_for_update(ctx),
                 plain=True,
             ),
-            show_alert=True,
         )
         return
     await _show_section(ctx, q, mod_slug, idx, is_menu_path=is_menu_path)
 
 
 # ──────────────────────────── Handlers ──────────────────────────── #
-
-__module_name__ = None
 
 _HELP_CMDS = build_prefixed_filters("help")
 

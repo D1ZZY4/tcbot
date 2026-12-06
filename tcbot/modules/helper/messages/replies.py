@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
 
-from tcbot.modules.helper.rich.formats import divider, heading
+from tcbot.modules.helper.rich.formats import divider, page_title
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.i18n import esc, t
 
@@ -31,7 +31,7 @@ def outcome_card(
     """
     rows_text: list[list[str]] = [[esc(label), str(cell)] for label, cell in rows]
     return (
-        f"{heading(title, 3)}\n"
+        f"{page_title(title)}\n"
         f"{divider()}\n"
         f"{table([], rows_text, raw_cells=True, compact=True, striped=True)}"
     )
@@ -221,6 +221,16 @@ def refuse_outranked(role: str, locale: str | None = None, *, plain: bool) -> st
 def no_reason(locale: str | None = None, *, plain: bool) -> str:
     """Default reason text in the render locale."""
     return t("common.action.no_reason", locale, plain=plain)
+
+
+def display_reason(reason: str | None, locale: str | None = None) -> str:
+    """Return the stored reason, or the localized fallback when it is blank.
+
+    A skipped reason is stored empty so wording is never persisted as
+    moderation data; every reader renders the fallback in its own locale.
+    """
+    text = (reason or "").strip()
+    return text if text else t("common.action.no_reason", locale, plain=True)
 
 
 def applied_summary(

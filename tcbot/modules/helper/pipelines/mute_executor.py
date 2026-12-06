@@ -52,7 +52,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         return
     target_fname = meta.get("mute_target_fname") or str(target_id)
     locale = await locale_for_update(ctx)
-    reason_text = meta.get("mute_reason") or replies.no_reason(locale, plain=True)
+    reason_text = meta.get("mute_reason") or ""
     duration: timedelta | None = meta.get("mute_duration")
     proof_msgs = meta.get("mute_proof_msgs")
     prompt_chat = meta.get("mute_prompt_chat")
@@ -259,7 +259,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         )
     except asyncio.CancelledError:
         raise
-    except BaseException as exc:
+    except Exception as exc:
         record_r = exc
     if record_r is not None:
         log.error(
@@ -352,7 +352,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         locale,
         user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         dur=Safe(bold(dur_str)),
-        reason=reason_text,
+        reason=replies.display_reason(reason_text, locale),
         applied=Safe(applied_line),
     )
     log_text = messages.mute_log(

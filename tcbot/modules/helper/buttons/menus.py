@@ -182,7 +182,7 @@ def groups_menu_btn(
     toggle = InlineKeyboardButton(
         t("button.simple", locale, plain=True)
         if detailed
-        else t("button.details_toggle", locale, plain=True),
+        else t("button.details", locale, plain=True),
         callback_data="menu_groups_simple" if detailed else "menu_groups_details",
         style=KeyboardButtonStyle.PRIMARY,
     )
@@ -195,7 +195,7 @@ def tcgroups_btn(*, detailed: bool, locale: str | None = None) -> InlineKeyboard
     label = (
         t("button.simple", locale, plain=True)
         if detailed
-        else t("button.details_toggle", locale, plain=True)
+        else t("button.details", locale, plain=True)
     )
     callback = "groups_simple" if detailed else "groups_details"
     return InlineKeyboardMarkup(

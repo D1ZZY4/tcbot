@@ -11,6 +11,14 @@ from __future__ import annotations
 # * transport call, not a clock concern.
 TELEGRAM_LOOKUP_TIMEOUT: float = 3.0
 
+# * Budget for the primary-group readiness check at boot. It is deliberately
+# * wider than the hot-path lookup budget: Kurigram's get_chat resolves the
+# * peer through the PostgreSQL-backed storage and writes the fetched peer
+# * back, so a cold peer cache pays two database round trips inside this
+# * call. Failing that check aborts the whole process, while a slow first
+# * command only degrades one reply.
+TELEGRAM_STARTUP_LOOKUP_TIMEOUT: float = 30.0
+
 # * Bound on one Telegram state-changing call (ban, mute, edit). It keeps a
 # * stalled call from holding a worker slot until the transport write timeout.
 TELEGRAM_ACTION_TIMEOUT: float = 20.0

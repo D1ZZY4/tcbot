@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tcbot import cfg
-from tcbot.modules.helper.rich.formats import footer, heading, paragraph
+from tcbot.modules.helper.rich.formats import footer, page_title, paragraph
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.i18n import bullet_list, code, divider, esc, t
 
@@ -33,11 +33,11 @@ def about_msg(locale: str | None = None) -> str:
     community = cfg.community_name
     return "\n".join(
         (
-            # * heading() escapes its argument, so the community name must
+            # * page_title() escapes its argument, so the community name must
             # * reach it as raw text; rich-mode t() would escape it twice.
-            heading(t("about.index.title", locale, community=community, plain=True)),
-            paragraph(t("about.index.lead", locale, community=community)),
+            page_title(t("about.index.title", locale, community=community, plain=True)),
             divider(),
+            paragraph(t("about.index.lead", locale, community=community)),
             paragraph(t("about.index.hint", locale)),
         )
     )
@@ -72,7 +72,7 @@ def about_section_msg(idx: int, locale: str | None = None) -> str:
         )
     )
     return (
-        f"{heading(t(f'{prefix}.label', locale, plain=True), 3)}\n{divider()}\n{body}"
+        f"{page_title(t(f'{prefix}.label', locale, plain=True))}\n{divider()}\n{body}"
     )
 
 

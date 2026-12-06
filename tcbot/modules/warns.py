@@ -34,7 +34,7 @@ from tcbot.modules.helper.pipelines.warn_executor import (
     execute_warnlist,
 )
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
-from tcbot.utils.i18n import Safe, bold, t, user_ref
+from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 
@@ -154,7 +154,7 @@ async def cmd_warn(ctx: Ctx) -> int:
         }
     )
 
-    target_mention = user_ref(target_id, target_name or str(target_id))
+    target_mention = identity.display_ref(target_id, target_name, locale=locale)
 
     if inline_reason:
         scope["warn_reason"] = inline_reason

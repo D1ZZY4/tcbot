@@ -207,7 +207,7 @@ class CheckEventsMixin:
         if not warns:
             if count_failed or warns_failed:
                 return _titled_notice(
-                    title_text, t("checking.warns.db_fail", locale), target_id, locale
+                    title_text, t("checking.shared.db_fail", locale), target_id, locale
                 )
             body = t(
                 "checking.warns.in_empty_body",
@@ -326,7 +326,7 @@ async def _event_list(
     if not records:
         if count_failed or paged.fetch_failed:
             return _titled_notice(
-                title_text, t("checking.warns.db_fail", locale), target_id, locale
+                title_text, t("checking.shared.db_fail", locale), target_id, locale
             )
         body = t(
             "checking.events.empty_body",
@@ -340,8 +340,6 @@ async def _event_list(
             ),
         )
         parts = [title_text, paragraph(body)]
-        if count_failed:
-            parts.append(caveat_footer(locale))
         return "\n".join(parts), check_back_markup(target_id, locale)
     chat_ids = list({r["chat_id"] for r in records if "chat_id" in r})
     admin_ids = [r.get("actor_user_id", 0) for r in records if r.get("actor_user_id")]

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper import decorators, targets
+from tcbot.modules.helper import decorators, identity, targets
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import ConversationHandler
 from tcbot.modules.helper.messages import replies, reply_rich, reply_rich_result
@@ -23,7 +23,7 @@ from tcbot.modules.helper.pipelines.mod_action_steps import (
     reason_too_long_text,
 )
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
-from tcbot.utils.i18n import t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
 
@@ -134,7 +134,7 @@ async def cmd_kick(ctx: Ctx) -> int:
         }
     )
 
-    target_mention = user_ref(target_id, target_name or str(target_id))
+    target_mention = identity.display_ref(target_id, target_name, locale=locale)
 
     if inline_reason:
         scope["kick_reason"] = inline_reason

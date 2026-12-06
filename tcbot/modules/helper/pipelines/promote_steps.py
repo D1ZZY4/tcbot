@@ -37,9 +37,10 @@ from tcbot.modules.helper.pipelines.promote_request import (
     assign_subrole,
     request_admin,
 )
+from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.modules.helper.targets import classify_and_load_role, resolve_executor_target
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import parse_cmd_args
 
@@ -219,7 +220,7 @@ async def change_role_for_staff(
         )
         return False, t("admins.error.role_lookup_failed", locale)
     executor_role, current_role = executor_result, current_result
-    target_ref = Safe(user_ref(target_id, target_fname))
+    target_ref = Safe(identity.display_ref(target_id, target_fname, locale=locale))
     if current_role == "owner":
         return False, t("admins.promote.target_is_owner", locale)
     if not current_role:
@@ -318,11 +319,17 @@ async def role_change_prompt(
             log_label="role_change_prompt owner-target",
         )
         return
-    if (
-        executor_role != "owner"
-        and current_role
-        and not outranks(executor_role, current_role)
-    ):
+    target_ref = Safe(identity.display_ref(target_id, target_fname, locale=locale))
+    # * A change needs a role to move from. Naming a default role here would
+    # * claim the target holds one, so the prompt points at /tcpromote instead.
+    if current_role is None:
+        await reply_rich(
+            msg,
+            t("admins.role_change.no_role", locale, user=target_ref),
+            log_label="role_change_prompt no-role",
+        )
+        return
+    if executor_role != "owner" and not outranks(executor_role, current_role):
         await reply_rich(
             msg,
             t("admins.role_change.not_outranked", locale, plain=True),
@@ -342,8 +349,8 @@ async def role_change_prompt(
         t(
             "admins.role_change.picker",
             locale,
-            user=Safe(user_ref(target_id, target_fname or str(target_id))),
-            role=db.users_roles.role_label(current_role or "moderator"),
+            user=target_ref,
+            role=db.users_roles.role_label(current_role),
         ),
         log_label="role_change_prompt picker",
         reply_markup=buttons.role_change_btn(
@@ -436,19 +443,19 @@ async def on_role_change_btn(ctx: Ctx) -> None:
         return
     args = callback_args_optional(q, 3)
     if args is None:
-        await q.answer()
+        await answer_ack(q)
         return
     role, target_id_str = args[0], args[1]
     try:
         target_id = int(target_id_str)
     except ValueError:
-        await q.answer()
+        await answer_ack(q)
         return
     if await action_owner_mismatch(q, ctx, min_parts=3):
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     if await check_callback_executor(ctx, q, admin) is None:
         return
@@ -459,8 +466,11 @@ async def on_role_change_btn(ctx: Ctx) -> None:
             log_label="on_role_change_btn unknown-role",
         )
         return
-    locale = await locale_for_update(ctx)
-    target_fname = await db.users_cache.get_first_name(target_id, str(target_id))
+    # * The render locale and the target name are independent reads.
+    locale, target_fname = await asyncio.gather(
+        locale_for_update(ctx),
+        db.users_cache.get_first_name(target_id, str(target_id)),
+    )
     # * The callback reaches the same role write as /tcsetrole, so it needs
     # * that command's proven-bot gate. A bot that already holds a staff role
     # * is classified by that role, not as a bot, so the identity table alone
@@ -520,7 +530,7 @@ async def on_role_change_cancel(ctx: Ctx) -> None:
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     if await check_callback_executor(ctx, q, admin) is None:
         return

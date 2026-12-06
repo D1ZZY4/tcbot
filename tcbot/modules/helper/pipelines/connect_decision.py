@@ -106,18 +106,12 @@ class ConnectionDecisionMixin:
         if q is None:
             return
         if chat is None or user is None:
-            try:
-                await q.answer()
-            except Exception as exc:
-                log.debug("Join decision answer failed with no chat/user: %s", exc)
+            await answer_ack(q)
             return
         if cfg.is_primary_group(chat_id_of(chat)) or cfg.is_infrastructure_chat(
             chat_id_of(chat)
         ):
-            try:
-                await q.answer()
-            except Exception as exc:
-                log.debug("Join decision infrastructure answer failed: %s", exc)
+            await answer_ack(q)
             return
         locale = await locale_for_update(ctx)
         try:
@@ -238,16 +232,31 @@ class ConnectionDecisionMixin:
             # group was already connected. Leaving then would drop a live
             # federation group while its database row stays active. Require a
             # still-pending request and a disconnected group before acting.
-            try:
-                pending = await db.groups_db.get_pending(chat_id_of(chat))
-                still_connected = await db.groups_db.is_connected(
-                    chat_id_of(chat), fresh=True
-                )
-            except Exception:
-                log.exception(
-                    "cancel guard lookup failed for chat %d", chat_id_of(chat)
+            # * The pending row and the connected state are independent
+            # * reads of the same chat; fetch them together.
+            pending_r, connected_r = await asyncio.gather(
+                db.groups_db.get_pending(chat_id_of(chat)),
+                db.groups_db.is_connected(chat_id_of(chat), fresh=True),
+                return_exceptions=True,
+            )
+            throw_if_cancelled((pending_r, connected_r))
+            guard_failure = next(
+                (
+                    result
+                    for result in (pending_r, connected_r)
+                    if isinstance(result, BaseException)
+                ),
+                None,
+            )
+            if guard_failure is not None:
+                log.error(
+                    "cancel guard lookup failed for chat %d: %s",
+                    chat_id_of(chat),
+                    guard_failure,
+                    exc_info=guard_failure,
                 )
                 return
+            pending, still_connected = pending_r, connected_r
             if pending is None or still_connected:
                 log.info(
                     "Ignoring stale connect cancel for chat=%d (pending=%s, connected=%s)",

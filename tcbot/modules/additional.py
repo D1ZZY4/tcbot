@@ -15,9 +15,6 @@ from tcbot.modules.helper.messages import answer_and_edit
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.utils.i18n import t
 
-__module_name__ = None
-
-
 # ─────────────────────── Additional Message ─────────────────────── #
 
 

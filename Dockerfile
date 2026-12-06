@@ -49,4 +49,10 @@ RUN useradd --system --create-home --uid 10001 tcbot \
     && chown -R tcbot:tcbot /app
 USER tcbot
 
+# * The slim image carries no curl or wget, so the check runs through the
+# * project interpreter. /health answers 503 while a dependency is degraded,
+# * which the exit code turns into an unhealthy container state.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD /app/.venv/bin/python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '5000') + '/health', timeout=4)" || exit 1
+
 CMD ["uv", "run", "--frozen", "--extra", "observability", "python", "-m", "tcbot"]

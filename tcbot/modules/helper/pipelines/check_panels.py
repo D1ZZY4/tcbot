@@ -217,12 +217,15 @@ class CheckProfileMixin:
         ]
         # * The assignment rows keep one fixed position so the card layout does
         # * not shift with role availability. A regular user has no assignment,
-        # * not a failed read, so the fallback must say so.
-        no_role = not role and not isinstance(r_role_meta, BaseException)
-        assignment_fallback = t(
-            "checking.profile.not_assigned" if no_role else "checking.profile.unknown",
-            locale,
-        )
+        # * a failed read is transient, and a known role without stored metadata
+        # * is simply not recorded; the three states get distinct labels.
+        if isinstance(r_role_meta, BaseException):
+            assignment_key = "checking.profile.unknown"
+        elif not role:
+            assignment_key = "checking.profile.not_assigned"
+        else:
+            assignment_key = "checking.profile.not_recorded"
+        assignment_fallback = t(assignment_key, locale)
         if role and role != "owner" and role_by_id:
             by_name = await db.users_cache.get_first_name(role_by_id, "")
             assigned_by = Safe(user_ref(role_by_id, by_name or unknown))
@@ -400,7 +403,7 @@ async def _ban_list_render(
     if not chunk:
         if count_failed or paged.fetch_failed:
             return "\n".join(
-                (heading, paragraph(t("checking.warns.db_fail", locale)))
+                (heading, paragraph(t("checking.shared.db_fail", locale)))
             ), check_back_markup(target_id, locale)
         body = t(
             f"checking.{key_prefix}.empty_body",
@@ -413,8 +416,6 @@ async def _ban_list_render(
             ),
         )
         parts = [heading, paragraph(body)]
-        if count_failed:
-            parts.append(caveat_footer(locale))
         return "\n".join(parts), check_back_markup(target_id, locale)
     headers: list[str | TableCell] = [
         table_cell(

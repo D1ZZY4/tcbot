@@ -43,6 +43,41 @@ log = get_logger(__name__)
 # ────────────────────────── Kick executor ───────────────────────── #
 
 
+async def _active_restriction_refusal(
+    target_id: int,
+    target_name: str,
+    locale: str,
+) -> str | None:
+    """Return the refusal when a kick would lift an active federation decision.
+
+    A kick is a ban followed by an unban, and ``channels.EditBanned`` replaces
+    the complete rights object. Kicking a banned or muted target would clear
+    that restriction in this chat, so the command must defer to the authorized
+    unban or unmute path. A failed read refuses as well: an unknown state must
+    not risk lifting a restriction.
+    """
+    ban_r, mute_r = await asyncio.gather(
+        db.bans_db.get_active_ban(target_id),
+        db.mutes_db.get_active_mute(target_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((ban_r, mute_r))
+    user = Safe(identity.display_ref(target_id, target_name, locale=locale))
+    if isinstance(ban_r, BaseException) or isinstance(mute_r, BaseException):
+        log.warning(
+            "Kick cross-state read failed for target=%d: ban=%s mute=%s",
+            target_id,
+            ban_r,
+            mute_r,
+        )
+        return t("kicking.error.cross_state_unavailable", locale, user=user)
+    if ban_r is not None:
+        return t("kicking.error.active_ban", locale, user=user)
+    if mute_r is not None:
+        return t("kicking.error.active_mute", locale, user=user)
+    return None
+
+
 async def execute_kick(
     ctx: Ctx,
     target_id: int,
@@ -82,6 +117,15 @@ async def execute_kick(
             msg,
             refusal,
             log_label="execute_kick rank-refusal",
+        )
+        return
+
+    cross_refusal = await _active_restriction_refusal(target_id, target_name, locale)
+    if cross_refusal is not None:
+        await reply_rich(
+            msg,
+            cross_refusal,
+            log_label="execute_kick cross-state refusal",
         )
         return
 
@@ -239,6 +283,26 @@ async def execute_kick(
                 log_label="execute_kick rank-refusal after demote",
             )
             return
+        # * A ban or mute can land during the proof, demote, or rank window.
+        # * Re-read at the mutation point so this kick cannot lift it.
+        cross_refusal = await _active_restriction_refusal(
+            target_id, target_name, locale
+        )
+        if cross_refusal is not None:
+            if kick_action_id is not None:
+                try:
+                    await db.kicks_db.mark_kick_failed(kick_action_id)
+                except Exception:
+                    log.exception(
+                        "Kick status ctx failed on cross-state refusal for action=%s",
+                        kick_action_id,
+                    )
+            await reply_rich(
+                msg,
+                cross_refusal,
+                log_label="execute_kick cross-state refusal after demote",
+            )
+            return
         ban_in_flight = True
         try:
             await asyncio.wait_for(
@@ -359,7 +423,11 @@ async def execute_kick(
                 ),
                 (
                     t("checking.ban_info.table.reason", locale, plain=True),
-                    t("common.outcome.reason", locale, reason=reason_text),
+                    t(
+                        "common.outcome.reason",
+                        locale,
+                        reason=replies.display_reason(reason_text, locale),
+                    ),
                 ),
                 (
                     t("common.outcome.result", locale, plain=True),
@@ -458,9 +526,7 @@ async def _exec_kick(ctx: Ctx) -> None:
     scope = flow_scope(ctx)
     target_id = scope.pop("kick_target_id", 0)
     target_name = scope.pop("kick_target_name", "")
-    reason_text = scope.pop(
-        "kick_reason", replies.no_reason(await locale_for_update(ctx), plain=True)
-    )
+    reason_text = scope.pop("kick_reason", "")
     proof_msgs = scope.pop("kick_proof_msgs", None)
     prompt_chat = scope.pop("kick_prompt_chat", None)
     prompt_id = scope.pop("kick_prompt_id", None)

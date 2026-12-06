@@ -6,9 +6,7 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper.messages import replies
 from tcbot.modules.helper.messages.audit_logs import (
-    LogBuilder,
     appeal_approved_edit,
     appeal_received_log,
     appeal_rejected_edit,
@@ -67,8 +65,9 @@ from tcbot.modules.helper.rich.link import (
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.rich.send_msg import send_text
 
+from . import replies
+
 __all__ = [
-    "LogBuilder",
     "about_msg",
     "about_section_labels",
     "about_section_msg",

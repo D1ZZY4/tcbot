@@ -53,42 +53,6 @@ def paged_drill_btn(
     return InlineKeyboardMarkup(rows)
 
 
-def stats_list_btn(
-    page: int,
-    total_pages: int,
-    n_items: int,
-    cb_prefix: str,
-    item_cb_prefix: str,
-    *,
-    extra_row: list[InlineKeyboardButton] | None = None,
-    item_ids: list[str] | None = None,
-    locale: str | None = None,
-) -> InlineKeyboardMarkup:
-    """Nav plus numbered detail buttons plus optional extra row plus back.
-
-    ``item_ids`` carries one stable entity ID per button so a list
-    mutation between render and tap cannot silently show another record.
-    Buttons without the segment keep working.
-    """
-
-    def _callback(i: int) -> str:
-        base = f"{item_cb_prefix}:{page}:{i}"
-        if item_ids is not None and i < len(item_ids):
-            return f"{base}:{item_ids[i]}"
-        return base
-
-    return paged_drill_btn(
-        [(str(i + 1), _callback(i)) for i in range(n_items)],
-        page=page,
-        total_pages=total_pages,
-        nav_prefix=cb_prefix,
-        back_callback="stats_main",
-        extra_rows=[extra_row] if extra_row is not None else None,
-        per_row=3,
-        locale=locale,
-    )
-
-
 def stats_list_nav_btn(
     page: int,
     total_pages: int,
@@ -152,44 +116,3 @@ def stats_search_row(locale: str | None = None) -> list[InlineKeyboardButton]:
             style=KeyboardButtonStyle.PRIMARY,
         ),
     ]
-
-
-def stats_search_results_btn(
-    n: int, locale: str | None = None, *, item_ids: list[str] | None = None
-) -> InlineKeyboardMarkup:
-    """Numbered search-result buttons plus New Search / Cancel row.
-
-    ``item_ids`` carries one stable ban ID per button; the detail handler
-    verifies it so a list mutation between render and tap cannot silently
-    show another ban. Buttons without the segment keep working.
-    """
-    num_btns = [
-        InlineKeyboardButton(
-            str(i + 1),
-            callback_data=(
-                f"stats_search_item:{i}:{item_ids[i]}"
-                if item_ids is not None and i < len(item_ids)
-                else f"stats_search_item:{i}"
-            ),
-            style=KeyboardButtonStyle.PRIMARY,
-        )
-        for i in range(n)
-    ]
-    rows: list[list[InlineKeyboardButton]] = [
-        num_btns[i : i + 3] for i in range(0, len(num_btns), 3)
-    ]
-    rows.append(
-        [
-            InlineKeyboardButton(
-                t("button.new_search", locale, plain=True),
-                callback_data="stats_bans_search",
-                style=KeyboardButtonStyle.PRIMARY,
-            ),
-            InlineKeyboardButton(
-                t("button.cancel", locale, plain=True),
-                callback_data="stats_search_cancel",
-                style=KeyboardButtonStyle.DANGER,
-            ),
-        ]
-    )
-    return InlineKeyboardMarkup(rows)

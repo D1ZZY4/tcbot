@@ -23,6 +23,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.rich.edit_msg import answer_alert
 from tcbot.utils.time_and_date import monotonic
 
 log = get_logger(__name__)
@@ -263,15 +264,12 @@ def ratelimiter[R](
                 wait = await _limiter.check(uid)
                 if wait:
                     if ctx.callback_query:
-                        try:
-                            await ctx.callback_query.answer(
-                                replies.rate_limit_text(
-                                    wait, await locale_for_update(ctx), plain=True
-                                ),
-                                show_alert=True,
-                            )
-                        except Exception as exc:
-                            log.debug("Callback rate-limit answer failed: %s", exc)
+                        await answer_alert(
+                            ctx.callback_query,
+                            replies.rate_limit_text(
+                                wait, await locale_for_update(ctx), plain=True
+                            ),
+                        )
                         return None
                     if ctx.effective_message:
                         # * A rich reply renders catalog markup; only the

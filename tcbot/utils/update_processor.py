@@ -20,6 +20,20 @@ if TYPE_CHECKING:
 _MAX_CONCURRENT_UPDATES: int = 64
 
 
+def _default_update_cap() -> int:
+    """Return the handler concurrency cap derived from the database pool.
+
+    Sixty-four handlers against a ten-connection pool only moves the queue
+    from the processor into pool acquisition waits. Sizing the cap from the
+    configured pool (two handlers per connection, floored at eight, capped
+    at the historical ceiling) keeps admission honest without a new setting.
+    """
+    from tcbot import cfg  # noqa: PLC0415
+
+    pool = cfg.db_pool_size + cfg.db_max_overflow
+    return min(_MAX_CONCURRENT_UPDATES, max(8, 2 * pool))
+
+
 @dataclass
 class _KeyLock:
     """A lock for one conversation key plus the number of queued waiters."""
@@ -58,11 +72,21 @@ class KeyedUpdateProcessor:
     parallel while one conversation stays ordered.
     """
 
-    def __init__(self, max_concurrent_updates: int = _MAX_CONCURRENT_UPDATES) -> None:
+    def __init__(self, max_concurrent_updates: int | None = None) -> None:
         """Create the processor with its per-key lock map."""
         self._locks: dict[tuple[int, int], _KeyLock] = {}
+        self._max_concurrent = (
+            _default_update_cap()
+            if max_concurrent_updates is None
+            else max(1, max_concurrent_updates)
+        )
         # * The global cap bounds the handlers that actually run.
-        self._global = asyncio.Semaphore(max_concurrent_updates)
+        self._global = asyncio.Semaphore(self._max_concurrent)
+
+    @property
+    def max_concurrent_updates(self) -> int:
+        """Return the global handler concurrency cap."""
+        return self._max_concurrent
 
     async def shutdown(self) -> None:
         """Release the per-key locks; nothing to clean up."""

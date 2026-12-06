@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper.rich.formats import divider, heading, paragraph
-from tcbot.modules.helper.rich.style import bold as rich_bold
+from tcbot.modules.helper import identity
+from tcbot.modules.helper.rich.formats import divider, page_title, paragraph
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import table
-from tcbot.utils.i18n import code, esc, link, safe_username, user_ref
+from tcbot.utils.i18n import bold, code, esc, link, safe_username, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time, utc_now
 
@@ -50,16 +50,19 @@ class LogBuilder:
     def __init__(self, title: str) -> None:
         """Start a new log message with the given title header.
 
-        The title is escaped by ``heading()`` so callers can pass raw config or
-        user-facing strings without breaking the rich markup sent to the log.
+        The title renders as the shared centered bold panel title followed
+        by a divider, like every other panel in the bot. ``page_title()``
+        escapes it, so callers can pass raw config or user-facing strings
+        without breaking the rich markup sent to the log.
         """
         self._items: list[tuple[str, str | list[str]]] = [
-            ("heading", heading(str(title)))
+            ("heading", page_title(str(title))),
+            ("divider", divider()),
         ]
 
     def detail_field(self, label: str, rendered: str) -> LogBuilder:
         """Append a trusted rich value under ``label`` as one table row."""
-        self._items.append(("row", [rich_bold(label), rendered]))
+        self._items.append(("row", [bold(label), rendered]))
         return self
 
     def field(
@@ -184,7 +187,7 @@ def ban_log(
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
-        .field("Reason", reason)
+        .field("Reason", reason or "No reason provided")
         .section()
         .date(timestamp, label="Commit")
         .build()
@@ -213,7 +216,7 @@ def ban_update_log(
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
-        .field("Reason", reason)
+        .field("Reason", reason or "No reason provided")
         .section()
         .date(original_ts, label="Commit")
         .date(label="Update")
@@ -247,11 +250,11 @@ def proof_caption_new(
     """Render the initial proof metadata as a rich table below the slideshow."""
     return _proof_table(
         [
-            [rich_bold("User ID"), code(str(target_id))],
-            [rich_bold("Admin"), esc(admin_fname)],
-            [rich_bold("Admin ID"), code(str(admin_id))],
-            [rich_bold("Commit date"), fmt_date(timestamp)],
-            [rich_bold("Commit time"), f"{fmt_time(timestamp)} UTC"],
+            [bold("User ID"), code(str(target_id))],
+            [bold("Admin"), esc(identity.display_label(admin_fname))],
+            [bold("Admin ID"), code(str(admin_id))],
+            [bold("Commit date"), fmt_date(timestamp)],
+            [bold("Commit time"), f"{fmt_time(timestamp)} UTC"],
         ]
     )
 
@@ -265,19 +268,19 @@ def proof_caption_update(
 ) -> str:
     """Render replacement proof metadata as a rich table."""
     rows = [
-        [rich_bold("User ID"), code(str(target_id))],
-        [rich_bold("Admin"), esc(admin_fname)],
-        [rich_bold("Admin ID"), code(str(admin_id))],
+        [bold("User ID"), code(str(target_id))],
+        [bold("Admin"), esc(identity.display_label(admin_fname))],
+        [bold("Admin ID"), code(str(admin_id))],
     ]
     if prev_proof_lnk:
-        rows.append([rich_bold("Previous proof"), link("View", prev_proof_lnk)])
+        rows.append([bold("Previous proof"), link("View", prev_proof_lnk)])
     updated_at = utc_now()
     rows.extend(
         [
-            [rich_bold("Commit date"), fmt_date(original_ts)],
-            [rich_bold("Commit time"), f"{fmt_time(original_ts)} UTC"],
-            [rich_bold("Update date"), fmt_date(updated_at)],
-            [rich_bold("Update time"), f"{fmt_time(updated_at)} UTC"],
+            [bold("Commit date"), fmt_date(original_ts)],
+            [bold("Commit time"), f"{fmt_time(original_ts)} UTC"],
+            [bold("Update date"), fmt_date(updated_at)],
+            [bold("Update time"), f"{fmt_time(updated_at)} UTC"],
         ]
     )
     return _proof_table(rows)
@@ -298,7 +301,7 @@ def mute_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason)
+        .field("Reason", reason or "No reason provided")
         .field("Duration", duration_str)
         .section()
         .date()
@@ -341,7 +344,7 @@ def kick_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason)
+        .field("Reason", reason or "No reason provided")
         .field("Group", chat_title)
         .code_field("Group ID", chat_id)
         .section()
@@ -393,7 +396,7 @@ def warn_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason)
+        .field("Reason", reason or "No reason provided")
         .field("Warnings", f"{count}/{warn_limit}")
         .field("Group", chat_title)
         .code_field("Group ID", chat_id)
@@ -543,7 +546,7 @@ def _appeal_decision_edit(
         # * of escaping twice like the default field() does.
         .field("Submitted date", submitted_date, escape=False)
         .field("Submitted time", submitted_time, escape=False)
-        .detail_field(decision_label, user_ref(admin_id, admin_fname))
+        .mention_field(decision_label, admin_id, admin_fname)
         .code_field(f"{decision_label} ID", admin_id)
         .date(label=timestamp_label)
         .build()
@@ -719,9 +722,10 @@ def promote_request_log(
         .code_field("Request ID", request_id)
     )
     if decision and decided_by_id is not None:
-        builder.section().detail_field(
+        builder.section().mention_field(
             decision,
-            user_ref(decided_by_id, decided_by_fname or "Unknown user"),
+            decided_by_id,
+            decided_by_fname or "",
         ).code_field(f"{decision} ID", decided_by_id)
     return builder.date(requested_at).build()
 

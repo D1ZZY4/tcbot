@@ -24,7 +24,7 @@ from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich_result, safe_edit
-from tcbot.modules.helper.rich.formats import divider, heading
+from tcbot.modules.helper.rich.formats import divider, heading, page_title
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
@@ -596,7 +596,7 @@ def _render_result(
         ]
     )
     return (
-        f"{heading(t('netspeed.result.title', locale, plain=True), 2)}\n"
+        f"{page_title(t('netspeed.result.title', locale, plain=True))}\n"
         f"{divider()}\n"
         f"{table(headers, measurements, compact=True, striped=True)}\n"
         f"{divider()}\n"

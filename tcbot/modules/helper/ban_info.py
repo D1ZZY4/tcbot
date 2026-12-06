@@ -11,18 +11,19 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.messages import message_link
 from tcbot.modules.helper.rich.formats import (
     centered_text,
+    divider,
     footer,
     highlight,
     page_title,
     quote,
 )
-from tcbot.modules.helper.rich.style import bold, italic
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import code, t, user_ref
+from tcbot.utils.i18n import bold, code, italic, t, user_ref
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
@@ -88,8 +89,6 @@ async def build_ban_detail(
         throw_if_cancelled((r_target, r_admin))
         target_fname = r_target[0] if not isinstance(r_target, BaseException) else ""
         target_uname = r_target[1] if not isinstance(r_target, BaseException) else None
-        # * Outage fallback stays locale-neutral: the numeric ID renders
-        # * the same in every language instead of a hardcoded word.
         admin_fname = r_admin[0] if not isinstance(r_admin, BaseException) else ""
         admin_uname = r_admin[1] if not isinstance(r_admin, BaseException) else None
     else:
@@ -109,21 +108,23 @@ async def build_ban_detail(
 
     # * The table already has a "User" / "Banned by" label, so the cell is the
     # * rich mention button itself and the value never repeats its own label.
-    unknown = t("common.action.unknown_user", locale, plain=True)
+    # * A caller-provided numeric fallback is an ID, not a name.
+    target_label = identity.display_label(target_fname, locale)
+    admin_label = identity.display_label(admin_fname, locale)
 
     def label(key: str) -> str:
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     identity_rows = [
-        [label("user"), user_ref(uid, target_fname or unknown, target_uname)],
+        [label("user"), user_ref(uid, target_label, target_uname)],
         [label("user_id"), code(str(uid))],
-        [label("banned_by"), user_ref(aid, admin_fname or unknown, admin_uname)],
+        [label("banned_by"), user_ref(aid, admin_label, admin_uname)],
         [label("admin_id"), code(str(aid))],
     ]
     reason = ban.get("reason", None)
     reason_block = quote(
         italic(reason) if reason else t("checking.events.no_reason", locale),
-        author=admin_fname or unknown,
+        author=admin_label,
     )
     notes_rows = [
         [label("ban_id"), code(ban.get("ban_id", ""))],
@@ -137,6 +138,7 @@ async def build_ban_detail(
                 t("checking.ban_info.title", locale, plain=True),
                 community=cfg.community_name,
             ),
+            divider(),
             table(
                 [],
                 identity_rows,
@@ -199,15 +201,19 @@ async def build_ban_summary(
     proof_link = ban_proof_link(ban)
     date_str = ban_date_text(ban, locale)
     time_str = ban_time_text(ban, locale)
-    unknown = t("common.action.unknown_user", locale, plain=True)
+    # * The names arrive from the caller. A numeric or legacy placeholder is
+    # * still an ID, so it must not become the mention label or the quote
+    # * author.
+    user_label = identity.display_label(user_fname, locale)
+    admin_label = identity.display_label(admin_fname, locale)
 
     def label(key: str) -> str:
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     rows = [
-        [label("user"), user_ref(user_id, user_fname or unknown, user_uname)],
+        [label("user"), user_ref(user_id, user_label, user_uname)],
         [label("user_id"), code(str(user_id))],
-        [label("banned_by"), user_ref(aid, admin_fname or unknown, admin_uname)],
+        [label("banned_by"), user_ref(aid, admin_label, admin_uname)],
         [label("ban_id"), code(ban.get("ban_id", ""))],
         [label("date"), date_str],
         [label("time"), time_str],
@@ -215,7 +221,7 @@ async def build_ban_summary(
     reason = ban.get("reason", None)
     reason_block = quote(
         italic(reason) if reason else t("checking.events.no_reason", locale),
-        author=admin_fname or unknown,
+        author=admin_label,
     )
     text = "\n".join(
         (
@@ -223,6 +229,7 @@ async def build_ban_summary(
                 t("checking.checkme.status_title", locale, plain=True),
                 community=cfg.community_name,
             ),
+            divider(),
             centered_text(
                 highlight(t("checking.checkme.banned_badge", locale, plain=True)),
                 raw=True,

@@ -16,13 +16,15 @@ from tcbot.modules.helper.messages import (
     about_section_msg,
     answer_and_edit,
 )
-from tcbot.modules.helper.rich.edit_msg import callback_text_of
-from tcbot.utils.i18n import t
-
-__module_name__ = None
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    answer_alert,
+    callback_text_of,
+)
+from tcbot.utils.i18n import DEFAULT_LOCALE, t
 
 _SECTION_PREFIX = "about_section_"
-_SECTION_COUNT = len(about_section_labels("en-US"))
+_SECTION_COUNT = len(about_section_labels(DEFAULT_LOCALE))
 
 
 # ──────────────────────── Callback Handler ────────────────────────
@@ -53,19 +55,17 @@ async def on_about_section(ctx: Ctx) -> None:
         return
     data = callback_text_of(q)
     if not data:
-        await q.answer()
+        await answer_ack(q)
         return
 
     locale = await locale_for_update(ctx)
     try:
         idx = int(data[len(_SECTION_PREFIX) :])
     except ValueError:
-        await q.answer(
-            t("about.error.invalid_section", locale, plain=True), show_alert=True
-        )
+        await answer_alert(q, t("about.error.invalid_section", locale, plain=True))
         return
     if idx < 0 or idx >= _SECTION_COUNT:
-        await q.answer(t("about.error.not_found", locale, plain=True), show_alert=True)
+        await answer_alert(q, t("about.error.not_found", locale, plain=True))
         return
 
     await answer_and_edit(

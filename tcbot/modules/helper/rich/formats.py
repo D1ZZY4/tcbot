@@ -11,13 +11,21 @@ where a helper explicitly documents it.
 
 from __future__ import annotations
 
-import re
-
 from tcbot.modules.helper.rich.style import bold, esc
 from tcbot.modules.helper.rich.table import table, table_cell
 
-# * Kurigram's date-time entity accepts exactly this format alphabet.
-_TIME_FORMAT_RE = re.compile(r"r|w?[dD]?[tT]?")
+# * Kurigram's date-time entity accepts these format letters in any order:
+# * relative, weekday, day, long day, time, and long time. "r" stands alone.
+_TIME_FORMAT_LETTERS: frozenset[str] = frozenset("wdDtT")
+
+
+def _valid_time_format(fmt: str) -> bool:
+    """Return True when ``fmt`` is a format Telegram's date-time entity accepts."""
+    if not fmt:
+        return False
+    if fmt == "r":
+        return True
+    return "r" not in fmt and set(fmt) <= _TIME_FORMAT_LETTERS
 
 
 def centered_text(text: object, *, raw: bool = False) -> str:
@@ -138,7 +146,7 @@ def time_tag(unix: int, fmt: str, label: object) -> str:
     An invalid ``fmt`` is rejected here rather than shipping markup Telegram
     cannot parse. Numeric attributes are escaped as well.
     """
-    if not _TIME_FORMAT_RE.fullmatch(fmt):
+    if not _valid_time_format(fmt):
         raise ValueError(f"Invalid rich date-time format: {fmt!r}")
     return f'<tg-time unix="{esc(unix)}" format="{esc(fmt)}">{esc(label)}</tg-time>'
 

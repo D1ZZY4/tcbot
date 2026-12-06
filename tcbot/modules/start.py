@@ -26,7 +26,8 @@ from tcbot.modules.helper.messages import (
     reply_rich,
     safe_edit_cb,
 )
-from tcbot.modules.helper.rich.formats import heading, highlight, quote
+from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.formats import highlight, page_title, quote
 from tcbot.modules.helper.rich.list import bullet_list
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, divider, esc, italic, t
@@ -35,8 +36,6 @@ from tcbot.utils.prefixes import build_prefixed_filters
 
 log = get_logger(__name__)
 
-
-__module_name__ = None
 
 # ────────────────────────── Start Message ───────────────────────── #
 
@@ -57,7 +56,7 @@ def _start_blocks(botname: str, locale: str | None, *, private: bool) -> str:
         intro_key = "start.group.intro"
         hint_key = "start.group.hint"
         body_key = "start.group.body"
-    title = heading(t(title_key, locale, botname=botname, plain=True))
+    title = page_title(t(title_key, locale, botname=botname, plain=True))
     intro = quote(esc(t(intro_key, locale, community=cfg.community_name, plain=True)))
     fragments: dict[str, Any] = {
         "title": Safe(title),
@@ -189,9 +188,9 @@ async def on_back_to_start(ctx: Ctx) -> None:
 async def _show_groups(q: CallbackQuery, ctx: Ctx, *, detailed: bool) -> None:
     """Shared renderer for all group-menu callbacks."""
     locale = await locale_for_update(ctx)
-    # * q.answer() and active_groups() are independent; run in parallel.
+    # * The acknowledgement and active_groups() are independent; run in parallel.
     answer_r, groups_r = await asyncio.gather(
-        q.answer(), db.groups_db.active_groups(), return_exceptions=True
+        answer_ack(q), db.groups_db.active_groups(), return_exceptions=True
     )
     throw_if_cancelled((answer_r, groups_r))
     if isinstance(groups_r, BaseException):
@@ -266,7 +265,7 @@ async def on_close(ctx: Ctx) -> None:
     q = ctx.callback_query
     if q is None:
         return
-    await q.answer()
+    await answer_ack(q)
     try:
         if q.message is not None:
             chat = getattr(q.message, "chat", None)

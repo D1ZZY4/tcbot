@@ -16,12 +16,14 @@ from pyrogram.types import CallbackQuery, User
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import guards, messages
+from tcbot.modules.helper import guards, identity, messages
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
 from tcbot.modules.helper.messages import (
     answer_ack,
+    answer_alert,
     cb_error_edit,
+    replies,
     safe_edit_cb,
     safe_edit_message,
     send_log,
@@ -30,7 +32,7 @@ from tcbot.modules.helper.messages import (
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.rich.edit_msg import callback_text_of
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, esc, t, user_ref
+from tcbot.utils.i18n import Safe, code, esc, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
@@ -96,13 +98,7 @@ async def _answer_review(
     the optional placeholder of the refusal copy; templates that do not use
     it ignore the value.
     """
-    try:
-        await q.answer(
-            t(key, locale, role=esc(role) if role else "", plain=True),
-            show_alert=True,
-        )
-    except Exception as exc:
-        log.debug("Appeal review answer failed for %s: %s", key, exc)
+    await answer_alert(q, t(key, locale, role=esc(role) if role else "", plain=True))
 
 
 async def _decision_role_still_valid(
@@ -141,11 +137,11 @@ async def _decision_role_still_valid(
             role,
             target_role,
         )
-        await _answer_review(
+        await answer_alert(
             q,
-            locale,
-            "common.refuse.outranked",
-            role=db.users_roles.role_label(target_role),
+            replies.refuse_outranked(
+                db.users_roles.role_label(target_role), locale, plain=True
+            ),
         )
         return False
     return True
@@ -208,15 +204,19 @@ class ApproveMixin:
         Every early return means no decision was reached, so the caller
         hands the review slot back instead of leaving a dead card.
         """
-        locale = await locale_for_update(ctx)
         # * The target name is resolved alongside the role so the demote audit
-        # * log records the real name instead of the raw ID.
-        role_result, name_result = await asyncio.gather(
+        # * log records the real name instead of the raw ID; the render
+        # * locale is independent of both reads and joins the same gather.
+        locale_r, role_result, name_result = await asyncio.gather(
+            locale_for_update(ctx),
             db.users_roles.get_effective_role(target_id, fresh=True),
             db.users_cache.get_first_name(target_id, str(target_id)),
             return_exceptions=True,
         )
-        throw_if_cancelled((role_result, name_result))
+        throw_if_cancelled((locale_r, role_result, name_result))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
         target_fname = (
             str(target_id) if isinstance(name_result, BaseException) else name_result
         )
@@ -244,18 +244,18 @@ class ApproveMixin:
                 target_id,
                 target_role,
             )
-            await _answer_review(
+            await answer_alert(
                 q,
-                locale,
-                "common.refuse.outranked",
-                role=db.users_roles.role_label(target_role),
+                replies.refuse_outranked(
+                    db.users_roles.role_label(target_role), locale, plain=True
+                ),
             )
             return False
         try:
             groups = await db.groups_db.active_groups()
         except Exception:
             log.exception("approve_appeal: groups fetch failed for user=%d", target_id)
-            await _answer_review(q, locale, "common.err.groups_load_failed")
+            await answer_alert(q, replies.err_groups_load_failed(locale, plain=True))
             return False
         groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,))
         chat_ids = [
@@ -283,11 +283,11 @@ class ApproveMixin:
                 admin.id,
                 target_id,
             )
-            await _answer_review(
+            await answer_alert(
                 q,
-                locale,
-                "common.refuse.outranked",
-                role=db.users_roles.role_label(live_target_role),
+                replies.refuse_outranked(
+                    db.users_roles.role_label(live_target_role), locale, plain=True
+                ),
             )
             return False
         target_role = live_target_role
@@ -400,7 +400,14 @@ class ApproveMixin:
                 t(
                     "appeals.decision.approve_card",
                     locale,
-                    admin=Safe(user_ref(admin.id, display_name(admin))),
+                    admin=Safe(
+                        identity.display_ref(
+                            admin.id,
+                            display_name(admin),
+                            getattr(admin, "username", None),
+                            locale,
+                        )
+                    ),
                 ),
                 # * An empty markup is sent explicitly: omitting it leaves the
                 # * old Approve/Reject buttons on a card that is already decided.
@@ -512,11 +519,11 @@ class RejectMixin:
                 target_id,
                 role_r,
             )
-            await _answer_review(
+            await answer_alert(
                 q,
-                staff_locale,
-                "common.refuse.outranked",
-                role=db.users_roles.role_label(role_r),
+                replies.refuse_outranked(
+                    db.users_roles.role_label(role_r), staff_locale, plain=True
+                ),
             )
             return False
         if not await _decision_role_still_valid(
@@ -557,7 +564,14 @@ class RejectMixin:
                 t(
                     "appeals.decision.reject_card",
                     staff_locale,
-                    admin=Safe(user_ref(admin.id, display_name(admin))),
+                    admin=Safe(
+                        identity.display_ref(
+                            admin.id,
+                            display_name(admin),
+                            getattr(admin, "username", None),
+                            staff_locale,
+                        )
+                    ),
                 ),
                 clear_markup=True,
             ),
@@ -624,7 +638,7 @@ class AppealReviewMixin(AppealVerdictsMixin):
         admin = ctx.effective_user
         if admin is None:
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("Appeal decision answer failed with no user: %s", exc)
             return
@@ -632,7 +646,7 @@ class AppealReviewMixin(AppealVerdictsMixin):
         data = callback_text_of(q)
         if not data or not data.startswith(("appeal_approve_", "appeal_reject_")):
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("Appeal decision answer failed for unknown data: %s", exc)
             return
@@ -662,9 +676,8 @@ class AppealReviewMixin(AppealVerdictsMixin):
         if not ban_id:
             log.warning("Appeal decision payload malformed: %r", data)
             try:
-                await q.answer(
-                    t("appeals.review.stale_card", locale, plain=True),
-                    show_alert=True,
+                await answer_alert(
+                    q, t("appeals.review.stale_card", locale, plain=True)
                 )
             except Exception as exc:
                 log.debug("Appeal malformed-payload answer failed: %s", exc)
@@ -683,18 +696,16 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 "Appeal review role lookup failed for %d: %s", admin.id, role_result
             )
             try:
-                await q.answer(
-                    t("appeals.review.role_lookup", locale, plain=True),
-                    show_alert=True,
+                await answer_alert(
+                    q, t("appeals.review.role_lookup", locale, plain=True)
                 )
             except Exception as exc:
                 log.debug("Appeal role-lookup answer failed: %s", exc)
             return
         if role_result not in db.users_roles.OWNER_ADMIN_ROLES:
             try:
-                await q.answer(
-                    t("appeals.review.not_authorized", locale, plain=True),
-                    show_alert=True,
+                await answer_alert(
+                    q, t("appeals.review.not_authorized", locale, plain=True)
                 )
             except Exception as exc:
                 log.debug("Appeal not-authorized answer failed: %s", exc)
@@ -707,10 +718,7 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 exc_info=ban_result,
             )
             try:
-                await q.answer(
-                    t("appeals.review.db_retry", locale, plain=True),
-                    show_alert=True,
-                )
+                await answer_alert(q, t("appeals.review.db_retry", locale, plain=True))
             except Exception as exc:
                 log.debug("Appeal ban-retry answer failed: %s", exc)
             return
@@ -781,14 +789,14 @@ class AppealReviewMixin(AppealVerdictsMixin):
             review_ts, ban.get("actor_user_id") or 0, admin.id
         ):
             try:
-                await q.answer(
+                await answer_alert(
+                    q,
                     t(
                         "appeals.review.review_locked",
                         locale,
                         hours=LOCK_HOURS,
                         plain=True,
                     ),
-                    show_alert=True,
                 )
             except Exception as exc:
                 log.debug("Appeal review-locked answer failed: %s", exc)
@@ -797,9 +805,8 @@ class AppealReviewMixin(AppealVerdictsMixin):
         # ! CRITICAL: A banned user who gains staff must never judge their own appeal.
         if admin.id == target_id:
             try:
-                await q.answer(
-                    t("appeals.review.not_authorized", locale, plain=True),
-                    show_alert=True,
+                await answer_alert(
+                    q, t("appeals.review.not_authorized", locale, plain=True)
                 )
             except Exception as exc:
                 log.debug("Appeal self-review answer failed: %s", exc)
@@ -815,18 +822,14 @@ class AppealReviewMixin(AppealVerdictsMixin):
         except Exception:
             log.exception("claim_appeal_decision failed for ban %s", ban_id)
             try:
-                await q.answer(
-                    t("appeals.review.db_retry", locale, plain=True),
-                    show_alert=True,
-                )
+                await answer_alert(q, t("appeals.review.db_retry", locale, plain=True))
             except Exception as exc:
                 log.debug("Appeal claim-fail answer failed: %s", exc)
             return
         if not claimed:
             try:
-                await q.answer(
-                    t("appeals.review.already_resolved", locale, plain=True),
-                    show_alert=True,
+                await answer_alert(
+                    q, t("appeals.review.already_resolved", locale, plain=True)
                 )
             except Exception as exc:
                 log.debug("Appeal claim-loser answer failed: %s", exc)

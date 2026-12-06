@@ -9,12 +9,13 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 
 from tcbot import cfg
 from tcbot.database.base import (
+    moderation_actions,
     permission_definitions,
     role_assignments,
     role_definitions,
@@ -667,6 +668,26 @@ async def _assign_role_in_session(
     # * The assignment references both accounts. A target the member
     # * cache has never seen must not fail the promotion on a foreign key.
     await ensure_users(sess, user_id, assigned_by)
+    # ! CRITICAL: the banned-target gate is a read in the caller, so a ban
+    # ! that commits after that read could otherwise grant rank to a banned
+    # ! user. Re-read the active community ban inside the same transaction
+    # ! that writes the role; the same rule now holds at the database boundary.
+    active_ban = await sess.execute(
+        select(moderation_actions.c.id)
+        .where(
+            moderation_actions.c.target_user_id == user_id,
+            moderation_actions.c.action_type == "ban",
+            moderation_actions.c.scope_type == "community",
+            moderation_actions.c.status == "active",
+            or_(
+                moderation_actions.c.expires_at.is_(None),
+                moderation_actions.c.expires_at > func.now(),
+            ),
+        )
+        .limit(1)
+    )
+    if active_ban.first() is not None:
+        raise ValueError("an actively banned target cannot hold a federation role")
     # ! CRITICAL: never revoke the owner assignment here. Only
     # ! set_owner replaces the Owner; a grant that targeted the owner
     # ! must fail the active-user uniqueness rule instead of leaving the

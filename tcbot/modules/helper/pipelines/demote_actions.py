@@ -253,6 +253,8 @@ async def demote_before_enforcement(
     """
     try:
         target_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception(
             "Pre-%s role lookup failed for target %d; proceeding anyway",
@@ -283,6 +285,8 @@ async def demote_before_enforcement(
             executor_role = await db.users_roles.get_effective_role(
                 executor_id, fresh=True
             )
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception(
                 "Pre-%s executor role lookup failed for %d; refusing the demote",
@@ -309,6 +313,8 @@ async def demote_before_enforcement(
             executor_fname,
             trigger=trigger,
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception(
             "Demote before %s fan-out failed for target %d (role=%s); proceeding anyway",
@@ -324,6 +330,8 @@ async def demote_before_enforcement(
         # * staff role must not be logged as removed.
         try:
             live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception(
                 "Live role re-read failed after no-op demote for target=%d", target_id

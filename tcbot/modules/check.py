@@ -76,31 +76,37 @@ async def _ban_id_from_query(q: CallbackQuery) -> str | None:
     """Parse the ban id from checkme callback data, answering on malformed taps."""
     args = callback_args(q, 2)
     if args is None:
-        await q.answer()
+        await answer_ack(q)
         return None
     return args[0]
 
 
-async def _load_ban_for_callback(
-    q: CallbackQuery, ban_id: str, locale: str | None, *, log_label: str
-) -> BanDoc | None:
-    """Fetch the ban record of a callback, alerting on a failed read.
+async def _fetch_ban_for_callback(
+    q: CallbackQuery, ban_id: str, ctx: Ctx, *, log_label: str
+) -> tuple[str, BanDoc | None]:
+    """Resolve the render locale and fetch the ban record together.
 
-    Returns the record, or ``None`` after a retry alert when the read failed
-    (the live card stays untouched so the appeal button remains actionable).
-    The caller answers the query before it edits on the success path: an
-    early ack here would make the retry alert impossible to show.
-    Cancellation always propagates.
+    The locale read and the ban fetch are independent, so they run in one
+    gather. A failed ban read answers with the retry alert in the resolved
+    locale and returns ``None`` (the live card stays untouched so the
+    appeal button remains actionable); the caller answers the query
+    before it edits on the success path, because an early ack would make
+    the retry alert impossible to show. Cancellation always propagates.
     """
-    try:
-        ban = await db.bans_db.get_ban(ban_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.warning("%s ban lookup failed for %s: %s", log_label, ban_id, exc)
+    locale_r, ban_r = await asyncio.gather(
+        locale_for_update(ctx),
+        db.bans_db.get_ban(ban_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, ban_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if isinstance(ban_r, BaseException):
+        log.warning("%s ban lookup failed for %s: %s", log_label, ban_id, ban_r)
         await answer_alert(q, t("checking.error.status_retry", locale, plain=True))
-        return None
-    return ban
+        return locale, None
+    return locale, ban_r
 
 
 @decorators.ratelimiter(decorators.THROTTLE_READ)
@@ -246,9 +252,9 @@ async def on_checkme_detail(ctx: Ctx) -> None:
     ban_id = await _ban_id_from_query(q)
     if ban_id is None:
         return
-    locale = await locale_for_update(ctx)
-
-    ban = await _load_ban_for_callback(q, ban_id, locale, log_label="checkme_detail")
+    locale, ban = await _fetch_ban_for_callback(
+        q, ban_id, ctx, log_label="checkme_detail"
+    )
     if ban is None:
         return
     # * Crafted taps on another user's card must not render it.
@@ -291,9 +297,9 @@ async def on_checkme_back(ctx: Ctx) -> None:
     ban_id = await _ban_id_from_query(q)
     if ban_id is None:
         return
-    locale = await locale_for_update(ctx)
-
-    ban = await _load_ban_for_callback(q, ban_id, locale, log_label="checkme_back")
+    locale, ban = await _fetch_ban_for_callback(
+        q, ban_id, ctx, log_label="checkme_back"
+    )
     if ban is None:
         return
     if ban.get("target_user_id", 0) != q.from_user.id:
@@ -395,7 +401,7 @@ async def on_check_main(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 2)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     target_id = numbers[0]
     tapper = ctx.effective_user
@@ -430,7 +436,7 @@ async def _render_paged_list(
         return
     numbers = callback_numbers(q, 3)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     target_id, page = numbers
     locale = await locale_for_update(ctx)
@@ -453,12 +459,12 @@ async def on_check_ban_item(ctx: Ctx) -> None:
         return
     args = callback_args(q, 3)
     if args is None:
-        await q.answer()
+        await answer_ack(q)
         return
     try:
         target_id = int(args[0])
     except ValueError:
-        await q.answer()
+        await answer_ack(q)
         return
     ban_id = args[1]
     locale = await locale_for_update(ctx)
@@ -474,7 +480,7 @@ async def on_check_warns(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 2)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     target_id = numbers[0]
     locale = await locale_for_update(ctx)
@@ -490,7 +496,7 @@ async def on_check_warn_chat(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 4)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     target_id, chat_id, page = numbers
     locale = await locale_for_update(ctx)

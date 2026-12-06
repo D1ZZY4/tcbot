@@ -198,6 +198,10 @@ async def _mention_triples(
             doc.get("username"),
             doc.get("last_name"),
         ]
+        # * The loop below has no await points, so no invalidation can land
+        # * between the snapshot above and these puts; the snapshot covers
+        # * the read window, and each put's own revision bump must not
+        # * disqualify the rows that follow it.
         if publish:
             user_mention_cache.put(uid, triple)
         result[uid] = triple

@@ -94,6 +94,20 @@ class _HealthPayload(msgspec.Struct):
     ts: str
 
 
+def _probe[T](name: str, probe: Callable[[], T], *, fallback: T) -> T:
+    """Run one health probe; a raising probe counts as its fallback value.
+
+    The endpoint contract is a JSON verdict plus a status code. One broken
+    probe must not replace that with Flask's HTML 500 page, which an uptime
+    monitor cannot distinguish from a routing failure.
+    """
+    try:
+        return probe()
+    except Exception as exc:
+        log.debug("Health probe %s failed: %s", name, exc)
+        return fallback
+
+
 @_app.route("/health")
 def health() -> tuple[str, int, dict[str, str]]:
     """Detailed health status as JSON: database, redis, scheduler, timestamp.
@@ -102,14 +116,16 @@ def health() -> tuple[str, int, dict[str, str]]:
     The database and scheduler state reflect the last-known connection status
     established during startup; no live pings are issued (those require async).
     """
-    database_ok = db_engine.is_connected()
-    scheduler_ok = sched_mod.is_ready()
+    database_ok = _probe("database", db_engine.is_connected, fallback=False)
+    scheduler_ok = _probe("scheduler", sched_mod.is_ready, fallback=False)
 
     # * is_connected() is a sticky startup flag (never cleared on partition),
     # * so AND it with the live circuit state: after 5 consecutive DB failures
     # * the database breaker opens and the field must read error, matching the
     # * overall verdict below.
-    db_state = _cb.postgres.peek_state()
+    db_state = _probe(
+        "circuit_database", _cb.postgres.peek_state, fallback=CircuitState.OPEN
+    )
     # * Circuit must be fully CLOSED for the DB to count healthy: HALF_OPEN
     # * (recovery probe pending or timed out) is a degraded state, and OPEN
     # * is a hard failure. peek_state() reads without transitioning, so an
@@ -120,7 +136,7 @@ def health() -> tuple[str, int, dict[str, str]]:
     if not cfg.redis_url:
         redis_status = "disabled"
     else:
-        redis_liveness = redis_client.liveness()
+        redis_liveness = _probe("redis", redis_client.liveness, fallback=None)
         redis_status = (
             "ok"
             if redis_liveness is True
@@ -129,9 +145,11 @@ def health() -> tuple[str, int, dict[str, str]]:
             else "unknown"
         )
 
-    tg_state = _cb.telegram.peek_state()
+    tg_state = _probe(
+        "circuit_telegram", _cb.telegram.peek_state, fallback=CircuitState.OPEN
+    )
     polling_ok = _polling_active
-    mtproto_ok = db_mtproto.is_available()
+    mtproto_ok = _probe("mtproto", db_mtproto.is_available, fallback=False)
 
     # * Both circuits must be fully CLOSED for their subsystem to count
     # * healthy: HALF_OPEN (recovery probe pending or timed out) is degraded
@@ -190,13 +208,23 @@ def start_keepalive() -> None:
     only surface as a thread traceback while the bot runs on headless
     (no health checks). Fail fast at startup instead.
     """
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # * Resolve the bind address first so the probe uses the same address
+    # * family Werkzeug will: an AF_INET-only probe would refuse a valid
+    # * IPv6 bind host before the server ever starts.
+    try:
+        infos = socket.getaddrinfo(cfg.bind_host, cfg.port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise RuntimeError(
+            f"Keep-alive bind host {cfg.bind_host!r} does not resolve: {exc}"
+        ) from exc
+    family, _type, _proto, _canonname, sockaddr = infos[0]
+    probe = socket.socket(family, socket.SOCK_STREAM)
     try:
         # * Werkzeug binds with SO_REUSEADDR. Without it the probe fails on a
         # * port left in TIME_WAIT by a restart even though the real bind
         # * would have succeeded, aborting bot startup for no real conflict.
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind((cfg.bind_host, cfg.port))
+        probe.bind(sockaddr)
     except OSError as exc:
         raise RuntimeError(f"Keep-alive port {cfg.port} is unavailable: {exc}") from exc
     finally:

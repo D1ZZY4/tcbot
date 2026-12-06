@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from tcbot.modules.helper.rich.style import esc
+from tcbot.modules.helper.rich.style import ALIGNMENTS, esc
 
 _STYLES = {
     "default": "",
@@ -28,11 +28,6 @@ _STYLES = {
     "green": "success",
     "red": "danger",
 }
-
-# * The Bot API defines exactly these three horizontal alignments for a rich
-# * button row. There is no full-width attribute; a single-button row is the
-# * supported way to give one button a whole row.
-_ALIGNMENTS = frozenset({"left", "center", "right"})
 
 # * Bot API style names accepted from a Kurigram inline keyboard button.
 _RICH_BUTTON_STYLES = frozenset({"primary", "success", "danger", "link"})
@@ -299,7 +294,7 @@ def button_row(buttons: list[str], *, align: str | None = None) -> str:
     """
     if not 1 <= len(buttons) <= 8:
         raise ValueError("A rich button row holds 1-8 buttons")
-    value = align if align in _ALIGNMENTS else None
+    value = align if align in ALIGNMENTS else None
     attr = f' align="{value}"' if value else ""
     return f"<tg-button-row{attr}>" + "".join(buttons) + "</tg-button-row>"
 

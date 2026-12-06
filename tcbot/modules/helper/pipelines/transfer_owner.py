@@ -21,7 +21,7 @@ from tcbot.modules.helper.messages import (
 )
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import parse_cmd_args
 
@@ -244,7 +244,9 @@ async def execute_transfer(ctx: Ctx) -> None:
     transfer_note = t(
         "admins.transfer.done",
         locale,
-        user=Safe(user_ref(target_id, target_fname or str(target_id), target_uname)),
+        user=Safe(
+            identity.display_ref(target_id, target_fname, target_uname, locale=locale)
+        ),
     )
     transfer_log_r, transfer_reply_r = await asyncio.gather(
         send_log(

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper import decorators, extraction, targets
+from tcbot.modules.helper import decorators, extraction, identity, targets
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import (
     ConversationHandler,
@@ -27,10 +27,14 @@ from tcbot.modules.helper.pipelines.mute_conversation import (
 )
 from tcbot.modules.helper.pipelines.mute_executor import execute_unmute
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
-from tcbot.utils.i18n import code, esc, t, user_ref
+from tcbot.utils.i18n import Safe, code, esc, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
-from tcbot.utils.time_and_date import fmt_duration, parse_duration
+from tcbot.utils.time_and_date import (
+    fmt_duration,
+    looks_like_duration,
+    parse_duration,
+)
 
 log = get_logger(__name__)
 
@@ -130,14 +134,29 @@ async def cmd_mute(ctx: Ctx) -> int:
 
     duration = None
     if remaining_args:
-        # * Pop the token only when it parses: an unparsable token (including
-        # * one beyond Telegram's 366-day finite-restriction cap) stays in the
-        # * reason text instead of being silently dropped from the moderator's
-        # * message. Omit the duration for a permanent mute.
-        parsed = parse_duration(remaining_args[0])
+        # * A duration-shaped token that the parser rejects (beyond the
+        # * 366-day cap or a zero value) must stop the command. Leaving it in
+        # * the reason would silently create a permanent mute while the help
+        # * said the token named a finite duration.
+        token = remaining_args[0]
+        parsed = parse_duration(token)
         if parsed is not None:
             duration = parsed
             remaining_args.pop(0)
+        elif looks_like_duration(token):
+            await reply_rich(
+                msg,
+                t(
+                    "muting.note.bad_duration",
+                    locale,
+                    dur=token,
+                    user=Safe(
+                        identity.display_ref(target_id, target_fname, locale=locale)
+                    ),
+                ),
+                log_label="cmd_mute bad-duration",
+            )
+            return ConversationHandler.END
 
     inline_reason = parse_inline_reason(
         remaining_args,
@@ -164,7 +183,7 @@ async def cmd_mute(ctx: Ctx) -> int:
     # * steps are still cancelable, and a demote that lands on a cancelled
     # * flow strips a federation role and tells the target they were
     # * muted without anything ever happening to them.
-    target_mention = user_ref(target_id, target_fname or str(target_id))
+    target_mention = identity.display_ref(target_id, target_fname, locale=locale)
     dur_str = esc(fmt_duration(duration, locale))
     extra_info = f"{code(str(target_id))}: {dur_str}"
 

@@ -19,7 +19,7 @@ from tcbot.modules.helper.messages import replies, reply_rich
 from tcbot.modules.helper.pipelines.unban_executor import execute_unban
 from tcbot.modules.helper.scope import retire_moderation_flows
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 
@@ -204,7 +204,7 @@ async def cmd_unban(ctx: Ctx) -> None:
             notice = refusal or t(
                 "unbanning.note.no_record",
                 locale,
-                user=Safe(user_ref(target_id, target_fname or str(target_id))),
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
             )
             await reply_rich(msg, notice, log_label="unban refusal")
             return

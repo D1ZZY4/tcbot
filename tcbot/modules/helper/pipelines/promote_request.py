@@ -12,12 +12,12 @@ from pyrogram import Client
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, messages
+from tcbot.modules.helper import buttons, identity, messages
 from tcbot.modules.helper.guards import banned_target_refusal
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.messages import send_log, send_text
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -75,7 +75,7 @@ async def assign_admin(
     return True, t(
         "admins.promote.done_admin",
         locale,
-        user=Safe(user_ref(target_id, target_fname)),
+        user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         community=cfg.community_name,
     )
 
@@ -134,7 +134,7 @@ async def assign_subrole(
     return True, t(
         "admins.promote.done_role",
         locale,
-        user=Safe(user_ref(target_id, target_fname)),
+        user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         community=cfg.community_name,
         role=role_label,
     )
@@ -163,7 +163,7 @@ async def request_admin(
         return False, t(
             "admins.promote.pending",
             locale,
-            user=Safe(user_ref(target_id, target_fname)),
+            user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         )
     request_id, owner_id = await asyncio.gather(
         db.queues_db.enqueue(target_id, target_username, target_fname, admin_id),
@@ -175,7 +175,7 @@ async def request_admin(
         return False, t(
             "admins.promote.pending",
             locale,
-            user=Safe(user_ref(target_id, target_fname)),
+            user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
         )
     if isinstance(request_id, BaseException):
         log.error(

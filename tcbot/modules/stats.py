@@ -35,6 +35,7 @@ from tcbot.modules.helper.pipelines.stats_panels import (
     SEARCH_KEY,
     Stats,
 )
+from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -416,7 +417,7 @@ async def on_stats_users(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 2)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     page = numbers[0]
     tapper = ctx.effective_user
@@ -441,7 +442,7 @@ async def on_stats_chats(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 2)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     page = numbers[0]
     Stats.clear_search(ctx)
@@ -460,7 +461,7 @@ async def on_stats_bans(ctx: Ctx) -> None:
         return
     numbers = callback_numbers(q, 2)
     if numbers is None:
-        await q.answer()
+        await answer_ack(q)
         return
     page = numbers[0]
     Stats.clear_search(ctx)

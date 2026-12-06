@@ -15,7 +15,13 @@ from tcbot.modules.helper.buttons import tcgroups_btn
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import render_groups, replies, reply_rich, safe_edit
+from tcbot.modules.helper.messages import (
+    answer_ack,
+    render_groups,
+    replies,
+    reply_rich,
+    safe_edit,
+)
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -93,7 +99,7 @@ async def _toggle(ctx: Ctx, *, detailed: bool) -> None:
         # * Answer first so the client spinner never hangs on a dead tap.
         if q is not None:
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("groups toggle answer failed: %s", exc)
         return
@@ -103,9 +109,9 @@ async def _toggle(ctx: Ctx, *, detailed: bool) -> None:
     # * No per-user snapshot: active_groups() is already L1+L2 cached
     # * (30 s), so every toggle reads the shared cache instead of a
     # * per-user copy with its own divergent TTL.
-    # * q.answer() and active_groups() are independent; run in parallel.
+    # * The acknowledgement and active_groups() are independent; run in parallel.
     answer_r, groups_r = await asyncio.gather(
-        q.answer(), db.groups_db.active_groups(), return_exceptions=True
+        answer_ack(q), db.groups_db.active_groups(), return_exceptions=True
     )
     throw_if_cancelled((answer_r, groups_r))
     if isinstance(groups_r, BaseException):

@@ -96,9 +96,7 @@ async def _execute_ban_record(
     target_fname: str = meta.get("ban_target_fname", str(target_id))
     admin_id: int = meta.get("ban_admin_id") or 0
     admin_fname: str = meta.get("ban_admin_fname", "Admin")
-    reason: str = meta.get(
-        "ban_reason", replies.no_reason(meta.get("ban_locale"), plain=True)
-    )
+    reason: str = meta.get("ban_reason") or ""
     raw_origin = meta.get("ban_prompt_chat_id")  # negative = connected chat
     link_context = int(raw_origin) if raw_origin and int(raw_origin) < 0 else None
     bot_username = (await bot_identity(bot)).username or ""
@@ -222,7 +220,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     target_id: int = meta.get("ban_target_id") or 0
     target_fname: str = meta.get("ban_target_fname", str(target_id))
     locale: str | None = meta.get("ban_locale")
-    reason: str = meta.get("ban_reason", replies.no_reason(locale, plain=True))
+    reason: str = meta.get("ban_reason") or ""
     admin_id: int = meta.get("ban_admin_id") or 0
     admin_fname: str = meta.get("ban_admin_fname", "Admin")
     prompt_msg_id: int = meta.get("ban_prompt_msg_id", 0)
@@ -621,7 +619,6 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 prompt_chat_id,
                 prompt_msg_id,
                 summary,
-                clear_markup=True,
                 reply_markup=summary_btn,
             ),
             db.users_cache.upsert_user(target_id, None, target_fname),

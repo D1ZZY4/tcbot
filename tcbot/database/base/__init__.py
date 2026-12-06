@@ -73,8 +73,9 @@ from .runtime import apscheduler_jobs, mtproto_state
 from .settings import chat_settings, user_settings
 
 # * The tables this package owns, in the order the schema declares them.
-# * The migration applies exactly this list, so the migrated schema and
-# * the declared schema cannot drift.
+# * The integration-test schema truncates exactly this list, and the schema
+# * inventory test pins it against the metadata, so the declared schema
+# * cannot drift from the migrated one.
 SCHEMA_TABLES: tuple[str, ...] = (
     "community_settings",
     "telegram_users",

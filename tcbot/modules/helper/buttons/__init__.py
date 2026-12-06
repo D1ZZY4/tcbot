@@ -33,10 +33,8 @@ from tcbot.modules.helper.buttons.check import (
 )
 from tcbot.modules.helper.buttons.drills import (
     paged_drill_btn,
-    stats_list_btn,
     stats_list_nav_btn,
     stats_search_panel_btn,
-    stats_search_results_btn,
     stats_search_results_nav_btn,
     stats_search_row,
 )
@@ -123,11 +121,9 @@ __all__ = [
     "role_change_btn",
     "stats_back_btn",
     "stats_back_close_btn",
-    "stats_list_btn",
     "stats_list_nav_btn",
     "stats_main_btn",
     "stats_search_panel_btn",
-    "stats_search_results_btn",
     "stats_search_results_nav_btn",
     "stats_search_row",
     "tcgroups_btn",

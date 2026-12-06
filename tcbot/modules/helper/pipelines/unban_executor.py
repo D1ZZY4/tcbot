@@ -61,7 +61,7 @@ async def execute_unban(
         if msg is not None:
             await reply_rich(
                 msg,
-                t("common.refuse.anon_admin", locale, plain=True),
+                messages.replies.refuse_anon_admin(locale, plain=True),
                 log_label="Unban anonymous-admin refusal",
             )
         return

@@ -37,13 +37,13 @@ async def handle_verify_step(flow: Any, ctx: Ctx) -> None:
         return
     if chat is None or user is None:
         try:
-            await q.answer()
+            await answer_ack(q)
         except Exception as exc:
             log.debug("Verify step answer failed with no chat/user: %s", exc)
         return
     if cfg.is_primary_group(chat.id) or cfg.is_infrastructure_chat(chat.id):
         try:
-            await q.answer()
+            await answer_ack(q)
         except Exception as exc:
             log.debug("Verify step infrastructure answer failed: %s", exc)
         return

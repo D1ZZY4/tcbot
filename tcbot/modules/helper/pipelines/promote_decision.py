@@ -67,16 +67,16 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         return
     data = callback_text_of(q)
     if not data:
-        await q.answer()
+        await answer_ack(q)
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     try:
         action, request_id = data.split(":", 1)
     except ValueError:
-        await q.answer()
+        await answer_ack(q)
         return
     # * request_id is known from data, so the record fetch fires
     # * speculatively alongside the ownership check. The locale resolves in
@@ -202,17 +202,14 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         await answer_ack(q)
         # * The assignment already revoked the previous role in the same
         # * transaction; a second revocation would strip the new admin role.
-        cleanup_r = await asyncio.gather(
-            db.users_cache.upsert_user(target_id, None, target_fname),
-            return_exceptions=True,
-        )
-        for _r in cleanup_r:
-            if isinstance(_r, asyncio.CancelledError):
-                raise _r
-            if isinstance(_r, BaseException):
-                log.warning(
-                    "promo_approve cleanup failed for target=%d: %s", target_id, _r
-                )
+        try:
+            await db.users_cache.upsert_user(target_id, None, target_fname)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning(
+                "promo_approve cleanup failed for target=%d: %s", target_id, exc
+            )
         log_text = promote_approved_log(
             target_id,
             target_fname,

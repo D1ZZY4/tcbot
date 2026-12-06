@@ -169,11 +169,23 @@ async def classify(
 def _line(ident: Identity, locale: str | None = None) -> str:
     """Build the canonical mention chunk for an identity.
 
-    A target with no resolved name keeps its numeric id as the identity key
-    but shows the localized unknown label instead of the id as a nickname.
+    Delegates to :func:`display_ref` so a numeric or legacy placeholder name
+    never becomes a nickname, matching every prompt and outcome card.
     """
-    label = ident.fname or t("common.action.unknown_user", locale, plain=True)
-    return user_ref(ident.target_id, label, ident.username)
+    return display_ref(ident.target_id, ident.fname, ident.username, locale)
+
+
+def display_label(name: str | None, locale: str | None = None) -> str:
+    """Return a plain display label that is never a numeric placeholder.
+
+    A quote author, an audit field, or any surface that cannot carry a
+    profile button still needs the same rule the mention renderer applies:
+    a resolved name is used verbatim, and a missing, numeric, or legacy
+    ``User <id>`` fallback becomes the localized unknown label.
+    """
+    if name and not db.users_cache.is_placeholder_name(name):
+        return name
+    return t("common.action.unknown_user", locale, plain=True)
 
 
 def display_ref(
@@ -193,12 +205,12 @@ def display_ref(
     its own field. A private-chat surface can pass ``mention_url=False`` to
     avoid a profile button Telegram would refuse.
     """
-    label = (
-        name
-        if name and not db.users_cache.is_placeholder_name(name)
-        else t("common.action.unknown_user", locale, plain=True)
+    return user_ref(
+        target_id,
+        display_label(name, locale),
+        username,
+        mention_url=mention_url,
     )
-    return user_ref(target_id, label, username, mention_url=mention_url)
 
 
 async def verify_not_bot(ctx: Ctx, target_id: int, bot: Client | None) -> bool | None:
@@ -419,11 +431,11 @@ def refuse_role(
     """
     if role not in _REFUSE_KEYS.get(action, frozenset()):
         return None
-    label = fname or t("common.action.unknown_user", locale, plain=True)
+    label = display_ref(target_id, fname, locale=locale)
     return t(
         f"identity.refuse.{action}.{role}",
         locale,
-        line=Safe(user_ref(target_id, label)),
+        line=Safe(label),
     )
 
 

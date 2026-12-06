@@ -12,6 +12,7 @@ from pyrogram.types import Message
 from tcbot.modules.helper import guards
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import ConversationHandler
+from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.modules.helper.scope import callback_is_current, flow_scope
 from tcbot.utils.logger import get_logger
 
@@ -54,7 +55,7 @@ async def on_ban_update_continue(ctx: Ctx) -> int | None:
             scope.pop(key, None)
         return ConversationHandler.END
     try:
-        await q.answer()
+        await answer_ack(q)
     except Exception as exc:
         log.debug("Ban continue answer failed: %s", exc)
     tapper = ctx.effective_user

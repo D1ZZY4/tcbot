@@ -8,3 +8,5 @@ Import each building block from its defining source module. ``button`` owns
 every rich button and markup conversion helper; the other modules own their
 focused rich formatting, linking, and transport concerns.
 """
+
+from __future__ import annotations

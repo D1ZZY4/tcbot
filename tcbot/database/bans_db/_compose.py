@@ -198,12 +198,22 @@ async def compose_rows(rows: list[dict[str, Any]]) -> list[BanDoc]:
     action_ids = [int(row["id"]) for row in rows]
     # * The three side tables are independent reads of the same decision
     # * set, so they run concurrently and the composition waits for all
-    # * of them.
-    messages, appeals, proofs = await asyncio.gather(
+    # * of them. Plain gather propagates the first failure immediately and
+    # * leaves the other two reads holding pool connections during an
+    # * outage; collecting the results lets every read settle, then the
+    # * first real failure (or cancellation) is raised.
+    gathered = await asyncio.gather(
         _messages_for(action_ids),
         _appeals_for(action_ids),
         _proof_ids_for(action_ids),
+        return_exceptions=True,
     )
+    for result in gathered:
+        if isinstance(result, BaseException):
+            raise result
+    messages = cast("dict[int, dict[str, int]]", gathered[0])
+    appeals = cast("dict[int, dict[str, Any]]", gathered[1])
+    proofs = cast("dict[int, int]", gathered[2])
     return [
         compose_row(
             row,

@@ -25,7 +25,6 @@ from tcbot.modules.helper.decorators.ratelimit import (
     THROTTLE_MODERATION,
     THROTTLE_READ,
     THROTTLE_STAFF,
-    Throttle,
     ratelimiter,
 )
 from tcbot.modules.helper.decorators.tracing import log_execution
@@ -39,7 +38,6 @@ __all__ = [
     "THROTTLE_MODERATION",
     "THROTTLE_READ",
     "THROTTLE_STAFF",
-    "Throttle",
     "basic_mod_only",
     "log_execution",
     "mod_only",

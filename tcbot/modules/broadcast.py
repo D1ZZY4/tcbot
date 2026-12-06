@@ -103,6 +103,16 @@ async def cmd_broadcast(ctx: Ctx) -> None:
     broadcast_text: str | None = " ".join(args).strip() if args else None
 
     has_reply = bool(msg.reply_to_message)
+    # * The forward and the typed text are mutually exclusive. Silently
+    # * dropping the typed note while reporting success is worse than asking
+    # * the operator to choose one form.
+    if broadcast_text and has_reply:
+        await reply_rich(
+            msg,
+            t("broadcasting.send.both_content", locale),
+            log_label="cmd_broadcast both-content",
+        )
+        return
     if not broadcast_text and not has_reply:
         await reply_rich(
             msg,
@@ -163,10 +173,10 @@ async def cmd_broadcast(ctx: Ctx) -> None:
         if isinstance(r, BaseException):
             log.warning("Broadcast failed for %d: %s", grp.get("chat_id", "?"), r)
 
-    if broadcast_text:
-        preview = broadcast_text
-    elif msg.reply_to_message:
+    if has_reply and msg.reply_to_message:
         preview = msg.reply_to_message.text or "media"
+    elif broadcast_text:
+        preview = broadcast_text
     else:
         preview = ""
 
@@ -192,8 +202,13 @@ async def cmd_broadcast(ctx: Ctx) -> None:
         throw_if_cancelled((edit_r, log_r))
     else:
         edit_r = None
-        (log_r,) = await asyncio.gather(log_coro, return_exceptions=True)
-        throw_if_cancelled((log_r,))
+        try:
+            await log_coro
+            log_r = None
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log_r = exc
     if isinstance(edit_r, BaseException):
         log.debug("Broadcast status edit failed: %s", edit_r)
     if isinstance(log_r, BaseException):

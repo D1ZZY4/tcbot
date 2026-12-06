@@ -66,7 +66,10 @@ try:
         "tcbot_redis_available",
         "Whether the Redis client is usable (1) or not (0).",
     )
-except Exception:  # pragma: no cover - exercised only without the extra
+except Exception as exc:  # pragma: no cover - exercised only without the extra
+    # * Degrade loudly: a silent swallow here leaves /metrics serving only
+    # * default process metrics with no hint that the cache series died.
+    log.warning("Prometheus metrics unavailable; counters stay process-local: %s", exc)
     _HITS = _MISSES = _INVALIDATIONS = _DROPS = _EVICTIONS = None
     _QUEUE_DEPTH = _REDIS_AVAILABLE = None
 

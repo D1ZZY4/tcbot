@@ -115,10 +115,7 @@ def _register_command(command: str) -> str:
 
 def build_prefixed_filters(command: str) -> Filter:
     """Return a filter matching exact lowercase <prefix><command>."""
-    return _matcher(
-        _register_command(command),
-        tuple(sorted(_get_prefixes(), key=len, reverse=True)),
-    )
+    return _PrefixedCommandFilter(command)
 
 
 def match_prefixed_arg(
@@ -183,7 +180,7 @@ def _AnyPrefixedCommandFilter(
 
 _prefixes = tuple(sorted(_get_prefixes(), key=len, reverse=True))
 ALL_PREFIXES_CMD_FILTER: Filter = (
-    _matcher(None, _prefixes) if _prefixes else _never_match_filter()
+    _AnyPrefixedCommandFilter() if _prefixes else _never_match_filter()
 )
 
 

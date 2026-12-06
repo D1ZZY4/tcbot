@@ -83,6 +83,16 @@ _DURATION_UNIT_SECONDS: dict[str, int] = {
 }
 
 
+def looks_like_duration(raw: str) -> bool:
+    """Return True when a token has the duration shape.
+
+    The parser rejects a token beyond the finite cap or with a zero value.
+    Callers use this shape check to refuse such a token explicitly instead of
+    leaving it in a reason and silently applying a permanent restriction.
+    """
+    return bool(_DURATION_RE.match(raw.strip()))
+
+
 def parse_duration(raw: str) -> timedelta | None:
     """Parse a duration token like '3d', '1mo', '2ye'. None if invalid."""
     m = _DURATION_RE.match(raw.strip())
@@ -113,24 +123,34 @@ def parse_duration(raw: str) -> timedelta | None:
 
 
 def fmt_duration(td: timedelta | None, locale: str | None = None) -> str:
-    """Human-readable duration string for replies."""
+    """Human-readable duration string for replies.
+
+    A partial unit keeps its remainder (``90s`` renders as ``1m 30s``) so a
+    restriction is never described as shorter than the stored duration.
+    """
     if td is None:
         return t("muting.duration.permanent", locale, plain=True)
     total = int(td.total_seconds())
     if total < 60:
         return f"{total}s"
     if total < _SECS_PER_HOUR:
-        return f"{total // 60}m"
+        minutes, seconds = divmod(total, 60)
+        return f"{minutes}m" if not seconds else f"{minutes}m {seconds}s"
     if total < _SECS_PER_DAY:
-        return f"{total // _SECS_PER_HOUR}h"
+        hours, remainder = divmod(total, _SECS_PER_HOUR)
+        minutes = remainder // 60
+        return f"{hours}h" if not minutes else f"{hours}h {minutes}m"
     days = total // _SECS_PER_DAY
     if days < 7:
         return f"{days}d"
     if days < 30:
-        return f"{days // 7}w"
+        weeks, extra_days = divmod(days, 7)
+        return f"{weeks}w" if not extra_days else f"{weeks}w {extra_days}d"
     if days < _DAYS_PER_YEAR:
-        return f"{days // 30}mo"
-    return f"{days // _DAYS_PER_YEAR}ye"
+        months, extra_days = divmod(days, _DAYS_PER_MONTH)
+        return f"{months}mo" if not extra_days else f"{months}mo {extra_days}d"
+    years, extra_days = divmod(days, _DAYS_PER_YEAR)
+    return f"{years}ye" if not extra_days else f"{years}ye {extra_days}d"
 
 
 def date_or_unknown(value: datetime | None, locale: str | None = None) -> str:

@@ -18,7 +18,13 @@ from tcbot import database as db
 from tcbot.modules.helper import identity
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.locale import effective_locale, locale_for_update
-from tcbot.modules.helper.messages import answer_ack, cb_error_edit, replies, reply_rich
+from tcbot.modules.helper.messages import (
+    answer_ack,
+    answer_alert,
+    cb_error_edit,
+    replies,
+    reply_rich,
+)
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import esc, t
 from tcbot.utils.logger import get_logger
@@ -490,7 +496,7 @@ async def require_federation_origin(
 async def check_callback_staff(
     admin_id: int, q: CallbackQuery, ctx: Ctx, *, min_role: RoleName = "admin"
 ) -> str | None:
-    """Re-check the staff rank alongside ``q.answer()`` in parallel.
+    """Re-check the staff rank alongside the callback acknowledgement.
 
     Answers the spinner immediately regardless of DB latency. Returns the
     staff role, or ``None`` after editing the perm-expired notice.
@@ -502,7 +508,7 @@ async def check_callback_staff(
     """
     role_r, answer_r = await asyncio.gather(
         db.users_roles.get_effective_role(admin_id, fresh=True),
-        q.answer(),
+        answer_ack(q),
         return_exceptions=True,
     )
     throw_if_cancelled((role_r, answer_r))
@@ -592,10 +598,7 @@ async def prompt_owner_mismatch(q: Any, ctx: Ctx, *, min_parts: int, key: str) -
     if tapper.id == owner_id:
         return False
     try:
-        await q.answer(
-            t(key, await locale_for_update(ctx), plain=True),
-            show_alert=True,
-        )
+        await answer_alert(q, t(key, await locale_for_update(ctx), plain=True))
     except Exception as exc:
         log.debug("Prompt owner answer failed: %s", exc)
     return True

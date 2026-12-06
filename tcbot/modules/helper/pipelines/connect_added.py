@@ -25,7 +25,7 @@ from tcbot.modules.helper.messages import safe_edit_message, send_text
 from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
 from tcbot.modules.helper.pipelines.connect_decision import ConnectionDecisionMixin
 from tcbot.modules.helper.pipelines.connect_replay import ConnectionReplayMixin
-from tcbot.modules.helper.rich.formats import divider, heading, paragraph
+from tcbot.modules.helper.rich.formats import divider, page_title, paragraph
 from tcbot.modules.helper.rich.list import details
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import bold, bullet_list, code, t
@@ -373,7 +373,8 @@ class BuildConnection(
         note = t(f"connecting.verify.{key}_note", locale, plain=True)
         return "\n".join(
             (
-                heading(title),
+                page_title(title),
+                divider(),
                 paragraph(body),
                 divider(),
                 details(
@@ -412,7 +413,8 @@ class BuildConnection(
         hint = t("connecting.verify.welcome_hint", locale)
         return "\n".join(
             (
-                heading(title),
+                page_title(title),
+                divider(),
                 paragraph(intro),
                 divider(),
                 paragraph(points_title),

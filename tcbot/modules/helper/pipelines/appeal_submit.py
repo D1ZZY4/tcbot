@@ -32,7 +32,8 @@ from tcbot.modules.helper.messages import (
 )
 from tcbot.modules.helper.pipelines.appeal_post import clear_appeal_state, post_appeal
 from tcbot.modules.helper.pipelines.appeal_review import AppealReviewMixin
-from tcbot.modules.helper.rich.formats import heading
+from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.formats import divider, page_title
 from tcbot.modules.helper.rich.link import display as display_community_link
 from tcbot.modules.helper.rich.list import checklist
 from tcbot.modules.helper.scope import flow_scope
@@ -148,12 +149,13 @@ def instruction_text(
         )
     )
     required = [
-        t("appeals.instruction.log_item", locale).removeprefix("- "),
-        t("appeals.instruction.clarify_item", locale).removeprefix("- "),
-        t("appeals.instruction.agree_item", locale).removeprefix("- "),
+        t("appeals.instruction.log_item", locale),
+        t("appeals.instruction.clarify_item", locale),
+        t("appeals.instruction.agree_item", locale),
     ]
     return (
-        f"{heading(t('appeals.instruction.title', locale, community=community_name, plain=True), 2)}\n"
+        f"{page_title(t('appeals.instruction.title', locale, community=community_name, plain=True))}\n"
+        f"{divider()}\n"
         f"{t('appeals.instruction.intro', locale)}\n"
         f"{checklist([(item, False) for item in required])}\n\n"
         f"{t('appeals.instruction.example_label', locale)}\n"
@@ -381,7 +383,6 @@ class AppealSubmitMixin(SubmitMessageMixin):
 
     community_name: str
     log_channel: int
-    cancel_label: str
     cancel_callback: str
 
     def instruction_text(
@@ -561,10 +562,7 @@ class AppealSubmitMixin(SubmitMessageMixin):
             and isinstance(tap_mid, int)
             and tap_mid == live_mid
         )
-        try:
-            await q.answer()
-        except Exception as exc:
-            log.debug("appeal cancel answer failed: %s", exc)
+        await answer_ack(q)
         if not current:
             return None
         clear_appeal_state(scope)
@@ -687,7 +685,6 @@ class BuildAppeal(AppealSubmitMixin, AppealReviewMixin):
 
     community_name: str
     log_channel: int
-    cancel_label: str = field(default="Cancel", kw_only=True)
     cancel_callback: str = field(default="cancel_appeal", kw_only=True)
 
 

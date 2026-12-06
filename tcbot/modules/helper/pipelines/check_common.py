@@ -17,7 +17,7 @@ from tcbot.modules.helper.extraction import (
     identity_needs_refresh,
     launch_identity_refresh,
 )
-from tcbot.modules.helper.rich.formats import footer, highlight, page_title
+from tcbot.modules.helper.rich.formats import divider, footer, highlight, page_title
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import bold, italic, t
@@ -43,8 +43,13 @@ StatusEmphasis = Literal["mark", "bold", "italic"]
 
 
 def panel_title(locale: str | None, key: str) -> str:
-    """Render one check panel title as ``Title · Community``."""
-    return page_title(t(key, locale, plain=True), community=cfg.community_name)
+    """Render one check panel title as ``Title · Community`` plus divider.
+
+    The centered bold title and its divider are one unit, so every check
+    panel opens with the same header shape.
+    """
+    title = page_title(t(key, locale, plain=True), community=cfg.community_name)
+    return f"{title}\n{divider()}"
 
 
 def record_footer(
@@ -72,10 +77,11 @@ def reason_markup(
     stored: object, locale: str | None, limit: int = REASON_PREVIEW_LEN
 ) -> str:
     """Render a stored reason as one italic preview, or the no-reason fallback."""
-    if stored is None:
+    text = " ".join(str(stored).split()) if stored is not None else ""
+    if not text:
         # * The catalog fallback already carries rich italic markup.
         return t("checking.events.no_reason", locale)
-    return italic(truncate(str(stored).replace("\n", " "), limit))
+    return italic(truncate(text, limit))
 
 
 def status_markup(

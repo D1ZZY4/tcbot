@@ -20,11 +20,12 @@ from tcbot.modules.helper.identity import can_manage_group
 from tcbot.modules.helper.locale import effective_locale
 from tcbot.modules.helper.messages import (
     answer_ack,
+    answer_alert,
     replies,
     reply_rich,
     safe_edit_cb,
 )
-from tcbot.modules.helper.rich.formats import heading, quote
+from tcbot.modules.helper.rich.formats import page_title, quote
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import (
     Safe,
@@ -106,7 +107,7 @@ def _panel_text(scope: str, locale: str) -> str:
     return t(
         "language.panel",
         locale,
-        title=Safe(heading(title)),
+        title=Safe(page_title(title)),
         divider=Safe(divider()),
         # * quote() does not escape; a translated body with & or < would
         # * otherwise be injected into the rich HTML payload.
@@ -179,9 +180,9 @@ async def on_language_menu(ctx: Ctx) -> None:
     chat = ctx.effective_chat
     if q is None or user is None or chat is None:
         if q is not None:
-            await q.answer()
+            await answer_ack(q)
         return
-    await q.answer()
+    await answer_ack(q)
     locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
     await safe_edit_cb(
         q,
@@ -208,18 +209,18 @@ async def on_lang_list(ctx: Ctx) -> None:
     chat = ctx.effective_chat
     if q is None or q.data is None or user is None or chat is None:
         if q is not None:
-            await q.answer()
+            await answer_ack(q)
         return
     data = q.data
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
     match = re.fullmatch(_LIST_PATTERN, data)
     if match is None:
-        await q.answer()
+        await answer_ack(q)
         return
     scope = match.group(1)
     if scope != _chat_scope(chat.type):
-        await q.answer()
+        await answer_ack(q)
         return
     if scope == "group" and not await can_manage_group(
         ctx.bot, chat_id_of(chat), user.id, fresh=True
@@ -228,13 +229,11 @@ async def on_lang_list(ctx: Ctx) -> None:
         # * the same check the save path applies guards the Back target.
         denied_locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
         try:
-            await q.answer(
-                t("language.denied", denied_locale, plain=True), show_alert=True
-            )
+            await answer_alert(q, t("language.denied", denied_locale, plain=True))
         except Exception as exc:
             log.debug("language denied answer failed: %s", exc)
         return
-    await q.answer()
+    await answer_ack(q)
     locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
     back_callback = "back_to_start" if scope == "user" else None
     await safe_edit_cb(
@@ -263,18 +262,18 @@ async def on_lang_set(ctx: Ctx) -> None:
     msg = ctx.effective_message
     if q is None or q.data is None or user is None or chat is None:
         if q is not None:
-            await q.answer()
+            await answer_ack(q)
         return
     data = q.data
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
     match = re.fullmatch(_SET_PATTERN, data)
     if match is None:
-        await q.answer()
+        await answer_ack(q)
         return
     scope, raw_locale = match.group(1), match.group(2)
     if scope != _chat_scope(chat.type):
-        await q.answer()
+        await answer_ack(q)
         return
     # * Alerts below render in the tapper's current locale, not the
     # * default: the tapped target may be unknown or denied, but the
@@ -284,9 +283,7 @@ async def on_lang_set(ctx: Ctx) -> None:
     tapper_locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
     if not is_known_locale(raw_locale):
         try:
-            await q.answer(
-                t("language.unavailable", tapper_locale, plain=True), show_alert=True
-            )
+            await answer_alert(q, t("language.unavailable", tapper_locale, plain=True))
         except Exception as exc:
             log.debug("language unavailable answer failed: %s", exc)
         return
@@ -294,9 +291,7 @@ async def on_lang_set(ctx: Ctx) -> None:
     if scope == "group":
         if not await can_manage_group(ctx.bot, chat_id_of(chat), user.id, fresh=True):
             try:
-                await q.answer(
-                    t("language.denied", tapper_locale, plain=True), show_alert=True
-                )
+                await answer_alert(q, t("language.denied", tapper_locale, plain=True))
             except Exception as exc:
                 log.debug("language denied answer failed: %s", exc)
             return

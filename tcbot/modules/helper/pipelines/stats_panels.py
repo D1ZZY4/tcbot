@@ -66,8 +66,13 @@ CHAT_KEY = "stats_search_chat_id"
 
 
 def _title(locale: str | None, key: str) -> str:
-    """Render one panel title as ``Title · Community``."""
-    return page_title(t(key, locale, plain=True), community=cfg.community_name)
+    """Render one panel title as ``Title · Community`` plus divider.
+
+    The centered bold title and its divider are one unit, so every stats
+    panel opens with the same header shape as the check panels.
+    """
+    title = page_title(t(key, locale, plain=True), community=cfg.community_name)
+    return f"{title}\n{divider()}"
 
 
 # ─────────────────────── Overview and roster ────────────────────── #

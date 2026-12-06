@@ -427,11 +427,16 @@ BEGIN
             PERFORM %SCHEMA%.process_user_erasure(v_req.id);
             v_done := v_done + 1;
         EXCEPTION WHEN OTHERS THEN
+            -- * A concurrent sweep may have completed this request while this
+            -- * session waited on the row lock. A terminal row must not be
+            -- * rewritten as retained; only a request still owned by a sweep
+            -- * can record a genuine failure.
             UPDATE %SCHEMA%.telegram_user_erasures
                SET status = 'retained',
                    processed_at = now(),
                    notes = 'Erasure could not be completed: ' || SQLERRM
-             WHERE id = v_req.id;
+             WHERE id = v_req.id
+               AND status IN ('pending', 'processing');
         END;
     END LOOP;
 

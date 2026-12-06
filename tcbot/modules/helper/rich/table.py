@@ -9,12 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tcbot.modules.helper.rich.style import esc
+from tcbot.modules.helper.rich.style import ALIGNMENTS, esc
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-_ALIGNMENTS = frozenset({"left", "center", "right"})
 _VALIGNMENTS = frozenset({"top", "middle", "bottom"})
 # * Bot API rich tables accept at most 20 grid columns, counting colspans.
 _MAX_COLUMNS = 20
@@ -104,7 +102,7 @@ def table(
                 attrs += f' colspan="{int(value.colspan)}"'
             if value.rowspan > 1:
                 attrs += f' rowspan="{int(value.rowspan)}"'
-            if value.align in _ALIGNMENTS:
+            if value.align in ALIGNMENTS:
                 attrs += f' align="{value.align}"'
             valign = value.valign if value.valign in _VALIGNMENTS else fallback_valign
             if valign:

@@ -16,10 +16,7 @@ from tcbot.modules.helper import buttons, guards, identity, messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.messages import replies, reply_rich, send_log
-from tcbot.modules.helper.pipelines.demote_actions import (
-    Demote,
-    demote_before_enforcement,
-)
+from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
@@ -174,7 +171,7 @@ async def execute_warn(
                         ),
                         count=count,
                         limit=warn_limit,
-                        reason=reason_text,
+                        reason=replies.display_reason(reason_text, locale),
                     ),
                     log_label="execute_warn fed-count-fail",
                     reply_markup=proof_btn,
@@ -217,45 +214,24 @@ async def execute_warn(
                     log_label="Warn staff exemption rank-refusal",
                 )
                 return
-            demoted = False
-            try:
-                # * The return value is the source of truth: a role that was
-                # * already gone is a no-op, and reporting it as a demotion
-                # * would tell the moderator a rank was removed when it
-                # * was not.
-                demoted = await Demote.execute(
-                    ctx.bot,
-                    target_id,
-                    target_name,
-                    target_role,
-                    admin_id,
-                    admin_fname,
-                    # * The staff exemption demotes instead of banning, so
-                    # * the DM must not claim a federation ban.
-                    trigger="warn",
-                )
-            except Exception:
-                demoted = False
-                log.exception("Demote on warn limit failed for role=%s", target_role)
-            if demoted:
-                await reply_rich(
-                    msg,
-                    t(
-                        "warnings.exempt.demoted",
-                        locale,
-                        user=Safe(
-                            identity.display_ref(target_id, target_name, locale=locale)
-                        ),
-                        role=target_role,
-                    ),
-                    log_label="Warn threshold staff exemption",
-                    reply_markup=proof_btn,
-                )
-                return
-            # * The conditional demote matched no row. That normally means a
-            # * concurrent demotion already removed the role, in which case the
-            # * target is no longer exempt and the threshold ban must proceed.
-            # * Only a target that still holds a role is treated as exempt.
+            # * Route through the shared gate: it re-reads the executor role
+            # * immediately before the removal, so an executor demoted across
+            # * the gate above cannot strip the target's role. The "warn"
+            # * trigger keeps the DM wording honest: staff are exempted, not
+            # * banned. Removal is verified by the live re-read below, never
+            # * by the helper return alone.
+            demoted_role = await demote_before_enforcement(
+                ctx.bot,
+                target_id,
+                target_name,
+                trigger="warn",
+                executor_id=admin_id,
+                executor_fname=admin_fname,
+            )
+            # * A role that is already gone is not an exemption: a concurrent
+            # * demotion removed it, so the threshold ban must proceed. Only
+            # * a target that still holds a role after the attempt, or one
+            # * this call demonstrably demoted, is treated as exempt.
             try:
                 live_role = await db.users_roles.get_effective_role(
                     target_id, fresh=True
@@ -285,6 +261,21 @@ async def execute_warn(
                         role=live_role,
                     ),
                     log_label="Warn threshold staff exemption failed",
+                    reply_markup=proof_btn,
+                )
+                return
+            if demoted_role is not None and demoted_role == target_role:
+                await reply_rich(
+                    msg,
+                    t(
+                        "warnings.exempt.demoted",
+                        locale,
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
+                        role=target_role,
+                    ),
+                    log_label="Warn threshold staff exemption",
                     reply_markup=proof_btn,
                 )
                 return
@@ -591,7 +582,7 @@ async def execute_warn(
                 user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
                 count=count,
                 limit=warn_limit,
-                reason=reason_text,
+                reason=replies.display_reason(reason_text, locale),
             ),
             reply_markup=proof_btn,
         ),
