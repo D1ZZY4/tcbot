@@ -51,8 +51,9 @@ build/
 .DS_Store
 Thumbs.db
 
-# Logs and scratch notes
-logs*/
+# Logs and scratch notes (runtime output at the repository root only; the
+# source package tcbot/modules/helper/logs/ is tracked)
+/logs/
 nothing.md
 nothing-*.md
 account*

@@ -237,7 +237,7 @@ retry budget.
 
 ## Audit and notification builders
 
-| Builder in `modules/helper/messages/audit_logs.py` | Used for |
+| Builder in `modules/helper/logs/appeals.py` | Used for |
 |---|---|
 | `appeal_received_log(target_id, target_fname, ban_id, appeal_link, appeal_excerpt="")` | Review card in MAIN_GROUP and the APPEALS copy. |
 | `appeal_submitted_log(target_id, target_fname, ban_id, appeal_link)` | Initial log posted with `send_log`. |
@@ -245,7 +245,10 @@ retry budget.
 | `appeal_rejected_edit(...)` | Edited log after rejection. |
 | `appeal_unban_log(...)` | Separate unban log after approval. |
 
-`LogBuilder` in the same module owns `field`, `code_field`, `mention_field`,
+All five share one skeleton through `_appeal_log()`: identity, divider, Ban ID
+with the appeal link (or a truncated excerpt when the forward failed), the
+state-specific rows, and a labelled timestamp. `LogBuilder` in
+`modules/helper/logs/common.py` owns `field`, `code_field`, `mention_field`,
 `link_field`, `raw`, `section`, `date`, and `build`. All user-facing DMs and cards
 are rendered through the rich transport described in [Transport](transport.md);
 no parse mode is selected.

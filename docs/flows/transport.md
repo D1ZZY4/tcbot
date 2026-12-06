@@ -296,7 +296,7 @@ rich helpers; a direct Kurigram send leaves the HTML tags visible to users.
 
 ## Audit logs and deep links
 
-`modules/helper/messages/audit_logs.py` owns `LogBuilder`, a fluent builder with
+`modules/helper/logs/common.py` owns `LogBuilder`, a fluent builder with
 `detail_field`, `field`, `code_field`, `mention_field`, `link_field`, `raw`,
 `section`, `date`, and `build`. Field entries render as compact two-column
 rich tables; `raw` keeps free-form prose and `section` inserts a divider between

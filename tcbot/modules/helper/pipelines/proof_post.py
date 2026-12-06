@@ -22,7 +22,7 @@ from pyrogram.types import (
 )
 
 from tcbot import cfg
-from tcbot.modules.helper.messages.audit_logs import proof_caption_new
+from tcbot.modules.helper.logs.proof import proof_caption_new
 from tcbot.modules.helper.rich.block import html_message
 from tcbot.modules.helper.rich.link import message_link
 from tcbot.modules.helper.rich.media import slideshow

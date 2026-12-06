@@ -251,6 +251,7 @@ Current stack:
 │   │   │   ├── menus/        Menu and panel surfaces, grouped by domain
 │   │   │   │   ├── check/    Profile, ban/appeal lists, and event histories
 │   │   │   │   └── stats/    Overview, roster, member lists, and ban search
+│   │   │   ├── logs/         Audit log surfaces by domain (bans, appeals, proof, …)
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
 │   │   │   │   └── nav.py     Previous/next row for paged views
 │   │   │   ├── decorators/    Rate limiter, tier guards, execution logging

@@ -6,14 +6,16 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper.messages.audit_logs import (
+from tcbot.modules.helper.logs.appeals import (
     appeal_approved_edit,
     appeal_received_log,
     appeal_rejected_edit,
     appeal_submitted_log,
     appeal_unban_log,
-    ban_log,
-    ban_update_log,
+)
+from tcbot.modules.helper.logs.bans import ban_log, ban_update_log, unban_log
+from tcbot.modules.helper.logs.proof import proof_caption_new, proof_caption_update
+from tcbot.modules.helper.messages.audit_logs import (
     broadcast_log,
     demoted,
     group_bot_removed_log,
@@ -27,10 +29,7 @@ from tcbot.modules.helper.messages.audit_logs import (
     promote_rejected_log,
     promote_request_log,
     promoted,
-    proof_caption_new,
-    proof_caption_update,
     resetwarns_log,
-    unban_log,
     unmute_log,
     unwarn_log,
     warn_log,
