@@ -12,7 +12,7 @@ import pytest
 from pyrogram.errors import PeerIdInvalid
 
 from tcbot import telegram_actions
-from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
+from tcbot.utils.errors.exceptions import UnresolvableTarget
 
 
 class _Bot:

@@ -12,23 +12,26 @@ from typing import TYPE_CHECKING
 
 from pyrogram.errors import ChatWriteForbidden
 
-from tcbot.database import engine as db_engine
-from tcbot.modules.helper.pipelines.errors.exceptions import (
+from tcbot.utils.circuit_breaker import CircuitOpenError
+from tcbot.utils.errors.exceptions import (
+    MTPROTO_AUTH_TYPE_NAMES,
     PollingConflictError,
     is_bad_request,
+    is_connection_error,
+    is_database_error,
     is_expected_telegram_refusal,
     is_forbidden,
     is_invalid_button_user,
     is_mtproto_auth_error,
     is_owner_only,
     is_permission_denial,
+    is_pool_timeout,
     is_rate_limit,
     is_rpc_error,
     is_target_admin_refusal,
     is_telegram_timeout,
     is_unauthorized,
 )
-from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -66,13 +69,13 @@ def _benign(exc: BaseException | None) -> bool:
         return False
     if isinstance(exc, asyncio.CancelledError):
         return True
-    if db_engine.is_connection_error(exc) or isinstance(exc, CircuitOpenError):
+    if is_connection_error(exc) or isinstance(exc, CircuitOpenError):
         return True
     # * A saturated pool is a load condition, not a defect. The circuit
     # * breaker reacts to it, and the handler logs it as a warning, so
     # * shipping a report per timeout would only bury the incidents that
     # * need an operator.
-    if db_engine.is_pool_timeout(exc):
+    if is_pool_timeout(exc):
         return True
     msg = str(exc).lower()
     if any(p in msg for p in _BENIGN_PATTERNS):
@@ -266,7 +269,7 @@ def _classify(exc: BaseException | None) -> str:
     if is_rpc_error(exc):
         return "[!] Telegram API Error"
     mod = type(exc).__module__ or ""
-    if db_engine.is_database_error(exc):
+    if is_database_error(exc):
         return "[DB] Database Error"
     if isinstance(exc, CircuitOpenError):
         return (

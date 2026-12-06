@@ -22,7 +22,6 @@ from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.logs.groups import group_disconnected_log
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.pipelines.errors.exceptions import API_REFUSAL_ERRORS
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import safe_edit, send_log
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
@@ -33,6 +32,7 @@ from tcbot.utils.dispatch import (
     with_telegram_deadline,
 )
 from tcbot.utils.i18n import Safe, bold, code, t
+from tcbot.utils.errors.exceptions import API_REFUSAL_ERRORS
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT

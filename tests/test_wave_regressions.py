@@ -16,7 +16,7 @@ import pytest
 
 from tcbot import _env_list, cfg, parse_chat_id
 from tcbot.database import mtproto, mtproto_harvest
-from tcbot.modules.helper.pipelines.errors import redaction
+from tcbot.utils.errors import redaction
 
 
 def _run(coro: Any) -> Any:

@@ -13,13 +13,6 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import (
-    DBAPIError,
-    InterfaceError,
-    OperationalError,
-    SQLAlchemyError,
-)
-from sqlalchemy.exc import TimeoutError as SAPoolTimeout
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -31,6 +24,10 @@ from tcbot import cfg
 from tcbot.database import migrations
 from tcbot.database.connection_options import normalize_database_url, schema_options
 from tcbot.utils import circuit_breaker as _cb
+from tcbot.utils.errors.exceptions import (
+    is_connection_error,
+    is_pool_timeout,
+)
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
@@ -86,61 +83,6 @@ def _database_url() -> str:
     return normalize_database_url(cfg.database_url)
 
 
-# * SQLSTATEs that mean the server answered and refused this statement. They
-# * arrive as ``OperationalError`` in psycopg 3, but the connection is
-# * healthy: counting them would open the circuit for the whole federation
-# * because one statement hit a lock timeout or a deadlock.
-_NON_CONNECTION_SQLSTATES: frozenset[str] = frozenset(
-    {
-        "40001",  # serialization_failure
-        "40P01",  # deadlock_detected
-        "55P03",  # lock_not_available
-        "57014",  # query_canceled (statement timeout)
-        # * The server answered but rejected the deployment configuration.
-        # * These are permanent operator errors, never a transient outage:
-        # * retrying cannot fix them, and counting them would both hide the
-        # * report and open the circuit for the whole federation.
-        "3D000",  # invalid_catalog_name
-        "28000",  # invalid_authorization_specification
-        "28P01",  # invalid_password
-    }
-)
-
-
-def is_connection_error(exc: BaseException) -> bool:
-    """Return True when the database link itself failed.
-
-    A dropped connection, a refused socket, or a driver timeout is a
-    connection failure. A constraint violation or a syntax error is not:
-    the server answered, so the statement was wrong and retrying it
-    would fail the same way. A server-side cancellation or lock refusal
-    also proves the link is healthy, so it is not counted here.
-    """
-    orig = getattr(exc, "orig", None)
-    sqlstate = str(getattr(orig, "sqlstate", "") or getattr(orig, "pgcode", "") or "")
-    if sqlstate in _NON_CONNECTION_SQLSTATES:
-        return False
-    if isinstance(exc, (OperationalError, InterfaceError)):
-        return True
-    if isinstance(exc, DBAPIError):
-        if orig is not None and isinstance(orig, (ConnectionError, TimeoutError)):
-            return True
-        if getattr(exc, "connection_invalidated", False):
-            return True
-    return False
-
-
-def is_pool_timeout(exc: BaseException) -> bool:
-    """Return True when the connection pool ran out before the timeout.
-
-    The pool ran out, not the database: the server is reachable but every
-    connection was busy. SQLAlchemy raises its own ``TimeoutError`` for
-    this, which inherits from ``SQLAlchemyError`` alone, so the builtin
-    ``TimeoutError`` check misses it.
-    """
-    return isinstance(exc, SAPoolTimeout)
-
-
 def is_transient_db_error(exc: BaseException) -> bool:
     """Return True when the failure is worth retrying or counting.
 
@@ -162,11 +104,6 @@ def is_transient_db_error(exc: BaseException) -> bool:
     # * Callers wrap database calls in asyncio.timeout for slow-path
     # * bounds; a timeout there is a hang, not an application error.
     return isinstance(exc, TimeoutError)
-
-
-def is_database_error(exc: BaseException) -> bool:
-    """Return True when the exception was raised by the database layer."""
-    return isinstance(exc, SQLAlchemyError)
 
 
 def _counts_toward_circuit(exc: Exception) -> bool:

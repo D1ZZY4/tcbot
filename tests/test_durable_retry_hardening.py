@@ -14,7 +14,7 @@ import pytest
 from pyrogram.errors import ChatAdminRequired, FloodWait
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines.errors import exceptions
+from tcbot.utils.errors import exceptions
 from tcbot.workers import enforcement
 
 

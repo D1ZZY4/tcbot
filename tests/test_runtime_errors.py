@@ -14,9 +14,9 @@ from pyrogram.session.session import AuthKeyNotFound
 from sqlalchemy.exc import OperationalError
 
 from tcbot import __main__ as runtime_errors
-from tcbot.modules.helper.pipelines.errors import classify
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 from tcbot.utils.circuit_breaker import CircuitOpenError
+from tcbot.utils.errors import classify, exceptions
 
 
 class _FakeTracker:
@@ -387,7 +387,7 @@ def test_error_handler_names_the_poll_conflict(monkeypatch: Any, caplog: Any) ->
 
     monkeypatch.setattr(error_reporter, "report_exc", _fake_report)
 
-    conflict = error_reporter.PollingConflictError("another getUpdates consumer")
+    conflict = exceptions.PollingConflictError("another getUpdates consumer")
     with caplog.at_level(logging.DEBUG, logger="tcbot.__main__"):
         asyncio.run(
             runtime_errors._error_handler(  # type: ignore[arg-type]
@@ -397,5 +397,5 @@ def test_error_handler_names_the_poll_conflict(monkeypatch: Any, caplog: Any) ->
     assert "another instance is polling this bot" in caplog.text
     assert "Unhandled exception for update" not in caplog.text
     assert len(reported) == 1 and isinstance(
-        reported[0], error_reporter.PollingConflictError
+        reported[0], exceptions.PollingConflictError
     )

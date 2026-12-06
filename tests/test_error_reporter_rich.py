@@ -10,8 +10,8 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
-from tcbot.modules.helper.pipelines.errors import redaction
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
+from tcbot.utils.errors import redaction
 
 
 def _report(exc: BaseException, context: str | None = None) -> dict[str, Any]:

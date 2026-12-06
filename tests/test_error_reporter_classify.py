@@ -10,24 +10,20 @@ import logging
 
 import pytest
 from pyrogram.errors import (
+    AuthKeyDuplicated,
     BadRequest,
     ChatAdminRequired,
     ChatWriteForbidden,
     OffsetPeerIdInvalid,
     PeerIdInvalid,
+    Timedout,
+    Timeout,
 )
 from pyrogram.session.session import AuthKeyNotFound
 from sqlalchemy.exc import OperationalError
 
-from tcbot.modules.helper.pipelines.errors import classify, exceptions
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    AuthKeyDuplicated,
-    Timedout,
-)
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    RPCTimeout as Timeout,
-)
 from tcbot.utils.circuit_breaker import CircuitOpenError
+from tcbot.utils.errors import classify, exceptions
 
 
 def test_database_circuit_label() -> None:
@@ -216,7 +212,7 @@ def test_benign_suppresses_connectivity_and_circuit() -> None:
 
 
 def test_owner_only_and_benign_filters_unchanged() -> None:
-    assert classify._owner_only(classify.PollingConflictError("c")) is True
+    assert classify._owner_only(exceptions.PollingConflictError("c")) is True
     assert classify._owner_only(OperationalError("s", {}, Exception("x"))) is False
     assert classify._benign(None) is False
 

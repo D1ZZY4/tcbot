@@ -2,10 +2,11 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Error-reporting pipeline: classification, redaction, and report delivery.
+"""Error-report delivery: lifecycle, rendering, throttling, and shipping.
 
-Import each helper from its defining submodule (`exceptions`, `classify`,
-`redaction`, or `report`); this package forwards no symbols.
+Classification, predicates, and redaction live in
+``tcbot.utils.errors`` below this layer; this package owns only the
+report delivery in ``report`` and forwards no symbols.
 """
 
 from __future__ import annotations

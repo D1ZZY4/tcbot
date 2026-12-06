@@ -19,7 +19,8 @@ from pyrogram.errors import (
     UserIsBot,
 )
 
-from tcbot.modules.helper.pipelines.errors.exceptions import (
+from tcbot.utils import circuit_breaker as _cb
+from tcbot.utils.errors.exceptions import (
     TRANSPORT_TIMEOUT_ERRORS,
     UnresolvableTarget,
     is_api_refusal,

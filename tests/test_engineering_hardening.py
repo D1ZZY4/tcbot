@@ -21,10 +21,10 @@ from tcbot.database.cache.twolevel import TwoLevelCache
 from tcbot.database.scheduler import jobs as scheduler_jobs
 from tcbot.modules.helper.decorators import ratelimit
 from tcbot.modules.helper.menus.stats import Stats
-from tcbot.modules.helper.pipelines.errors import report as error_reporter
 from tcbot.modules.helper.rich import block as rich_text
 from tcbot.modules.helper.rich import media as rich_media
 from tcbot.utils import i18n
+from tcbot.utils.errors.redaction import scrub_sentry_event
 
 
 def test_sentry_initialises_with_a_valid_integration_option(
@@ -57,7 +57,7 @@ def test_sentry_initialises_with_a_valid_integration_option(
 
     assert len(calls) == 1
     assert integration_kwargs == [{"event_level": 40}]
-    assert calls[0]["before_send"] is error_reporter.scrub_sentry_event
+    assert calls[0]["before_send"] is scrub_sentry_event
     assert calls[0]["send_default_pii"] is False
 
 

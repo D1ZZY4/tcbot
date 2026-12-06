@@ -25,7 +25,6 @@ from pyrogram.types import CallbackQuery, ChatJoinRequest, ChatMemberUpdated, Me
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.alive import set_polling_active, start_keepalive
-from tcbot.database import engine as db_engine
 from tcbot.database import mtproto as mtproto_mod
 from tcbot.database import pg_cron, redis_client
 from tcbot.database import scheduler as sched_mod
@@ -43,11 +42,17 @@ from tcbot.modules.helper.handlers import (
 )
 from tcbot.modules.helper.pipelines import connect_common
 from tcbot.modules.helper.pipelines.ban_session import drain_proof_sessions
-from tcbot.modules.helper.pipelines.errors import classify, report
-from tcbot.modules.helper.pipelines.errors.exceptions import PollingConflictError
+from tcbot.modules.helper.pipelines.errors import report
 from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.dispatch import throw_if_cancelled
+from tcbot.utils.errors import classify
+from tcbot.utils.errors.exceptions import (
+    PollingConflictError,
+    is_connection_error,
+    is_pool_timeout,
+)
+from tcbot.utils.errors.redaction import scrub_sentry_event, scrub_text
 from tcbot.utils.i18n import _ensure_loaded
 from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
@@ -170,10 +175,10 @@ async def _error_handler(
     chats: object,
 ) -> None:
     """Report unhandled Kurigram handler exceptions to LOG_ERRORS."""
-    if db_engine.is_connection_error(exc) or isinstance(exc, CircuitOpenError):
+    if is_connection_error(exc) or isinstance(exc, CircuitOpenError):
         log.warning("Handler aborted: %s", exc)
         return
-    if db_engine.is_pool_timeout(exc):
+    if is_pool_timeout(exc):
         log.warning("Database pool saturated (not reported): %s", exc)
         return
     if isinstance(exc, (TimeoutError, ConnectionError)):
@@ -217,9 +222,7 @@ async def _error_handler(
         callback_data = snapshot.get("callback_data")
         if callback_data:
             context_parts.append(f"CBQ data: {callback_data}")
-    context_str = (
-        report.scrub_text(" | ".join(context_parts)) if context_parts else None
-    )
+    context_str = scrub_text(" | ".join(context_parts)) if context_parts else None
     await report.report_exc(exc, context=context_str)
     # * The console path scrubs the exception text the same way the
     # * shipped report is scrubbed, so a token-shaped string in an
@@ -228,7 +231,7 @@ async def _error_handler(
         "Unhandled exception for update %s%s%s",
         getattr(update, "id", "?"),
         f" | {context_str}" if context_str else "",
-        f" | {report.scrub_text(repr(exc))}",
+        f" | {scrub_text(repr(exc))}",
         exc_info=exc,
     )
 
@@ -250,7 +253,7 @@ def _make_asyncio_exc_handler() -> Callable[[asyncio.AbstractEventLoop, dict], N
                         exc = future.exception()
             except Exception:
                 exc = None
-        detail = report.scrub_text(
+        detail = scrub_text(
             f"{msg} | Exception: {exc!r} | Task: {future!r}"
             if exc is not None and future is not None
             else (f"{msg} | Task: {future!r}" if future else msg)
@@ -259,11 +262,11 @@ def _make_asyncio_exc_handler() -> Callable[[asyncio.AbstractEventLoop, dict], N
             log.debug("[asyncio] transient (not reported): %s", exc)
             return
         if exc is not None and (
-            db_engine.is_connection_error(exc) or isinstance(exc, CircuitOpenError)
+            is_connection_error(exc) or isinstance(exc, CircuitOpenError)
         ):
             log.debug("[asyncio] transient (not reported): %s", exc)
             return
-        if exc is not None and db_engine.is_pool_timeout(exc):
+        if exc is not None and is_pool_timeout(exc):
             log.debug("[asyncio] pool saturated (not reported): %s", exc)
             return
         if classify._is_benign(exc):
@@ -274,7 +277,7 @@ def _make_asyncio_exc_handler() -> Callable[[asyncio.AbstractEventLoop, dict], N
         log.error(
             "[asyncio] %s%s",
             detail,
-            f" - {report.scrub_text(str(exc))}" if exc else "",
+            f" - {scrub_text(str(exc))}" if exc else "",
             exc_info=exc,
         )
         if exc is not None and (
@@ -657,12 +660,12 @@ async def _run_polling() -> None:
 def _print_fatal(stage: str, exc: BaseException) -> None:
     """Print a fatal startup error with traceback to stderr."""
     border = "=" * _FATAL_BORDER_WIDTH
-    detail = report.scrub_text(f"{type(exc).__name__}: {exc}")
+    detail = scrub_text(f"{type(exc).__name__}: {exc}")
     print(f"\n{_FATAL_RED}{border}", file=sys.stderr)
     print(f" FATAL STARTUP ERROR in stage: {stage}", file=sys.stderr)
     print(f" {detail}", file=sys.stderr)
     print(f"{border}", file=sys.stderr)
-    tb_text = report.scrub_text(
+    tb_text = scrub_text(
         "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     )
     print(f"{_FATAL_RED}{tb_text}{_FATAL_RESET}", file=sys.stderr, end="")
@@ -680,7 +683,7 @@ def main() -> None:
         setup_logging(level=level)
         # * Shape redaction has been active since logger import; register the
         # * exact configured values now. attach() only ships records to Telegram.
-        set_text_scrubber(report.scrub_text)
+        set_text_scrubber(scrub_text)
         _init_sentry()
         log.info("Starting %s bot (Kurigram polling)...", cfg.community_name)
         stage = "credentials"
@@ -711,7 +714,7 @@ def _init_sentry() -> None:
             integrations=[LoguruIntegration(event_level=ERROR_LEVEL)],
             traces_sample_rate=0.0,
             send_default_pii=False,
-            before_send=report.scrub_sentry_event,
+            before_send=scrub_sentry_event,
         )
     except Exception as exc:
         log.warning("Sentry initialisation failed (non-fatal): %s", exc)

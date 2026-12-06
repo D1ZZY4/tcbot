@@ -13,7 +13,7 @@ from pyrogram import Client, raw
 from pyrogram.errors import PeerIdInvalid
 from pyrogram.types import ChatPermissions
 
-from tcbot.modules.helper.pipelines.errors.exceptions import UnresolvableTarget
+from tcbot.utils.errors.exceptions import UnresolvableTarget
 from tcbot.utils.time_and_date import to_utc
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 

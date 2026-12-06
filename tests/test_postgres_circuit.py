@@ -18,8 +18,9 @@ from sqlalchemy.exc import (
 )
 from sqlalchemy.exc import TimeoutError as SAPoolTimeout
 
-from tcbot.database.engine import is_pool_timeout, is_transient_db_error
+from tcbot.database.engine import is_transient_db_error
 from tcbot.utils.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
+from tcbot.utils.errors.exceptions import is_pool_timeout
 
 # * The circuit singleton is named after the service it guards.
 _CIRCUIT_NAME: str = "postgres"

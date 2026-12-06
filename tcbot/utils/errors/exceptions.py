@@ -17,7 +17,6 @@ from pyrogram.errors import (
     BotResponseTimeout,
     ButtonUserInvalid,
     ButtonUserPrivacyRestricted,
-    ChatAdminRequired,
     ChatWriteForbidden,
     Flood,
     Forbidden,
@@ -29,6 +28,13 @@ from pyrogram.errors import (
     UserIsBlocked,
 )
 from pyrogram.errors import Timeout as RPCTimeout
+from sqlalchemy.exc import (
+    DBAPIError,
+    InterfaceError,
+    OperationalError,
+    SQLAlchemyError,
+)
+from sqlalchemy.exc import TimeoutError as SAPoolTimeout
 
 
 class PollingConflictError(RuntimeError):
@@ -335,6 +341,63 @@ def is_auth_key_not_found(exc: object) -> bool:
     return isinstance(exc, AuthKeyNotFound)
 
 
+# * Database exception predicates. These are pure functions of SQLAlchemy
+# * exception types, so they live in this leaf module: the error classifier
+# * and the database engine both consume them, and the database layer must
+# * stay above this one. SQLSTATEs that prove the server answered and
+# * refused the statement are not connection failures.
+_NON_CONNECTION_SQLSTATES: frozenset[str] = frozenset(
+    {
+        "40001",  # serialization_failure
+        "40P01",  # deadlock_detected
+        "55P03",  # lock_not_available
+        "57014",  # query_canceled (statement timeout)
+        "3D000",  # invalid_catalog_name
+        "28000",  # invalid_authorization_specification
+        "28P01",  # invalid_password
+    }
+)
+
+
+def is_connection_error(exc: BaseException) -> bool:
+    """Return True when the database link itself failed.
+
+    A dropped connection, a refused socket, or a driver timeout is a
+    connection failure. A constraint violation or a syntax error is not:
+    the server answered, so the statement was wrong and retrying it
+    would fail the same way. A server-side cancellation or lock refusal
+    also proves the link is healthy, so it is not counted here.
+    """
+    orig = getattr(exc, "orig", None)
+    sqlstate = str(getattr(orig, "sqlstate", "") or getattr(orig, "pgcode", "") or "")
+    if sqlstate in _NON_CONNECTION_SQLSTATES:
+        return False
+    if isinstance(exc, (OperationalError, InterfaceError)):
+        return True
+    if isinstance(exc, DBAPIError):
+        if orig is not None and isinstance(orig, (ConnectionError, TimeoutError)):
+            return True
+        if getattr(exc, "connection_invalidated", False):
+            return True
+    return False
+
+
+def is_pool_timeout(exc: BaseException) -> bool:
+    """Return True when the connection pool ran out before the timeout.
+
+    The pool ran out, not the database: the server is reachable but every
+    connection was busy. SQLAlchemy raises its own ``TimeoutError`` for
+    this, which inherits from ``SQLAlchemyError`` alone, so the builtin
+    ``TimeoutError`` check misses it.
+    """
+    return isinstance(exc, SAPoolTimeout)
+
+
+def is_database_error(exc: BaseException) -> bool:
+    """Return True when the exception was raised by the database layer."""
+    return isinstance(exc, SQLAlchemyError)
+
+
 def is_session_revoked(exc: object) -> bool:
     """Check whether Telegram no longer accepts the stored auth key.
 
@@ -352,35 +415,26 @@ __all__ = [
     "RATE_LIMIT_ERRORS",
     "TELEGRAM_TIMEOUT_ERRORS",
     "TRANSPORT_TIMEOUT_ERRORS",
-    "AuthKeyDuplicated",
-    "BadRequest",
-    "BotMethodInvalid",
-    "ButtonUserInvalid",
-    "ChatAdminRequired",
-    "ChatWriteForbidden",
-    "Flood",
-    "Forbidden",
-    "RPCError",
-    "RPCTimeout",
-    "SessionRevoked",
-    "Timedout",
-    "Unauthorized",
+    "PollingConflictError",
     "UnresolvableTarget",
-    "UserIsBlocked",
     "flood_wait_delay",
     "is_api_refusal",
     "is_auth_key_duplicated",
     "is_auth_key_not_found",
     "is_bad_request",
+    "is_connection_error",
+    "is_database_error",
     "is_expected_telegram_refusal",
     "is_forbidden",
     "is_invalid_button_user",
     "is_mtproto_auth_error",
     "is_owner_only",
     "is_permission_denial",
+    "is_pool_timeout",
     "is_rate_limit",
     "is_rpc_error",
     "is_session_revoked",
+    "is_target_admin_refusal",
     "is_telegram_timeout",
     "is_unauthorized",
     "is_user_unreachable",

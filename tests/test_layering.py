@@ -128,10 +128,6 @@ _I18N_RICH_LEAVES = (
 )
 
 
-# * The error-type registry is a dependency leaf: it imports only Kurigram
-# * error classes and defines no runtime behavior. Lower layers may import it
-# * without loading the Telegram delivery stack the layer rule guards against.
-_ERROR_TYPES_LEAF = ("tcbot.modules.helper.pipelines.errors.exceptions",)
 
 
 def _offenders(root: Path, forbidden: tuple[str, ...]) -> list[str]:
@@ -139,7 +135,6 @@ def _offenders(root: Path, forbidden: tuple[str, ...]) -> list[str]:
     found: list[str] = []
     for path in sorted(root.rglob("*.py")):
         allowed = _I18N_RICH_LEAVES if path.name == "i18n.py" else ()
-        allowed = (*allowed, *_ERROR_TYPES_LEAF)
         found.extend(
             f"{path.relative_to(_TCBOT_ROOT)} imports {name}"
             for name in _imported_names(path)

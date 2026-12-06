@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper.pipelines.errors import report as error_reporter
+from tcbot.utils.errors.redaction import scrub_sentry_event
 
 
 def test_sentry_event_strings_are_redacted_recursively() -> None:
@@ -23,7 +23,7 @@ def test_sentry_event_strings_are_redacted_recursively() -> None:
         "extra": {"attempt": 3},
     }
 
-    scrubbed = error_reporter.scrub_sentry_event(event, None)
+    scrubbed = scrub_sentry_event(event, None)
 
     assert scrubbed["level"] == "error"
     assert scrubbed["extra"] == {"attempt": 3}
@@ -40,7 +40,7 @@ def test_sentry_scrubber_replaces_credential_shaped_patterns() -> None:
         }
     }
 
-    scrubbed = error_reporter.scrub_sentry_event(event, None)
+    scrubbed = scrub_sentry_event(event, None)
 
     text = scrubbed["message"]["formatted"]
     assert "AAABBBCCCDDDEEEFFFGGGHHHIIIJJJKKK" not in text
@@ -56,7 +56,7 @@ def test_sentry_scrubber_replaces_credential_assignments() -> None:
         }
     }
 
-    scrubbed = error_reporter.scrub_sentry_event(event, None)
+    scrubbed = scrub_sentry_event(event, None)
 
     text = scrubbed["message"]["formatted"]
     assert "abc123" not in text

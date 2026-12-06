@@ -9,13 +9,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pyrogram.errors import MessageIdInvalid, MessageNotModified
+from pyrogram.errors import BadRequest, MessageIdInvalid, MessageNotModified
 
 from tcbot import cfg
 from tcbot.database import moderation_delivery
 from tcbot.database.schema import SCHEMA_FILES, _schema_of
 from tcbot.database.schema.loader import file_statements
-from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.modules.helper.rich.block import html_message
 from tcbot.modules.helper.rich.edit_msg import _edit_via
 

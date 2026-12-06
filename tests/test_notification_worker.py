@@ -11,11 +11,10 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from pyrogram.errors import FloodWait
+from pyrogram.errors import BadRequest, FloodWait
 from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.time_and_date import monotonic
 from tcbot.workers import review_cards

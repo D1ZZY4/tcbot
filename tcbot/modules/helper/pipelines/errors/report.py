@@ -17,20 +17,15 @@ from typing import TYPE_CHECKING, Any
 
 from pyrogram import Client
 
-from tcbot.modules.helper.pipelines.errors.classify import (
+from tcbot.utils import logger as logger_mod
+from tcbot.utils.errors.classify import (
     _action_hint,
     _classify,
     _is_benign,
     _log_noise,
     _owner_only,
 )
-from tcbot.modules.helper.pipelines.errors.exceptions import PollingConflictError
-from tcbot.modules.helper.pipelines.errors.redaction import (
-    _scrub_secrets,
-    scrub_sentry_event,
-    scrub_text,
-)
-from tcbot.utils import logger as logger_mod
+from tcbot.utils.errors.redaction import _scrub_secrets
 from tcbot.utils.logger import get_logger
 from tcbot.utils.tasks import TaskTracker
 from tcbot.utils.time_and_date import monotonic
@@ -642,13 +637,10 @@ async def report_exc(exc: BaseException, context: str | None = None) -> None:
 
 
 __all__ = [
-    "PollingConflictError",
     "attach",
     "build_error_report_payload",
     "drain_pending",
     "report_exc",
-    "scrub_sentry_event",
-    "scrub_text",
     "send_to_log_errors",
     "send_to_owner",
     "set_owner",

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
+from tcbot.utils.errors import exceptions
 
 
 class _FakeBot:
@@ -124,7 +125,7 @@ async def test_failed_owner_dms_do_not_burn_the_hourly_budget(
     monkeypatch.setattr(error_reporter, "monotonic", lambda: clock[0])
     error_reporter._recent.clear()
     error_reporter._owner_sent.clear()
-    exc = error_reporter.PollingConflictError("another process is polling")
+    exc = exceptions.PollingConflictError("another process is polling")
     fp = error_reporter._fingerprint_exc(exc)
     try:
         for _ in range(3):

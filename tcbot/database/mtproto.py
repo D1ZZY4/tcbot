@@ -15,6 +15,15 @@ from typing import TYPE_CHECKING, cast
 
 from tcbot import cfg
 from tcbot.utils.circuit_breaker import CircuitOpenError
+from tcbot.utils.errors.exceptions import (
+    is_auth_key_duplicated as _taxonomy_is_auth_key_duplicated,
+)
+from tcbot.utils.errors.exceptions import (
+    is_auth_key_not_found as _taxonomy_is_auth_key_not_found,
+)
+from tcbot.utils.errors.exceptions import (
+    is_session_revoked as _taxonomy_is_session_revoked,
+)
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import monotonic
 from tcbot.utils.transport import (
@@ -618,11 +627,7 @@ def is_available() -> bool:
 
 def is_auth_key_duplicated(exc: BaseException) -> bool:
     """Check whether *exc* is Telegram's 406 AUTH_KEY_DUPLICATED."""
-    from tcbot.modules.helper.pipelines.errors.exceptions import (  # noqa: PLC0415
-        is_auth_key_duplicated as _is_auth_key_duplicated,
-    )
-
-    return _is_auth_key_duplicated(exc)
+    return _taxonomy_is_auth_key_duplicated(exc)
 
 
 def is_auth_key_not_found(exc: BaseException) -> bool:
@@ -632,11 +637,7 @@ def is_auth_key_not_found(exc: BaseException) -> bool:
     reports the auth key is gone. It is a ``TransportError`` subclass, not
     an ``RPCError``, so it is detected in its own module instead.
     """
-    from tcbot.modules.helper.pipelines.errors.exceptions import (  # noqa: PLC0415
-        is_auth_key_not_found as _is_auth_key_not_found,
-    )
-
-    return _is_auth_key_not_found(exc)
+    return _taxonomy_is_auth_key_not_found(exc)
 
 
 def is_session_revoked(exc: BaseException) -> bool:
@@ -648,11 +649,7 @@ def is_session_revoked(exc: BaseException) -> bool:
     and performs one fresh bot-token login; a late runtime failure parks
     the client instead of reconnecting inside a live handler.
     """
-    from tcbot.modules.helper.pipelines.errors.exceptions import (  # noqa: PLC0415
-        is_session_revoked as _is_session_revoked,
-    )
-
-    return _is_session_revoked(exc)
+    return _taxonomy_is_session_revoked(exc)
 
 
 def _is_auth_fatal(exc: BaseException) -> bool:

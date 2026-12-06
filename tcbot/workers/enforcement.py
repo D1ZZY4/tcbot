@@ -25,11 +25,6 @@ from tcbot import telegram_actions
 from tcbot.database import moderation_delivery
 from tcbot.database.types import as_int
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    UnresolvableTarget,
-    flood_wait_delay,
-    matches_expected_refusal_token,
-)
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.dispatch import (
@@ -38,6 +33,11 @@ from tcbot.utils.dispatch import (
     is_benign_telegram_error,
     is_permanent_telegram_error,
     throw_if_cancelled,
+)
+from tcbot.utils.errors.exceptions import (
+    UnresolvableTarget,
+    flood_wait_delay,
+    matches_expected_refusal_token,
 )
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc

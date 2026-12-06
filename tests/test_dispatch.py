@@ -11,20 +11,17 @@ import inspect
 
 import pytest
 from pyrogram.errors import (
+    BadRequest,
+    Forbidden,
     OffsetPeerIdInvalid,
     PeerIdInvalid,
     ReplyMessageIdInvalid,
+    Timedout,
     UserIsBot,
 )
 from pyrogram.raw.types import RpcError
 
 from tcbot.modules.helper.menus.replies import applied_summary
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    BadRequest,
-    Forbidden,
-    Timedout,
-    matches_expected_refusal_token,
-)
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.dispatch import (
     count_transient_errors,
@@ -35,6 +32,7 @@ from tcbot.utils.dispatch import (
     is_edit_target_gone_error,
     is_permanent_telegram_error,
 )
+from tcbot.utils.errors.exceptions import matches_expected_refusal_token
 
 
 def test_benign_patterns_recognized() -> None:

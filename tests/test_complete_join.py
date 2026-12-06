@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 import pytest
+from pyrogram.errors import BadRequest
 
 from tcbot import database as db
 from tcbot.modules import greeting
@@ -21,7 +22,6 @@ from tcbot.modules.helper.pipelines.connect_replay import (
     _REPLAY_CAP,
     _REPLAY_QUEUE_ATTEMPTS,
 )
-from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.time_and_date import utc_now
 

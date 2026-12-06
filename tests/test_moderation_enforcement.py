@@ -13,12 +13,11 @@ from typing import Any
 
 import pytest
 from pyrogram import raw
-from pyrogram.errors import PeerIdInvalid
+from pyrogram.errors import BadRequest, PeerIdInvalid
 from pyrogram.raw.types import RpcError
 
 from tcbot import database as db
 from tcbot.database import moderation_delivery
-from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.workers import enforcement
 

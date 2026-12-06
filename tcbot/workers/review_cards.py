@@ -14,15 +14,6 @@ from pyrogram import Client
 
 from tcbot import database as db
 from tcbot.database.types import as_int
-from tcbot.modules.helper.pipelines.errors.exceptions import (
-    TRANSPORT_TIMEOUT_ERRORS,
-    flood_wait_delay,
-    is_api_refusal,
-    is_bad_request,
-    is_forbidden,
-    is_invalid_button_user,
-    is_rate_limit,
-)
 from tcbot.modules.helper.rich.block import text_message
 from tcbot.modules.helper.rich.edit_msg import edit_rich
 from tcbot.utils import circuit_breaker as _cb
@@ -32,6 +23,16 @@ from tcbot.utils.dispatch import (
     is_edit_target_gone_error,
     is_permanent_telegram_error,
     throw_if_cancelled,
+)
+from tcbot.utils.errors.exceptions import (
+    TRANSPORT_TIMEOUT_ERRORS,
+    flood_wait_delay,
+    is_api_refusal,
+    is_bad_request,
+    is_forbidden,
+    is_invalid_button_user,
+    is_local_peer_miss_or_pagination,
+    is_rate_limit,
 )
 from tcbot.utils.i18n import resolve_locale, t
 from tcbot.utils.logger import get_logger

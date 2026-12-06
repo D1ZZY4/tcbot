@@ -11,10 +11,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pyrogram.errors import BadRequest
 
 from tcbot import database as db
 from tcbot.modules import maintenance
-from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 
 
 def test_a_failed_probe_is_named_in_the_cleanup_summary(
