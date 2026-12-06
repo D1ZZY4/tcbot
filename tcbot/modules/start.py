@@ -259,16 +259,24 @@ async def on_menu_groups_details(ctx: Ctx) -> None:
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
 @decorators.log_execution
 async def on_close(ctx: Ctx) -> None:
-    """Dismiss a read-only panel by deleting the message it lives on."""
+    """Dismiss a read-only panel by deleting the message it lives on.
+
+    Deletion is private-chat only: in a group any member can tap the
+    button, and the panel carries no opener record to check the tap
+    against, so a group tap is acknowledged and ignored instead of
+    letting any member dismiss a shared staff panel.
+    """
     q = ctx.callback_query
     if q is None:
         return
     await answer_ack(q)
+    if q.message is None:
+        return
+    chat = getattr(q.message, "chat", None)
+    if chat is None or getattr(chat.type, "value", chat.type) != "private":
+        return
     try:
-        if q.message is not None:
-            chat = getattr(q.message, "chat", None)
-            if chat is not None:
-                await ctx.bot.delete_messages(chat_id_of(chat), q.message.id)
+        await ctx.bot.delete_messages(chat_id_of(chat), q.message.id)
     except Exception as exc:
         log.debug("Close button could not delete the panel: %s", exc)
 

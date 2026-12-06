@@ -108,8 +108,11 @@ both catalogs so the same action looks the same in every locale.
 | `⌘` | locale | Language |
 
 Read-only menus (stats main, help index and section, privacy index) carry a
-Close button that deletes the panel message. Interactive moderation flows never
-do, because closing the prompt would discard an in-flight action. Help section
+Close button. `start.py::on_close` always answers the callback, then deletes the
+panel message only in a private chat; a group tap is acknowledged and ignored,
+because any member could tap it and the panel carries no opener record to check
+against. Interactive moderation flows never carry Close, because closing the
+prompt would discard an in-flight action. Help section
 titles join the module name and section label with `➛` in the catalog, then the
 renderer centers them. Help section command tables omit the column header row;
 other command tables keep the Alias header whenever an alias marker is present,
@@ -132,7 +135,7 @@ are reached through their submodule rather than the package root.
 | `back_button`, `back_row(callback_data, locale)` | `back_to_start`, `check_main:*`, `stats_main`, or a module-specific target | green | Single owner of the Back button. |
 | `back_markup`, `with_back_row` | same | green | Wrap a Back row alone or append it to other rows. |
 | `back_close_row(callback_data, locale)` | same callback plus `close_msg` | green + red | Shared Back and Close row for read-only panels. |
-| `close_btn(locale)` | `close_msg` | red | Dismiss a read-only panel by deleting its message. |
+| `close_btn(locale)` | `close_msg` | red | Dismiss a read-only panel by deleting its message (private chats only; see above). |
 | `_build_topic_rows` | caller-supplied callbacks | caller-supplied | Pair items into two-column rows. |
 | `nav_row(page, total_pages, cb_prefix, locale)` | `<prefix>:<page-1>`, `<prefix>:<page+1>` | green | Prev/Next row for paged views. |
 
