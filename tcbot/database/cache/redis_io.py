@@ -10,8 +10,10 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import tcbot.database.redis_client as _redis_mod
+from tcbot import cfg
 from tcbot.utils import metrics
 from tcbot.utils.logger import get_logger
+from tcbot.utils.time_and_date import monotonic
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -49,11 +51,26 @@ _redis_cancellable: dict[
 # * Tasks currently inside their Redis call. Cancelling one would leave its
 # * reply unread on a pooled connection, so they are never evicted.
 _redis_running: set[asyncio.Task[object]] = set()
+# * Not-yet-started tasks chosen for eviction. They are marked, not
+# * cancelled: a cancelled middle task would let its successor run while
+# * the head operation is still in flight, breaking FIFO order. A marked
+# * task completes (skipped) only after its predecessor completes.
+_redis_skipped: set[asyncio.Task[object]] = set()
 # * Grace window for draining background mutations before the pool closes.
 _DRAIN_TIMEOUT_S: float = 5.0
 # * Ceiling for one clear_all wait; the sweep keeps running past it so a
 # * dead-Redis backlog delays the caller briefly instead of stalling it.
 _CLEAR_ALL_TIMEOUT_S: float = 10.0
+# * Short-lived tombstone grace: after a successful delete the marker only
+# * needs to cover reads already in flight, not the full record TTL.
+TOMBSTONE_GRACE_S: int = 10
+# * Atomic guarded write: set the value only while no tombstone exists, so
+# * a revocation between the check and the write cannot be overtaken.
+_SET_IF_NO_TOMBSTONE_LUA: str = (
+    "if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end "
+    "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
+    "return 1"
+)
 # * Per-operation deadlines belong to the client's socket timeout, not to a
 # * ``wait_for`` wrapper: cancelling a Redis command leaves its reply unread
 # * on the pooled connection, and the next command would read that stale
@@ -138,12 +155,14 @@ def _forget_cancellable(
 
 
 def _evict_droppable(tail_key: tuple[str, asyncio.AbstractEventLoop]) -> bool:
-    """Cancel the oldest droppable mutation that has not started.
+    """Skip the oldest droppable mutation that has not started.
 
-    The successor of the cancelled task awaits it through a shielded
-    handle and continues on cancellation, so removing one link does not
-    break the FIFO tail. A task already inside its Redis call is skipped:
-    cancelling it would leave a reply unread on the pooled connection.
+    The task is marked skipped rather than cancelled: its successor waits
+    for it through the FIFO chain, and a cancelled middle task completes
+    immediately, which would let the successor overtake a head operation
+    still in flight. A marked task finishes (without running) only after
+    its predecessor finishes, so the chain order is preserved. A task
+    already inside its Redis call is never evicted.
     """
     queued = _redis_cancellable.get(tail_key)
     if not queued:
@@ -152,7 +171,7 @@ def _evict_droppable(tail_key: tuple[str, asyncio.AbstractEventLoop]) -> bool:
         task = queued.pop(0)
         if task.done() or task in _redis_running:
             continue
-        task.cancel()
+        _redis_skipped.add(task)
         return True
     return False
 
@@ -190,6 +209,7 @@ def enqueue_redis_mutation(
         loop = asyncio.get_running_loop()
     except RuntimeError:
         log.debug("Redis mutation skipped for prefix %s: no running loop.", prefix)
+        metrics.record_drop(prefix)
         return None
 
     tail_key = (prefix, loop)
@@ -262,6 +282,9 @@ def enqueue_redis_mutation(
                     exc,
                 )
         task = asyncio.current_task()
+        if task is not None and task in _redis_skipped:
+            _redis_skipped.discard(task)
+            return False
         if task is not None:
             _redis_running.add(task)
         try:
@@ -289,24 +312,250 @@ async def drain_redis_mutations(timeout: float = _DRAIN_TIMEOUT_S) -> None:
     """Await pending Redis background mutations, up to *timeout* seconds.
 
     Call before closing the Redis pool at shutdown so queued writes and
-    deletes land instead of dying with the loop. Tasks that outlive the
-    window keep running in the background; nothing raises here.
+    deletes land instead of dying with the loop. The wait is shielded and
+    re-snapshots until the budget ends, so a second cancellation cannot
+    abandon the join and mutations enqueued during the drain are included.
+    Survivors past the budget are cancelled and collected before returning:
+    the pool closes next, and no mutation may outlive it unobserved.
     """
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
+    cancelled: asyncio.CancelledError | None = None
+    deadline = monotonic() + timeout
+    while True:
+        pending = [
+            t for t in list(_redis_bg_tasks) if not t.done() and t.get_loop() is loop
+        ]
+        if not pending:
+            break
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        try:
+            await asyncio.shield(asyncio.wait(pending, timeout=remaining))
+        except asyncio.CancelledError as exc:
+            if cancelled is None:
+                cancelled = exc
     pending = [
         t for t in list(_redis_bg_tasks) if not t.done() and t.get_loop() is loop
     ]
-    if not pending:
-        return
-    # * asyncio.wait does not cancel the tasks it stops waiting for, unlike
-    # * wait_for(gather(...)), which would abort the very mutations the drain
-    # * promises to leave running.
-    _done, still_pending = await asyncio.wait(pending, timeout=timeout)
-    if still_pending:
-        log.debug(
-            "Redis drain timed out with %d mutations still pending.",
-            len(still_pending),
+    if pending:
+        log.warning(
+            "Redis drain timed out with %d mutations still pending; cancelling them.",
+            len(pending),
         )
+        for task in pending:
+            task.cancel()
+        try:
+            await asyncio.shield(
+                asyncio.wait_for(
+                    asyncio.gather(*pending, return_exceptions=True),
+                    timeout=_DRAIN_TIMEOUT_S,
+                )
+            )
+        except TimeoutError:
+            log.warning("Redis mutations ignored cancellation during drain.")
+        except asyncio.CancelledError as exc:
+            if cancelled is None:
+                cancelled = exc
+    if cancelled is not None:
+        raise cancelled
+
+
+# ──────────────────────── Client access and transport ──────────────────── #
+
+
+async def resolve_client() -> Any:
+    """Return the Redis client, reconnecting after a failed startup.
+
+    A configured Redis that cannot serve this loop is an outage even when
+    no command reaches the driver to report one, so it is marked down here.
+    """
+    rc = usable_redis_client()
+    if rc is None:
+        if cfg.redis_url:
+            _redis_mod.mark_op(ok=False)
+        rc = await acquire_redis_client()
+    return rc
+
+
+async def tombstoned(rc: Any, tombstone_key: str) -> bool:
+    """Return True while another process has a pending revocation.
+
+    An unreadable marker is treated as a revocation: a display read that
+    continues past a failed EXISTS could promote a role or locale that
+    another process already revoked.
+    """
+    try:
+        exists = await rc.exists(tombstone_key)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # ! CRITICAL: fail closed, a revoked value must never authorize.
+        _redis_mod.mark_op(ok=False)
+        log.debug("Redis tombstone check failed for %s: %s", tombstone_key, exc)
+        return True
+    _redis_mod.mark_op(ok=True)
+    return bool(exists)
+
+
+async def write_tombstone(tomb_key: str, *, ttl_s: int) -> bool:
+    """Write the revocation marker with the shared failure policy."""
+    rc = await resolve_client()
+    if rc is None:
+        return False
+    try:
+        # * The marker must outlive any stale L2 value when the delete
+        # * fails, otherwise another process can promote it after the
+        # * short marker expires while the key still lives in Redis.
+        await rc.set(tomb_key, "1", ex=max(TOMBSTONE_GRACE_S, ttl_s))
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # * A failed revocation marker is an outage, not a cache miss.
+        _redis_mod.mark_op(ok=False)
+        log.debug("Redis tombstone write failed for %s: %s", tomb_key, exc)
+        return False
+    _redis_mod.mark_op(ok=True)
+    return True
+
+
+async def delete_value(rkey: str) -> bool:
+    """Delete one Redis value and keep failures observable but non-fatal."""
+    rc = await resolve_client()
+    if rc is None:
+        return False
+    try:
+        await rc.delete(rkey)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        _redis_mod.mark_op(ok=False)
+        log.debug("Redis delete failed for %s: %s", rkey, exc)
+        return False
+    _redis_mod.mark_op(ok=True)
+    return True
+
+
+async def revoke(rkey: str, tomb_key: str, *, ttl_s: int) -> bool:
+    """Write the cross-process marker before deleting the L2 value.
+
+    The delete is attempted even when the marker write failed: skipping it
+    would leave the revoked value readable by every other process until
+    its TTL, while the delete closes that window for all later readers.
+    The result stays False when either step failed, so the caller's local
+    pending marker is held for the full TTL by its watcher.
+    """
+    marked = await write_tombstone(tomb_key, ttl_s=ttl_s)
+    deleted = await delete_value(rkey)
+    if marked and deleted:
+        # * The delete landed, so the marker only needs to cover reads
+        # * already in flight. Shortening it to the grace window lets
+        # * legitimate refills publish again instead of suppressing the
+        # * key for the full record TTL. A failed shorten keeps the full
+        # * TTL, which is the safe direction.
+        rc = await resolve_client()
+        if rc is not None:
+            try:
+                await rc.expire(tomb_key, TOMBSTONE_GRACE_S)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                _redis_mod.mark_op(ok=False)
+                log.debug("Redis tombstone shorten failed for %s: %s", tomb_key, exc)
+            else:
+                _redis_mod.mark_op(ok=True)
+    return marked and deleted
+
+
+async def set_value(rkey: str, payload: str, *, ttl_s: int) -> bool:
+    """Write one Redis value and keep failures observable but non-fatal.
+
+    The client resolves at run time, not enqueue time: a reconnect between
+    queueing and execution must not write through a dead pool. The client's
+    socket timeout bounds the op; the call is not wrapped in ``wait_for``
+    because a cancelled Redis command leaves its reply unread on the
+    pooled connection.
+    """
+    rc = await resolve_client()
+    if rc is None:
+        return False
+    try:
+        await rc.set(rkey, payload, ex=ttl_s)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        _redis_mod.mark_op(ok=False)
+        log.debug("Redis set failed for %s: %s", rkey, exc)
+        return False
+    _redis_mod.mark_op(ok=True)
+    return True
+
+
+async def set_guarded(
+    rkey: str,
+    payload: str,
+    tombstone_key: str,
+    *,
+    ttl_s: int,
+    critical_delete: bool,
+) -> bool:
+    """Skip a queued write when another process revoked the key meanwhile.
+
+    The value in *payload* was fetched before the remote revocation.
+    Writing it after the remote delete would restore the revoked role or
+    group flag for the full TTL. The tombstone is written before that
+    delete and lives longer than the queue, so checking it at write time
+    closes the window. An unreadable marker also skips the write: the
+    payload cannot be proven fresh, so it must not be published back
+    into L2. A skipped write returns False, never a landed success.
+    """
+    # * Display-only caches never write tombstones (their invalidation is
+    # * a plain delete), so the guard would be a wasted round trip on
+    # * every fill. Only critical-delete prefixes carry a marker.
+    if not critical_delete:
+        return await set_value(rkey, payload, ttl_s=ttl_s)
+    rc = await resolve_client()
+    if rc is None:
+        return False
+    eval_script = getattr(rc, "eval", None)
+    if callable(eval_script):
+        # * Atomic check-and-set via Lua: a revocation between EXISTS and
+        # * SET cannot be overtaken by this payload.
+        try:
+            written = await eval_script(
+                _SET_IF_NO_TOMBSTONE_LUA,
+                2,
+                rkey,
+                tombstone_key,
+                payload,
+                str(ttl_s),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # ! CRITICAL: without a readable marker the payload may
+            # ! restore a remotely revoked role, so drop the write.
+            _redis_mod.mark_op(ok=False)
+            log.debug("Tombstone guard before L2 write failed for %s: %s", rkey, exc)
+            return False
+        _redis_mod.mark_op(ok=True)
+        if not written:
+            log.debug("Skipping L2 write for tombstoned %s", rkey)
+        return bool(written)
+    try:
+        if await rc.exists(tombstone_key):
+            log.debug("Skipping L2 write for tombstoned %s", rkey)
+            return False
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # ! CRITICAL: without a readable marker the payload may restore
+        # ! a remotely revoked role, so drop the write entirely.
+        _redis_mod.mark_op(ok=False)
+        log.debug("Tombstone guard before L2 write failed for %s: %s", rkey, exc)
+        return False
+    _redis_mod.mark_op(ok=True)
+    return await set_value(rkey, payload, ttl_s=ttl_s)

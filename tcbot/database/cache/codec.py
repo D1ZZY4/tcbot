@@ -70,10 +70,10 @@ def _restore_tagged(value: Any) -> Any:
         value_type = restored.get(_TYPE_KEY)
         raw_value = restored.get("value")
         if value_type == _DATETIME_TYPE and isinstance(raw_value, str):
-            try:
-                return datetime.fromisoformat(raw_value)
-            except ValueError:
-                return restored
+            # * A malformed tagged datetime is corrupt data, not a plain
+            # * mapping: raising lets the cache read treat the entry as a
+            # * miss instead of delivering a dict where a datetime belongs.
+            return datetime.fromisoformat(raw_value)
         # * Any other tag is unknown to this codec and stays a plain
         # * mapping. The MongoDB-era ``objectid`` tag written before the
         # * PostgreSQL migration lands here: the value survives as a

@@ -46,10 +46,8 @@ _LOCALE_PREFIXES: frozenset[str] = frozenset({"ulocale", "glocale", "clocale"})
 # * key count, so a large batch is split into bounded chunks.
 _MGET_CHUNK_SIZE: int = 500
 
-# * Short-lived marker written just before a revocation delete. It closes
-# * the cross-process window where a reader could fetch the old L2 value
-# * before the queued delete of another process lands.
-_TOMBSTONE_TTL_S: int = 10
+# * Tombstone TTL and the guarded-write script live in redis_io, which
+# * owns the Redis transport boundary.
 
 
 class _KeyState:
@@ -81,7 +79,9 @@ class TwoLevelCache[T]:
     __slots__ = (
         "_critical_delete",
         "_epoch",
+        "_invalidation_tokens",
         "_is_revocation",
+        "_marker_seq",
         "_mem",
         "_pending_invalidations",
         "_pending_writes",
@@ -90,6 +90,7 @@ class TwoLevelCache[T]:
         "_revision",
         "_states",
         "_sweep_depth",
+        "_write_tokens",
     )
 
     def __init__(
@@ -140,6 +141,13 @@ class TwoLevelCache[T]:
         # * promoting it into L1 would undo our own write. The marker is
         # * dropped when the queued write completes.
         self._pending_writes: set[Any] = set()
+        # * Per-key tokens for the two pending-marker sets. A mutation or a
+        # * TTL timer may only clear the marker it created: the same key can
+        # * be invalidated or rewritten again before an older mutation lands,
+        # * and the older completion must not release the newer marker.
+        self._invalidation_tokens: dict[Any, int] = {}
+        self._write_tokens: dict[Any, int] = {}
+        self._marker_seq: int = 0
 
     # ── Sync operations (in-memory layer only) ── #
 
@@ -155,7 +163,7 @@ class TwoLevelCache[T]:
     def put(self, key: Any, val: T) -> None:
         """Store in memory and enqueue an ordered Redis write."""
         self._mem.put(key, val)
-        self._pending_invalidations.discard(key)
+        self._clear_marker(self._pending_invalidations, self._invalidation_tokens, key)
         self._revision += 1
         # * Advance the key's generation so a fetch that started before
         # * this write cannot overwrite the newer value with an older one.
@@ -171,7 +179,10 @@ class TwoLevelCache[T]:
         so a fetch that started before the write cannot overwrite it.
         """
         self._mem.put(key, val)
-        self._pending_invalidations.discard(key)
+        # * A local hint does not supersede a pending revocation: the queued
+        # * delete may not have landed yet, and dropping its marker would
+        # * let a later reader promote the pre-revocation L2 value over
+        # * this hint once the hint itself is evicted.
         self._revision += 1
         self._advance(key)
 
@@ -194,28 +205,38 @@ class TwoLevelCache[T]:
         # * stale result instead of resurrecting the revoked value.
         self._advance(key)
         if cfg.redis_url:
-            self._pending_invalidations.add(key)
+            token = self._mark_pending(
+                self._pending_invalidations, self._invalidation_tokens, key
+            )
             rkey = self._rkey(key)
             # * Revocation prefixes need a cross-process marker before the
-            # * delete: a failed tombstone must not be followed by a delete,
-            # * or another process can promote the revoked L2 value. Display
-            # * hints need no such marker, and leaving one for the full record
-            # * TTL would suppress every later L2 fill for that key.
+            # * delete. When the marker write fails the delete is still
+            # * attempted (see _redis_revoke) and the local pending marker
+            # * stays held for the full TTL. Display hints need no marker,
+            # * and leaving one for the full record TTL would suppress
+            # * every later L2 fill for that key.
             mutation = (
-                (lambda: self._redis_revoke(rkey, self._tombstone_key(key)))
+                (
+                    lambda: redis_io.revoke(
+                        rkey, self._tombstone_key(key), ttl_s=self._redis_ttl
+                    )
+                )
                 if self._critical_delete
-                else (lambda: self._redis_delete(rkey))
+                else (lambda: redis_io.delete_value(rkey))
             )
             task = redis_io.enqueue_redis_mutation(
                 self._redis_prefix,
                 mutation,
                 droppable=not self._critical_delete,
             )
-            self._watch_mutation(self._pending_invalidations, key, task)
+            self._watch_mutation(
+                self._pending_invalidations, self._invalidation_tokens, key, task, token
+            )
 
     def clear(self) -> None:
         """Clear the in-memory layer (does not flush Redis keys)."""
         self._mem.clear()
+        metrics.record_invalidation()
         self._revision += 1
         # * Advance every known generation so an in-flight fetch discards
         # * its pre-clear result instead of writing it back into L1.
@@ -271,10 +292,16 @@ class TwoLevelCache[T]:
                 try:
                     while True:
                         cursor, keys = await live.scan(cursor, match=pattern, count=100)
-                        if keys:
-                            await live.unlink(*keys)
+                        # * Tombstone keys match the sweep pattern but are
+                        # * revocation signals for other processes, not
+                        # * cached values: never sweep them out from under
+                        # * an in-flight revocation.
+                        value_keys = [k for k in keys if ":tombstone:" not in k]
+                        if value_keys:
+                            await live.unlink(*value_keys)
                         if cursor == 0:
                             break
+                    _redis_mod.mark_op(ok=True)
                 except asyncio.CancelledError:
                     raise
                 except Exception:
@@ -342,19 +369,29 @@ class TwoLevelCache[T]:
         if val is not CACHE_MISS:
             metrics.record_hit("l1")
             return val
-        rc = await self._client()
-        if rc is None:
-            metrics.record_miss()
-            return CACHE_MISS
-        rkey = self._rkey(key)
-        # * Keep the key state alive for the read, so a concurrent write or
-        # * invalidation advances the generation we captured instead of
-        # * dropping the state and letting a stale L2 value back into L1.
+        # * Capture the guard state before the first await: a mutation that
+        # * lands while the client resolves must be visible to the checks
+        # * below, not captured after the fact as if it predated the read.
         state = self._state(key)
         state.waiters += 1
         try:
             generation = state.generation
             epoch = self._epoch
+            rc = await self._client()
+            if rc is None:
+                metrics.record_miss()
+                return CACHE_MISS
+            # * Another reader may have filled L1 while the client resolved.
+            val = self._mem.get(key)
+            if val is not CACHE_MISS:
+                metrics.record_hit("l1")
+                return val
+            rkey = self._rkey(key)
+            if self._critical_delete and await redis_io.tombstoned(
+                rc, self._tombstone_key(key)
+            ):
+                metrics.record_miss()
+                return CACHE_MISS
             try:
                 # * No ``wait_for`` here: cancelling a Redis command leaves its
                 # * reply unread on a pooled connection, and the next command
@@ -378,16 +415,30 @@ class TwoLevelCache[T]:
                 log.debug("Redis payload decode failed for %s: %s", rkey, exc)
                 metrics.record_miss()
                 return CACHE_MISS
-            # * A value invalidated while the read was in flight must not
-            # * enter L1: it would serve the revoked value for a full TTL.
-            metrics.record_hit("l2")
-            if (
-                state.generation == generation
-                and self._epoch == epoch
-                and self._sweep_depth == 0
-                and key not in self._pending_invalidations
-                and key not in self._pending_writes
+            # ! CRITICAL: a cross-process revocation landing during the GET
+            # ! must not let peek promote (or return) the revoked value: a
+            # ! later authoritative read would serve it from L1 unchecked.
+            if self._critical_delete and await redis_io.tombstoned(
+                rc, self._tombstone_key(key)
             ):
+                metrics.record_miss()
+                return CACHE_MISS
+            stale = (
+                state.generation != generation
+                or self._epoch != epoch
+                or self._sweep_depth > 0
+                or key in self._pending_invalidations
+            )
+            if stale and self._critical_delete:
+                metrics.record_miss()
+                return CACHE_MISS
+            metrics.record_hit("l2")
+            if not stale and key not in self._pending_writes:
+                # * Promotion is a cache mutation like any other: advance
+                # * the counters so a slower peek holding an older snapshot
+                # * cannot overwrite this fresher promotion.
+                self._advance(key)
+                self._revision += 1
                 self._mem.put(key, loaded)
             return loaded
         finally:
@@ -418,21 +469,44 @@ class TwoLevelCache[T]:
                 found[key] = cast("T", val)
         if not missing:
             return found
-        rc = await self._client()
-        if rc is None:
-            for _ in missing:
-                metrics.record_miss()
-            return found
-        # * The keys are read in bounded chunks, so a large batch cannot
-        # * build one oversized command.
-        for start in range(0, len(missing), _MGET_CHUNK_SIZE):
-            chunk = missing[start : start + _MGET_CHUNK_SIZE]
-            states = {key: self._state(key) for key in chunk}
-            generations = {key: state.generation for key, state in states.items()}
-            epoch = self._epoch
-            for state in states.values():
-                state.waiters += 1
-            try:
+        # * Capture every key's guard state before the first await, so a
+        # * mutation landing while the client resolves is seen by the
+        # * promotion checks instead of being captured as pre-read state.
+        states = {key: self._state(key) for key in missing}
+        generations = {key: state.generation for key, state in states.items()}
+        epoch = self._epoch
+        for state in states.values():
+            state.waiters += 1
+        try:
+            rc = await self._client()
+            if rc is None:
+                for _ in missing:
+                    metrics.record_miss()
+                return found
+            # * Another reader may have filled some keys while the client
+            # * resolved; serve those from L1 and skip their L2 round trip.
+            still_missing: list[Any] = []
+            for key in missing:
+                val = self._mem.get(key)
+                if val is CACHE_MISS:
+                    still_missing.append(key)
+                else:
+                    metrics.record_hit("l1")
+                    found[key] = cast("T", val)
+            # * The keys are read in bounded chunks, so a large batch cannot
+            # * build one oversized command.
+            for start in range(0, len(still_missing), _MGET_CHUNK_SIZE):
+                chunk = still_missing[start : start + _MGET_CHUNK_SIZE]
+                if self._critical_delete:
+                    live_chunk: list[Any] = []
+                    for key in chunk:
+                        if await redis_io.tombstoned(rc, self._tombstone_key(key)):
+                            metrics.record_miss()
+                        else:
+                            live_chunk.append(key)
+                    chunk = live_chunk
+                    if not chunk:
+                        continue
                 try:
                     raws = await rc.mget(*[self._rkey(key) for key in chunk])
                 except asyncio.CancelledError:
@@ -444,7 +518,9 @@ class TwoLevelCache[T]:
                         self._redis_prefix,
                         exc,
                     )
-                    for _ in chunk:
+                    # * Every key this batch still owed is a miss, not only
+                    # * the failed chunk: later chunks never reach Redis.
+                    for _ in still_missing[start:]:
                         metrics.record_miss()
                     return found
                 _redis_mod.mark_op(ok=True)
@@ -462,25 +538,27 @@ class TwoLevelCache[T]:
                         )
                         metrics.record_miss()
                         continue
-                    metrics.record_hit("l2")
                     # * A pending local delete means this payload is revoked.
                     # * The single-key reader falls through to the source in
                     # * that case; a batch reader must not be less strict.
                     if key in self._pending_invalidations:
                         metrics.record_miss()
                         continue
+                    metrics.record_hit("l2")
                     if (
                         states[key].generation == generations[key]
                         and self._epoch == epoch
                         and self._sweep_depth == 0
                         and key not in self._pending_writes
                     ):
+                        self._advance(key)
+                        self._revision += 1
                         self._mem.put(key, loaded)
                     found[key] = loaded
-            finally:
-                for key, state in states.items():
-                    self._release(key, state)
-        return found
+            return found
+        finally:
+            for key, state in states.items():
+                self._release(key, state)
 
     async def get_or_fetch(
         self,
@@ -525,7 +603,8 @@ class TwoLevelCache[T]:
                     and self._sweep_depth == 0
                     and key not in self._pending_invalidations
                     and (
-                        not self._critical_delete or not await self._tombstoned(rc, key)
+                        not self._critical_delete
+                        or not await redis_io.tombstoned(rc, self._tombstone_key(key))
                     )
                 ):
                     rkey = self._rkey(key)
@@ -551,13 +630,12 @@ class TwoLevelCache[T]:
                                     exc,
                                 )
                             else:
-                                metrics.record_hit("l2")
                                 # * The tombstone was checked before the GET.
                                 # * Another process can revoke between that
                                 # * check and this promotion, so confirm the
                                 # * value is still live before writing L1.
-                                if self._critical_delete and await self._tombstoned(
-                                    rc, key
+                                if self._critical_delete and await redis_io.tombstoned(
+                                    rc, self._tombstone_key(key)
                                 ):
                                     # ! CRITICAL: a remote revocation landed
                                     # * between the first check and this read.
@@ -603,6 +681,7 @@ class TwoLevelCache[T]:
                                         key,
                                     )
                                     if not revoked:
+                                        metrics.record_hit("l2")
                                         return loaded
                                 else:
                                     # * An L2 hit is a cache write in L1; advance
@@ -612,6 +691,7 @@ class TwoLevelCache[T]:
                                     self._advance(key)
                                     self._revision += 1
                                     self._mem.put(key, loaded)
+                                    metrics.record_hit("l2")
                                     return loaded
 
                 # * L2 write is fire-and-forget and ordered FIFO against
@@ -648,7 +728,9 @@ class TwoLevelCache[T]:
                             "Skipping fetch publish: tombstone unreadable for %s", key
                         )
                         return cast("T", val)
-                    if rc is not None and await self._tombstoned(rc, key):
+                    if rc is not None and await redis_io.tombstoned(
+                        rc, self._tombstone_key(key)
+                    ):
                         log.debug("Discarding tombstoned fetch for %s", key)
                         return cast("T", val)
                 if state.generation != generation or self._epoch != epoch:
@@ -702,7 +784,9 @@ class TwoLevelCache[T]:
                             "Skipping refresh publish: tombstone unreadable for %s", key
                         )
                         return val
-                    if rc is not None and await self._tombstoned(rc, key):
+                    if rc is not None and await redis_io.tombstoned(
+                        rc, self._tombstone_key(key)
+                    ):
                         log.debug("Discarding refresh for tombstoned key %s", key)
                         return val
                 # ! CRITICAL: invalidate() is synchronous and needs no lock, so
@@ -718,20 +802,55 @@ class TwoLevelCache[T]:
 
     # ── Internal helpers ── #
 
-    def _release_marker_after_ttl(self, marker: set[Any], key: Any) -> None:
+    def _mark_pending(self, marker: set[Any], tokens: dict[Any, int], key: Any) -> int:
+        """Mark *key* pending and return the token that owns the marker."""
+        self._marker_seq += 1
+        token = self._marker_seq
+        marker.add(key)
+        tokens[key] = token
+        return token
+
+    def _clear_marker(self, marker: set[Any], tokens: dict[Any, int], key: Any) -> None:
+        """Drop a pending marker unconditionally (a newer write supersedes it)."""
+        marker.discard(key)
+        tokens.pop(key, None)
+
+    def _unmark_pending(
+        self, marker: set[Any], tokens: dict[Any, int], key: Any, token: int
+    ) -> None:
+        """Drop *key* only when *token* still owns its pending marker."""
+        if tokens.get(key) == token:
+            marker.discard(key)
+            tokens.pop(key, None)
+
+    def _release_marker_after_ttl(
+        self, marker: set[Any], tokens: dict[Any, int], key: Any, token: int
+    ) -> None:
         """Hold a pending marker for as long as a stale L2 value can live."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            marker.discard(key)
+            # * No loop means no timer can own the release: keep the marker
+            # * held (fail closed) until a later mutation of this key
+            # * supersedes it, instead of dropping protection instantly.
+            return
         else:
-            loop.call_later(self._redis_ttl, marker.discard, key)
+            loop.call_later(
+                self._redis_ttl,
+                self._unmark_pending,
+                marker,
+                tokens,
+                key,
+                token,
+            )
 
     def _watch_mutation(
         self,
         marker: set[Any],
+        tokens: dict[Any, int],
         key: Any,
         task: asyncio.Task[object] | None,
+        token: int,
     ) -> None:
         """Keep *key* marked until its queued L2 mutation actually succeeds.
 
@@ -739,9 +858,11 @@ class TwoLevelCache[T]:
         helper returns early when no usable client exists, and a cancelled
         task never runs its command. Releasing the marker in either case
         would let a reader promote the old L2 value into L1 for the full TTL.
+        The release is token-bound, so this mutation cannot clear a marker
+        that a later invalidation or write of the same key created.
         """
         if task is None:
-            self._release_marker_after_ttl(marker, key)
+            self._release_marker_after_ttl(marker, tokens, key, token)
             return
 
         def _done(done: asyncio.Task[object]) -> None:
@@ -752,9 +873,9 @@ class TwoLevelCache[T]:
                 except Exception as exc:
                     log.debug("Redis mutation for %s failed: %s", key, exc)
             if landed:
-                marker.discard(key)
+                self._unmark_pending(marker, tokens, key, token)
             else:
-                self._release_marker_after_ttl(marker, key)
+                self._release_marker_after_ttl(marker, tokens, key, token)
 
         task.add_done_callback(_done)
 
@@ -786,7 +907,7 @@ class TwoLevelCache[T]:
         self._advance(key)
         self._revision += 1
         self._mem.put(key, val)
-        self._pending_invalidations.discard(key)
+        self._clear_marker(self._pending_invalidations, self._invalidation_tokens, key)
         self._enqueue_write(key, val)
 
     def _enqueue_write(self, key: Any, val: T) -> None:
@@ -807,29 +928,23 @@ class TwoLevelCache[T]:
         except Exception as exc:
             log.debug("Redis payload encode failed for %s: %s", rkey, exc)
             return
-        self._pending_writes.add(key)
+        token = self._mark_pending(self._pending_writes, self._write_tokens, key)
         task = redis_io.enqueue_redis_mutation(
             self._redis_prefix,
-            lambda: self._redis_set_guarded(rkey, payload, self._tombstone_key(key)),
+            lambda: redis_io.set_guarded(
+                rkey,
+                payload,
+                self._tombstone_key(key),
+                ttl_s=self._redis_ttl,
+                critical_delete=self._critical_delete,
+            ),
             droppable=not self._is_revocation,
         )
-        self._watch_mutation(self._pending_writes, key, task)
+        self._watch_mutation(self._pending_writes, self._write_tokens, key, task, token)
 
     async def _client(self) -> Any:
-        """Return the Redis client, reconnecting after a failed startup.
-
-        The client is resolved through the redis_io module so a patched
-        client keeps working; only a missing client triggers the
-        reconnect, which the client module rate-limits.
-        """
-        rc = redis_io.usable_redis_client()
-        if rc is None:
-            # * A configured Redis that cannot serve this loop is an outage,
-            # * even when no command reaches the driver to report one.
-            if cfg.redis_url:
-                _redis_mod.mark_op(ok=False)
-            rc = await redis_io.acquire_redis_client()
-        return rc
+        """Return the Redis client, reconnecting after a failed startup."""
+        return await redis_io.resolve_client()
 
     @staticmethod
     def _namespace() -> str:
@@ -845,113 +960,6 @@ class TwoLevelCache[T]:
     def _tombstone_key(self, key: Any) -> str:
         return f"{self._namespace()}:{self._redis_prefix}:v2:tombstone:{key}"
 
-    async def _tombstoned(self, rc: Any, key: Any) -> bool:
-        """Return True while another process has a pending revocation.
-
-        An unreadable marker is treated as a revocation: a display read that
-        continues past a failed EXISTS could promote a role or locale that
-        another process already revoked.
-        """
-        try:
-            exists = await rc.exists(self._tombstone_key(key))
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            # ! CRITICAL: fail closed, a revoked value must never authorize.
-            _redis_mod.mark_op(ok=False)
-            log.debug("Redis tombstone check failed for %s: %s", key, exc)
-            return True
-        return bool(exists)
-
-    async def _redis_revoke(self, rkey: str, tomb_key: str) -> bool:
-        """Write the cross-process marker before deleting the L2 value."""
-        if not await self._redis_tombstone(tomb_key):
-            return False
-        return await self._redis_delete(rkey)
-
-    async def _redis_tombstone(self, rkey: str) -> bool:
-        """Write the short-lived tombstone with the shared failure policy."""
-        rc = await self._client()
-        if rc is None:
-            return False
-        try:
-            # * The marker must outlive any stale L2 value when the delete
-            # * fails, otherwise another process can promote it after the
-            # * short marker expires while the key still lives in Redis.
-            await rc.set(rkey, "1", ex=max(_TOMBSTONE_TTL_S, self._redis_ttl))
-        except Exception as exc:
-            # * A failed revocation marker is an outage, not a cache miss.
-            _redis_mod.mark_op(ok=False)
-            log.debug("Redis tombstone write failed for %s: %s", rkey, exc)
-            return False
-        return True
-
     def _redis_put_background(self, key: Any, val: T) -> None:
         """Fire-and-forget Redis write without blocking the caller."""
         self._enqueue_write(key, val)
-
-    async def _redis_set_guarded(
-        self, rkey: str, payload: str, tombstone_key: str
-    ) -> bool:
-        """Skip a queued write when another process revoked the key meanwhile.
-
-        The value in *payload* was fetched before the remote revocation. Writing
-        it after the remote delete would restore the revoked role or group flag
-        for the full TTL. The tombstone is written before that delete and lives
-        longer than the queue, so checking it at write time closes the window.
-        An unreadable marker also skips the write: the payload cannot be proven
-        fresh, so it must not be published back into L2.
-        """
-        rc = await self._client()
-        if rc is None:
-            return False
-        try:
-            if await rc.exists(tombstone_key):
-                log.debug("Skipping L2 write for tombstoned %s", rkey)
-                # * The remote delete will clear the old value, so there is
-                # * no stale write left to guard against locally.
-                return True
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            # ! CRITICAL: without a readable marker the payload may restore
-            # ! a remotely revoked role, so drop the write entirely.
-            _redis_mod.mark_op(ok=False)
-            log.debug("Tombstone guard before L2 write failed for %s: %s", rkey, exc)
-            return False
-        return await self._redis_set(rkey, payload)
-
-    async def _redis_set(self, rkey: str, payload: str) -> bool:
-        """Write one Redis value and keep failures observable but non-fatal.
-
-        The client resolves at run time, not enqueue time: a reconnect
-        between queueing and execution must not write through a dead pool.
-        The client's socket timeout bounds the op; the call is not wrapped
-        in ``wait_for`` because a cancelled Redis command leaves its reply
-        unread on the pooled connection.
-        """
-        rc = await self._client()
-        if rc is None:
-            return False
-        try:
-            await rc.set(rkey, payload, ex=self._redis_ttl)
-        except Exception as exc:
-            _redis_mod.mark_op(ok=False)
-            log.debug("Redis set failed for %s: %s", rkey, exc)
-            return False
-        _redis_mod.mark_op(ok=True)
-        return True
-
-    async def _redis_delete(self, rkey: str) -> bool:
-        """Delete one Redis value and keep failures observable but non-fatal."""
-        rc = await self._client()
-        if rc is None:
-            return False
-        try:
-            await rc.delete(rkey)
-        except Exception as exc:
-            _redis_mod.mark_op(ok=False)
-            log.debug("Redis delete failed for %s: %s", rkey, exc)
-            return False
-        _redis_mod.mark_op(ok=True)
-        return True

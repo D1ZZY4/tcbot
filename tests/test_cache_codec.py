@@ -64,9 +64,12 @@ def test_untagged_and_malformed_tags_stay_plain_data() -> None:
     # * Tag key plus extra keys is not the exact shape: never restore.
     wide = {"__tcbot_type__": "datetime", "value": "2026-01-01", "extra": 1}
     assert _decode_redis_value(json.dumps(wide)) == wide
-    # * Unparseable date stays a dict instead of raising.
+    # * An exact-shape tag with an unparseable date is corrupt data, not a
+    # * plain mapping: decoding raises so the cache reads it as a miss
+    # * instead of delivering a dict where a datetime belongs.
     bad_date = {"__tcbot_type__": "datetime", "value": "not-a-date"}
-    assert _decode_redis_value(json.dumps(bad_date)) == bad_date
+    with pytest.raises(ValueError, match="Invalid isoformat string"):
+        _decode_redis_value(json.dumps(bad_date))
 
 
 def test_the_retired_object_id_tag_stays_plain_data() -> None:

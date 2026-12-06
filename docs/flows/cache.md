@@ -70,12 +70,27 @@ read that started before a revocation cannot republish the old value into L1.
 `invalidate(key)` removes L1, advances generation, and enqueues a Redis delete.
 The key stays in `_pending_invalidations` until the delete task actually
 finishes, so a local reader cannot republish the old L2 value while the delete
-is still queued. For revocation prefixes it first enqueues a tombstone
+is still queued. Pending markers are token-bound: a completing mutation or an
+expiring TTL timer clears only the marker it created, so an older completion
+cannot release a newer invalidation of the same key. For revocation prefixes it
+first enqueues a tombstone
 (`SET ... 1 EX <L2 TTL>`, minimum 10 s, key
 `tcbot:<schema>:<prefix>:v2:tombstone:<key>`) that other processes check before
-trusting an L2 hit. The marker outlives any stale value it guards, including one
-whose delete failed; this narrows the cross-process window where a reader could
-fetch the old value before another process's queued delete lands.
+trusting an L2 hit. The delete is attempted even when the tombstone write
+fails, and the local marker then stays held for the full TTL. The marker
+outlives any stale value it guards, including one whose delete failed; this
+narrows the cross-process window where a reader could fetch the old value
+before another process's queued delete lands. Queued L2 writes of
+display-only prefixes skip the tombstone `EXISTS` guard entirely, because
+their invalidation never writes a tombstone; critical writes check and set
+atomically, so a revocation between the check and the write cannot be
+overtaken. When the delete lands, the tombstone is shortened to a grace
+window and legitimate refills resume instead of waiting out the record TTL.
+Eviction from the mutation queue marks a task skipped rather than
+cancelling it: a cancelled middle task would let its successor overtake a
+head write still in flight and resurrect the revoked value. `peek()` and
+`peek_many()` honor cross-process tombstones for critical prefixes, so a
+revoked value cannot enter L1 through a display read.
 
 ```mermaid
 sequenceDiagram
@@ -159,7 +174,7 @@ processed account after commit.
 |---|---|
 | `REDIS_URL` unset | Logs "in-memory cache only"; no Redis client is created. |
 | Connection fails at boot | `connect_if_configured()` never raises; the process runs on L1. |
-| Redis fails after boot | `ensure_connected()` retries at most once per 30 s backoff window, so a recovered Redis is picked up without a restart. |
+| Redis fails after boot | `ensure_connected()` starts with a 30 s backoff and doubles it to a five-minute cap, so a recovered Redis is picked up without a restart and a dead one is not retried every 30 s. |
 | Any L2 get fails | A miss, not an error. `mark_op(False)` records unhealthiness and logs the transition. |
 | L2 write or delete fails | Logged at DEBUG; L1 already serves or has dropped the value. |
 | Socket timeouts | Connect 5 s, socket 2 s, pool 20 connections, health check every 30 s. Operations rely on the socket timeout, not `wait_for`, because cancelling a Redis command leaves its reply unread on a pooled connection. |

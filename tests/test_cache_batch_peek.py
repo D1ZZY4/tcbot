@@ -168,7 +168,11 @@ def test_a_queued_write_is_skipped_when_a_tombstone_exists(
     redis = _RevokedRedis()
     monkeypatch.setattr(redis_io, "usable_redis_client", lambda: redis)
 
-    asyncio.run(_cache()._redis_set_guarded("value-key", "payload", "tomb-key"))
+    asyncio.run(
+        redis_io.set_guarded(
+            "value-key", "payload", "tomb-key", ttl_s=90, critical_delete=True
+        )
+    )
 
     assert "value-key" not in redis.store
 

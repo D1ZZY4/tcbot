@@ -241,10 +241,15 @@ def test_a_revocation_landing_during_the_get_is_not_served(
     asyncio.run(_run())
 
 
-def test_a_failed_tombstone_suppresses_the_delete(
+def test_a_failed_tombstone_still_attempts_the_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A delete without its cross-process marker would expose a stale value."""
+    """A failed marker must not leave the revoked value readable until TTL.
+
+    The delete is attempted anyway so later readers in every process miss
+    L2; the local pending marker stays held because the revocation did not
+    fully land.
+    """
 
     class _TombstoneFailRedis(_StaleRedis):
         async def set(self, *args: Any, **kwargs: Any) -> bool:
@@ -259,7 +264,7 @@ def test_a_failed_tombstone_suppresses_the_delete(
         outage["active"] = False
         cache.invalidate(7)
         await _settle(tasks, outage)
-        assert redis.deletes == 0
+        assert redis.deletes == 1
         assert 7 in cache._pending_invalidations
 
     redis = _TombstoneFailRedis()
@@ -372,7 +377,13 @@ def test_a_failed_tombstone_guard_skips_the_l2_write(
         cache: TwoLevelCache[str] = TwoLevelCache(
             memory_ttl=60, redis_ttl=90, redis_prefix="role"
         )
-        landed = await cache._redis_set_guarded("value-key", "payload", "tomb-key")
+        landed = await redis_io.set_guarded(
+            "value-key",
+            "payload",
+            "tomb-key",
+            ttl_s=cache._redis_ttl,
+            critical_delete=True,
+        )
         assert landed is False
         assert redis.writes == 0
 
@@ -411,3 +422,186 @@ def test_a_configured_redis_outage_without_a_client_is_reported(
 
     asyncio.run(_run())
     assert redis_client_mod.liveness() is False
+
+
+def test_an_older_mutation_does_not_release_a_newer_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Marker release is token-bound: only the owning mutation clears it."""
+
+    class _GatedRedis(_StaleRedis):
+        def __init__(self) -> None:
+            super().__init__()
+            self.gates = [asyncio.Event(), asyncio.Event()]
+            self.delete_calls = 0
+
+        async def delete(self, key: str) -> int:
+            _ = key
+            call = self.delete_calls
+            self.delete_calls += 1
+            await self.gates[call].wait()
+            return await super().delete(key)
+
+    async def _run() -> None:
+        cache: TwoLevelCache[str] = TwoLevelCache(
+            memory_ttl=60, redis_ttl=90, redis_prefix="role"
+        )
+        outage["active"] = False
+        cache.invalidate(7)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        # * A second revocation of the same key lands while the first
+        # * delete is still gated inside Redis.
+        cache.invalidate(7)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        redis.gates[0].set()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        # * The first mutation landed, but its marker token was superseded
+        # * by the second invalidation, so the key stays marked.
+        assert 7 in cache._pending_invalidations
+        redis.gates[1].set()
+        await _settle(tasks, outage)
+        assert 7 not in cache._pending_invalidations
+
+    redis = _GatedRedis()
+    tasks, outage = _queue(monkeypatch, redis)
+    asyncio.run(_run())
+
+
+def test_an_evicted_middle_mutation_does_not_break_fifo_order() -> None:
+    """A skipped middle task completes only after its predecessor finishes."""
+
+    async def _run() -> None:
+        order: list[str] = []
+        head_gate = asyncio.Event()
+
+        async def _head() -> bool:
+            await head_gate.wait()
+            order.append("head")
+            return True
+
+        async def _middle() -> bool:
+            order.append("middle")
+            return True
+
+        async def _successor() -> bool:
+            order.append("successor")
+            return True
+
+        t_head = redis_io.enqueue_redis_mutation("fifo-test", _head)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        t_middle = redis_io.enqueue_redis_mutation("fifo-test", _middle)
+        t_successor = redis_io.enqueue_redis_mutation(
+            "fifo-test", _successor, droppable=False
+        )
+        assert t_head is not None and t_middle is not None and t_successor is not None
+        tail_key = next(k for k in redis_io._redis_tails if k[0] == "fifo-test")
+        # * The head is already running, so eviction must skip the middle
+        # * task instead of cancelling it out from under the chain.
+        assert redis_io._evict_droppable(tail_key) is True
+        head_gate.set()
+        await asyncio.gather(t_head, t_middle, t_successor)
+        assert order == ["head", "successor"]
+
+    asyncio.run(_run())
+
+
+def test_peek_refuses_a_tombstoned_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cross-process revocation must not poison L1 through peek."""
+
+    class _TombstonedRedis(_StaleRedis):
+        async def exists(self, key: str) -> int:
+            _ = key
+            return 1
+
+    async def _run() -> None:
+        cache: TwoLevelCache[str] = TwoLevelCache(
+            memory_ttl=60, redis_ttl=90, redis_prefix="role"
+        )
+        outage["active"] = False
+        assert await cache.peek(7) is CACHE_MISS
+        assert cache.get(7) is CACHE_MISS
+
+    redis = _TombstonedRedis()
+    _tasks, outage = _queue(monkeypatch, redis)
+    asyncio.run(_run())
+
+
+def test_the_guarded_write_is_atomic_and_reports_skips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Lua guard writes only without a tombstone and reports skips."""
+
+    class _EvalRedis(_StaleRedis):
+        def __init__(self) -> None:
+            super().__init__()
+            self.tombstoned = False
+
+        async def eval(self, *args: Any) -> int:
+            _ = args
+            if self.tombstoned:
+                return 0
+            self.writes += 1
+            return 1
+
+    async def _run() -> None:
+        cache: TwoLevelCache[str] = TwoLevelCache(
+            memory_ttl=60, redis_ttl=90, redis_prefix="role"
+        )
+        outage["active"] = False
+        assert (
+            await redis_io.set_guarded(
+                "value-key",
+                "payload",
+                "tomb-key",
+                ttl_s=cache._redis_ttl,
+                critical_delete=True,
+            )
+            is True
+        )
+        assert redis.writes == 1
+        redis.tombstoned = True
+        assert (
+            await redis_io.set_guarded(
+                "value-key",
+                "payload",
+                "tomb-key",
+                ttl_s=cache._redis_ttl,
+                critical_delete=True,
+            )
+            is False
+        )
+        assert redis.writes == 1
+
+    redis = _EvalRedis()
+    _tasks, outage = _queue(monkeypatch, redis)
+    asyncio.run(_run())
+
+
+def test_a_display_prefix_write_skips_the_tombstone_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-critical caches never write tombstones, so no EXISTS is owed."""
+
+    class _ExistsFailsRedis(_StaleRedis):
+        async def exists(self, key: str) -> int:
+            _ = key
+            raise RuntimeError("EXISTS refused")
+
+    async def _run() -> None:
+        cache: TwoLevelCache[str] = TwoLevelCache(
+            memory_ttl=60, redis_ttl=90, redis_prefix="umention"
+        )
+        outage["active"] = False
+        cache.put(7, "fresh")
+        await _settle(tasks, outage)
+        assert redis.writes == 1
+
+    redis = _ExistsFailsRedis()
+    tasks, outage = _queue(monkeypatch, redis)
+    asyncio.run(_run())

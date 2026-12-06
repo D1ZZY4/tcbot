@@ -39,7 +39,7 @@ def _reset_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reset the Redis module state between tests."""
     monkeypatch.setattr(redis_client_mod, "_client", None)
     monkeypatch.setattr(redis_client_mod, "_pool", None)
-    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", float("-inf"))
     monkeypatch.setattr(
         redis_client_mod,
         "_reconnect_backoff_s",
@@ -67,7 +67,7 @@ def test_reconnect_recovers_a_dead_redis(monkeypatch: pytest.MonkeyPatch) -> Non
         "cfg",
         dataclasses.replace(cfg, redis_url="redis://localhost:6379"),
     )
-    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", float("-inf"))
 
     async def _connect(url: str) -> None:
         _ = url
@@ -100,7 +100,7 @@ def test_reconnect_failure_degrades_instead_of_raising(
         "cfg",
         dataclasses.replace(cfg, redis_url="redis://localhost:6379"),
     )
-    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+    monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", float("-inf"))
 
     async def _boom(url: str) -> None:
         _ = url
@@ -128,7 +128,7 @@ def test_reconnect_backs_off_further_after_repeated_failures(
     monkeypatch.setattr(redis_client_mod, "connect", _boom)
 
     for expected in (60.0, 120.0, 240.0, 300.0):
-        monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", 0.0)
+        monkeypatch.setattr(redis_client_mod, "_reconnect_attempted_at", float("-inf"))
         assert asyncio.run(redis_client_mod.ensure_connected()) is None
         assert redis_client_mod._reconnect_backoff_s == expected
 
