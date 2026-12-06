@@ -136,14 +136,20 @@ def truncate(text: object, limit: int, *, marker: str = "...") -> str:
     kept: list[str] = []
     used = 0
     total = 0
+    # * The kept text is a true prefix: the first cluster that does not
+    # * fit the budget stops admission, instead of being skipped for a
+    # * later narrower cluster that happens to fit.
+    stopped = False
     for cluster in _graphemes(value):
         width = _cluster_width(cluster)
         total += width
         if total > limit:
             return "".join(kept).rstrip() + marker
-        if used + width <= budget:
+        if not stopped and used + width <= budget:
             kept.append(cluster)
             used += width
+        else:
+            stopped = True
     return value
 
 
