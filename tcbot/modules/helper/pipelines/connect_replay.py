@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from pyrogram import Client
@@ -26,6 +26,7 @@ from tcbot.modules.helper.rich.edit_msg import send_log
 from tcbot.utils.dispatch import (
     count_transient_errors,
     fan_out,
+    gather_bounded,
     is_benign_telegram_error,
     is_circuit_skip,
     throw_if_cancelled,
@@ -135,7 +136,13 @@ class ConnectionReplayMixin:
         failed: list[int] = []
         while pending and monotonic() < deadline:
             chunk = pending[:_REPLAY_ROUND]
-            eligible = [uid for uid in chunk if await _replay_allowed(bot, uid, "ban")]
+            allowed = await gather_bounded(
+                [_replay_allowed(bot, uid, "ban") for uid in chunk]
+            )
+            throw_if_cancelled(allowed)
+            eligible = [
+                uid for uid, ok in zip(chunk, allowed, strict=True) if ok is True
+            ]
             results = await fan_out(
                 [
                     with_telegram_deadline(
@@ -169,24 +176,39 @@ class ConnectionReplayMixin:
         pending = list(mute_docs)
         applied = 0
         failed: list[ActiveMuteDoc] = []
+        started_at = monotonic()
         while pending and monotonic() < deadline:
             chunk = pending[:_REPLAY_ROUND]
-            eligible: list[ActiveMuteDoc] = []
+            # * The server clock was captured with the decision read; advance
+            # * it by the monotonic time this replay has already burned so a
+            # * mute near the floor is judged at apply time, not read time.
+            # * Without the server clock the floor cannot be proven either;
+            # * a nearly expired mute would become permanent. Let it expire
+            # * on its own instead of imposing a false ban.
+            elapsed = monotonic() - started_at
+            candidates: list[ActiveMuteDoc] = []
             for doc in chunk:
                 until = doc.get("until_date")
                 server_now = doc.get("server_now")
                 if not isinstance(server_now, datetime) or (
                     isinstance(until, datetime)
                     and not telegram_actions.mute_is_enforceable(
-                        until_date=until, server_now=server_now
+                        until_date=until,
+                        server_now=server_now + timedelta(seconds=elapsed),
                     )
                 ):
-                    # * Without the server clock the floor cannot be proven;
-                    # * a nearly expired mute would become permanent. Let it
-                    # * expire on its own instead of imposing a false ban.
                     continue
-                if await _replay_allowed(bot, int(doc.get("user_id", 0)), "mute"):
-                    eligible.append(doc)
+                candidates.append(doc)
+            allowed = await gather_bounded(
+                [
+                    _replay_allowed(bot, int(doc.get("user_id", 0)), "mute")
+                    for doc in candidates
+                ]
+            )
+            throw_if_cancelled(allowed)
+            eligible = [
+                doc for doc, ok in zip(candidates, allowed, strict=True) if ok is True
+            ]
             results = await fan_out(
                 [
                     with_telegram_deadline(
