@@ -18,12 +18,13 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import msgspec
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot import cfg
 from tcbot.database import engine, erasure_db, mtproto, users_roles
 from tcbot.database.base import mtproto_state, telegram_users
+from tcbot.database.connection_options import advisory_scope
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
 
@@ -107,6 +108,41 @@ async def _read_batch() -> tuple[list[int], int]:
 
 
 async def _sweep_batch() -> int:
+    """Run one sweep under the cross-instance advisory lock.
+
+    Two processes sharing one job store both fire this schedule, so the
+    session lock is taken on a dedicated connection and held across the
+    Telegram lookup: only one sweep reads the cursor, checks accounts,
+    and queues erasures at a time.
+    """
+    scope = advisory_scope(cfg.db_schema, "tcbot:identity_sweep")
+    async with engine.read_connection() as conn:
+        locked = (
+            await conn.execute(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:scope, 0))"),
+                {"scope": scope},
+            )
+        ).scalar()
+        if not locked:
+            log.info("Identity sweep skipped: another instance holds the sweep lock.")
+            return 0
+        try:
+            return await _sweep_batch_locked()
+        finally:
+            try:
+                await conn.execute(
+                    text("SELECT pg_advisory_unlock(hashtextextended(:scope, 0))"),
+                    {"scope": scope},
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.warning(
+                    "Identity sweep lock release failed; connection close releases it."
+                )
+
+
+async def _sweep_batch_locked() -> int:
     """Check one batch and queue erasures for the deleted accounts.
 
     Returns the number of queued erasures. The cursor advances only after

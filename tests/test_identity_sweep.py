@@ -61,7 +61,16 @@ def _wire(
         requests.append((user_id, reason, source))
         return len(requests)
 
+    class _Conn:
+        async def execute(self, _stmt: Any, _params: Any = None) -> Any:
+            return SimpleNamespace(scalar=lambda: True)
+
+    @contextlib.asynccontextmanager
+    async def _read_connection() -> Any:
+        yield _Conn()
+
     monkeypatch.setattr(identity_sweep.engine, "session", _no_session)
+    monkeypatch.setattr(identity_sweep.engine, "read_connection", _read_connection)
     monkeypatch.setattr(identity_sweep, "_read_cursor", _read)
     monkeypatch.setattr(identity_sweep, "_next_batch", _next)
     monkeypatch.setattr(identity_sweep, "_write_cursor", _write)
