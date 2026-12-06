@@ -131,10 +131,6 @@ def _wire(monkeypatch: pytest.MonkeyPatch, *, claimed: bool = True) -> dict[str,
     async def _groups() -> list[Any]:
         return []
 
-    async def _deactivate(target_id: int, **kwargs: Any) -> int:
-        record["deactivated"].append(target_id)
-        return 1
-
     async def _locale(update: Any) -> str:
         return "en-US"
 
@@ -148,7 +144,6 @@ def _wire(monkeypatch: pytest.MonkeyPatch, *, claimed: bool = True) -> dict[str,
     monkeypatch.setattr(db.bans_db, "get_ban", _get_ban)
     monkeypatch.setattr(db.bans_db, "claim_appeal_decision", _claim)
     monkeypatch.setattr(db.bans_db, "restore_review", _restore)
-    monkeypatch.setattr(db.bans_db, "deactivate_all_active_bans", _deactivate)
     monkeypatch.setattr(db.bans_db, "clear_review", _clear)
     monkeypatch.setattr(db.users_cache, "get_first_name", _fname)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
@@ -181,7 +176,6 @@ def test_a_refused_tap_gives_the_review_slot_back(
     query = _FakeQuery(f"appeal_approve_{_BAN_REF}_1")
     _run_decision(query)
 
-    assert record["deactivated"] == []
     assert record["restored"] == [(_BAN_REF, 1)]
 
 

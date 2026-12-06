@@ -544,57 +544,6 @@ async def set_log_message_id(ban_id: str, log_msg_id: int) -> None:
     )
 
 
-async def deactivate_all_active_bans(
-    user_id: int, *, withdraw_pending_appeals: bool = True
-) -> int:
-    """Revoke the active ban of a user. Returns the number of bans revoked.
-
-    The database keeps one active ban per target, so this revokes the one
-    decision that is in force. It is a domain write only: the unban command
-    and the appeal-approval path use the queueing variants below so the
-    delivery intent lands in the same transaction. A staff unban also
-    withdraws any pending appeal in the same transaction; leaving it pending
-    would block every later appeal while /check kept showing an unreachable
-    review.
-    """
-
-    async def _work(sess: AsyncSession) -> int:
-        action_ids = select(moderation_actions.c.id).where(
-            moderation_actions.c.target_user_id == user_id,
-            moderation_actions.c.action_type == "ban",
-            moderation_actions.c.status == "active",
-        )
-        if withdraw_pending_appeals:
-            await sess.execute(
-                moderation_appeals.update()
-                .where(
-                    moderation_appeals.c.action_id.in_(action_ids),
-                    moderation_appeals.c.status == "pending",
-                )
-                .values(
-                    status="withdrawn",
-                    resolved_at=utc_now(),
-                    decision_note="Ban lifted by staff",
-                )
-            )
-        result = await sess.execute(
-            moderation_actions.update()
-            .where(
-                moderation_actions.c.target_user_id == user_id,
-                moderation_actions.c.action_type == "ban",
-                moderation_actions.c.status == "active",
-            )
-            .values(
-                status="revoked",
-                revoked_at=utc_now(),
-                metadata=_drop_review_keys(),
-            )
-        )
-        return cast("CursorResult", result).rowcount
-
-    return await run_transaction(_work)
-
-
 async def set_review_if_absent(ban_id: str, msg_id: int) -> bool:
     """Atomically claim the pending-review slot; return True when claimed.
 

@@ -146,41 +146,6 @@ def test_the_reacted_constraint_names_exist_in_the_schema() -> None:
     assert bans_db.CONSTRAINT_EXTERNAL_REF in constraint_names
 
 
-def test_deactivate_all_active_bans_clears_every_active_record(
-    recorder: _Recorder,
-) -> None:
-    """The unban path clears every active ban and withdraws its appeal."""
-    recorder.affected = 3
-
-    count = asyncio.run(bans_db.deactivate_all_active_bans(42))
-
-    assert count == 3
-    assert len(recorder.statements) == 2
-    # * The pending appeal is withdrawn in the same transaction; leaving it
-    # * pending would block a later appeal with no reviewer able to decide.
-    withdraw = literal_sql(recorder.statements[0])
-    assert "moderation_appeals" in withdraw
-    assert "status = 'pending'" in withdraw
-    assert "status='withdrawn'" in withdraw.replace(" ", "")
-    sql = literal_sql(recorder.statements[-1])
-    assert "moderation_actions.target_user_id = 42" in sql
-    assert "moderation_actions.action_type = 'ban'" in sql
-    assert "moderation_actions.status = 'active'" in sql
-    assert "external_ref !=" not in sql
-
-
-def test_the_appeal_approval_path_keeps_its_pending_appeal(
-    recorder: _Recorder,
-) -> None:
-    """Approving an appeal must still be able to accept that appeal."""
-    recorder.affected = 1
-
-    asyncio.run(bans_db.deactivate_all_active_bans(42, withdraw_pending_appeals=False))
-
-    assert len(recorder.statements) == 1
-    assert "moderation_appeals" not in literal_sql(recorder.statements[0])
-
-
 def test_the_active_ban_read_orders_by_the_newest_decision(
     recorder: _Recorder,
 ) -> None:
