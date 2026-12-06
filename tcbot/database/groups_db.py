@@ -401,21 +401,36 @@ async def get_group_locale(chat_id: int) -> str | None:
 async def set_group_locale(chat_id: int, locale: str | None) -> bool:
     """Store a group locale, or clear it when ``locale`` is None.
 
-    Returns True when a group row was matched. Locale codes are stored
-    verbatim; validity is enforced by the caller and at resolution time.
+    Returns True when the chat identity row exists. The settings row is
+    upserted: infrastructure destinations registered at boot have a
+    ``telegram_chats`` row but no ``chat_settings`` row (the trigger only
+    fires for connected chats), so an UPDATE-only write could never land
+    for them. Locale codes are stored verbatim; validity is enforced by
+    the caller and at resolution time.
     """
-    affected = await db_call(
-        lambda: run(
-            chat_settings.update()
-            .where(chat_settings.c.chat_id == chat_id)
-            .values(locale=locale, updated_at=utc_now())
+
+    async def _work(sess: Any) -> bool:
+        exists = await sess.execute(
+            select(telegram_chats.c.chat_id).where(telegram_chats.c.chat_id == chat_id)
         )
-    )
+        if exists.first() is None:
+            return False
+        await sess.execute(
+            pg_insert(chat_settings)
+            .values(chat_id=chat_id, locale=locale, updated_at=utc_now())
+            .on_conflict_do_update(
+                index_elements=["chat_id"],
+                set_={"locale": locale, "updated_at": utc_now()},
+            )
+        )
+        return True
+
+    stored = await run_transaction(_work)
     group_locale_cache.invalidate(chat_id)
     # * active_groups() returns the row including its locale; without this
     # * the new locale stays stale for the groups-list TTL after a change.
     active_groups_cache.invalidate(_ALL_GROUPS_KEY)
-    return affected > 0
+    return stored
 
 
 # ────────────────────────── Pending joins ──────────────────────── #
