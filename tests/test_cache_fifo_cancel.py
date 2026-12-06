@@ -72,8 +72,8 @@ def test_cancelled_predecessor_does_not_drop_successor() -> None:
     assert "third" in ran
 
 
-def test_drain_timeout_leaves_the_queued_mutation_running() -> None:
-    """A slow Redis op must outlive the bounded shutdown drain."""
+def test_drain_timeout_cancels_and_collects_the_survivor() -> None:
+    """A slow Redis op is cancelled and collected when the drain budget ends."""
 
     async def _scenario() -> None:
         started = asyncio.Event()
@@ -87,9 +87,11 @@ def test_drain_timeout_leaves_the_queued_mutation_running() -> None:
         assert task is not None
         await started.wait()
         await redis_io.drain_redis_mutations(timeout=0.01)
-        assert not task.cancelled()
-        gate.set()
-        await task
+        # * The pool closes next at shutdown, so no mutation may outlive the
+        # * drain unobserved: the survivor is cancelled and collected.
+        assert task.cancelled()
+        with pytest.raises(asyncio.CancelledError):
+            await task
 
     asyncio.run(_scenario())
 

@@ -90,10 +90,10 @@ before another process's queued delete lands. Queued L2 writes of
 display-only prefixes skip the tombstone `EXISTS` guard entirely, because
 their invalidation never writes a tombstone; critical writes check and set
 atomically, so a revocation between the check and the write cannot be
-overtaken. When the delete lands behind a marker written before it, that
-marker is shortened to a grace window by a token-bound script (a fresher
-foreign tombstone keeps its full TTL) and legitimate refills resume instead
-of waiting out the record TTL.
+overtaken. A landed delete keeps its marker at the full record TTL: a
+guarded writer in another process can sit in a lagged FIFO queue longer than
+any short grace window, and a shortened marker would let that delayed write
+resurrect the revoked value. Legitimate refills resume when the TTL ends.
 Eviction from the mutation queue marks a task skipped rather than
 cancelling it: a cancelled middle task would let its successor overtake a
 head write still in flight and resurrect the revoked value. `peek()` and

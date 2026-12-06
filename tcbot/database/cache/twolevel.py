@@ -728,6 +728,7 @@ class TwoLevelCache[T]:
                 if (
                     state.generation != generation
                     or self._epoch != epoch
+                    or self._sweep_depth > 0
                     or key in self._pending_invalidations
                 ):
                     # * The key was invalidated or overwritten while the
@@ -758,7 +759,11 @@ class TwoLevelCache[T]:
                     ):
                         log.debug("Discarding tombstoned fetch for %s", key)
                         return cast("T", val)
-                if state.generation != generation or self._epoch != epoch:
+                if (
+                    state.generation != generation
+                    or self._epoch != epoch
+                    or self._sweep_depth > 0
+                ):
                     # * invalidate() needs no lock and can land during the
                     # * tombstone await, so repeat the local check before the
                     # * publish to keep the last word with the writer.
@@ -789,6 +794,7 @@ class TwoLevelCache[T]:
                     return (
                         state.generation != generation
                         or self._epoch != epoch
+                        or self._sweep_depth > 0
                         or key in self._pending_invalidations
                     )
 

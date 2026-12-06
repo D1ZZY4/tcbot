@@ -62,8 +62,9 @@ _DRAIN_TIMEOUT_S: float = 5.0
 # * Ceiling for one clear_all wait; the sweep keeps running past it so a
 # * dead-Redis backlog delays the caller briefly instead of stalling it.
 _CLEAR_ALL_TIMEOUT_S: float = 10.0
-# * Short-lived tombstone grace: after a successful delete the marker only
-# * needs to cover reads already in flight, not the full record TTL.
+# * Minimum tombstone lifetime. Markers keep at least this long and, for
+# * record writes, the full record TTL (see write_tombstone), so a lagged
+# * cross-process guarded writer cannot outlive the marker.
 TOMBSTONE_GRACE_S: int = 10
 # * Atomic guarded write: set the value only while no tombstone exists, so
 # * a revocation between the check and the write cannot be overtaken.
@@ -71,14 +72,6 @@ _SET_IF_NO_TOMBSTONE_LUA: str = (
     "if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end "
     "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
     "return 1"
-)
-# * Conditional tombstone shorten: expire the marker only while it still
-# * carries this revocation's token, so a second process's fresher
-# * tombstone for the same key keeps its full TTL.
-_SHORTEN_IF_TOKEN_LUA: str = (
-    "if redis.call('GET', KEYS[1]) == ARGV[1] then "
-    "return redis.call('EXPIRE', KEYS[1], ARGV[2]) end "
-    "return 0"
 )
 # * Per-operation deadlines belong to the client's socket timeout, not to a
 # * ``wait_for`` wrapper: cancelling a Redis command leaves its reply unread
@@ -486,9 +479,7 @@ async def revoke(rkey: str, tomb_key: str, *, ttl_s: int) -> bool:
     """
     token = secrets.token_hex(8)
     marked = await write_tombstone(tomb_key, ttl_s=ttl_s, token=token)
-    first_marked = marked
     deleted = await delete_value(rkey)
-    rewritten = False
     if deleted and not marked:
         # * The delete landed without a marker: a delayed guarded write
         # * from another process would pass its tombstone check (no
@@ -499,41 +490,13 @@ async def revoke(rkey: str, tomb_key: str, *, ttl_s: int) -> bool:
         # * never shortened: the grace window is only safe when the
         # * marker was already in place before the delete.
         marked = await write_tombstone(tomb_key, ttl_s=ttl_s, token=token)
-        rewritten = marked
         if marked:
             deleted = await delete_value(rkey)
-    if marked and deleted and first_marked and not rewritten:
-        # * The delete landed, so the marker only needs to cover reads
-        # * already in flight. Shortening it to the grace window lets
-        # * legitimate refills publish again instead of suppressing the
-        # * key for the full record TTL. The shorten is token-bound: a
-        # * fresher tombstone written by another process for the same
-        # * key keeps its full TTL. A failed shorten keeps the full
-        # * TTL, which is the safe direction.
-        rc = await resolve_client()
-        if rc is not None:
-            try:
-                eval_script = getattr(rc, "eval", None)
-                if callable(eval_script):
-                    await cast("Callable[..., Awaitable[int]]", eval_script)(
-                        _SHORTEN_IF_TOKEN_LUA,
-                        1,
-                        tomb_key,
-                        token,
-                        str(TOMBSTONE_GRACE_S),
-                    )
-                else:
-                    current = await rc.get(tomb_key)
-                    value = current.decode() if isinstance(current, bytes) else current
-                    if value == token:
-                        await rc.expire(tomb_key, TOMBSTONE_GRACE_S)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                _redis_mod.mark_op(ok=False)
-                log.debug("Redis tombstone shorten failed for %s: %s", tomb_key, exc)
-            else:
-                _redis_mod.mark_op(ok=True)
+    # * The marker keeps its full TTL on purpose. A guarded writer in
+    # * another process may sit in a lagged FIFO queue longer than the old
+    # * 10-second grace window; shortening would let its delayed check-and-
+    # * set resurrect the revoked value. Refills resume when the TTL ends;
+    # * correctness outranks that refill latency.
     return marked and deleted
 
 
@@ -613,17 +576,10 @@ async def set_guarded(
         if not written:
             log.debug("Skipping L2 write for tombstoned %s", rkey)
         return bool(written)
-    try:
-        if await rc.exists(tombstone_key):
-            log.debug("Skipping L2 write for tombstoned %s", rkey)
-            return False
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        # ! CRITICAL: without a readable marker the payload may restore
-        # ! a remotely revoked role, so drop the write entirely.
-        _redis_mod.mark_op(ok=False)
-        log.debug("Tombstone guard before L2 write failed for %s: %s", rkey, exc)
-        return False
-    _redis_mod.mark_op(ok=True)
-    return await set_value(rkey, payload, ttl_s=ttl_s)
+    # * ! CRITICAL: without the atomic Lua guard an EXISTS-then-SET pair
+    # * would race a tombstone landing in between and could restore a
+    # * remotely revoked value. Fail closed: skip the write like an
+    # * unreadable marker instead of using the non-atomic fallback.
+    _redis_mod.mark_op(ok=False)
+    log.debug("Skipping L2 write: atomic tombstone guard unavailable for %s", rkey)
+    return False
