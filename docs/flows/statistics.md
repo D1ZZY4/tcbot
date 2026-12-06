@@ -58,11 +58,11 @@ read. See [Extraction and user data](extraction-user-data.md).
 
 | Pane | Callback | Renderer |
 |---|---|---|
-| Profile | `check_main:<target_id>` | `check_panels.py::CheckProfileMixin.profile` |
+| Profile | `check_main:<target_id>` | `menus/check/profile.py::CheckProfileMixin.profile` |
 | Ban list | `check_bans:<target_id>:<page>` | `CheckBansMixin.bans_list` via `_ban_list_render` |
 | Ban detail | `check_ban_item:<target_id>:<ban_id>` | `CheckBansMixin.ban_detail` using `build_ban_detail()` |
 | Appeal list | `check_appeals:<target_id>:<page>` | `CheckBansMixin.appeals_list` via `_ban_list_render` |
-| Warn groups | `check_warns:<target_id>` | `check_events.py::CheckEventsMixin.warns_by_group` |
+| Warn groups | `check_warns:<target_id>` | `menus/check/events.py::CheckEventsMixin.warns_by_group` |
 | Warns in one group | `check_warn_chat:<target_id>:<chat_id>:<page>` | `CheckEventsMixin.warns_in_group` |
 | Kicks | `check_kicks:<target_id>:<page>` | `CheckEventsMixin.kicks_list` via `_event_list` |
 | Mutes | `check_mutes:<target_id>:<page>` | `CheckEventsMixin.mutes_list` via `_event_list` |
@@ -174,7 +174,7 @@ exit.
 sequenceDiagram
     participant Tap as Callback tap
     participant Handler as check.py or stats.py handler
-    participant Flow as *_panels.py or check_events.py view
+    participant Flow as menus/* view
     participant DB as database helpers
     participant Buttons as buttons/nav.py and buttons/common.py
     Tap->>Handler: prefix:page or prefix:page:idx stable
@@ -232,10 +232,12 @@ page read, avoiding one lookup per row. A failed count falls back to the fetched
 row count so a partial outage still renders the rows that could be read and
 marks the total as incomplete.
 
-The shared paging prologue, title helper, reason markup, status markup, and
-timestamp projections live in `check_common.py`. The warn, kick, and mute
-builders live in `check_events.py`; the profile and ban/appeal builders live in
-`check_panels.py`, which composes the `Check` class from all three mixins.
+The shared paging prologue and user resolution live in
+`pipelines/check_common.py`; the title helper, reason markup, status markup, and
+timestamp projections live in `menus/check/common.py`. The warn, kick, and mute
+builders live in `menus/check/events.py`; the profile and ban/appeal builders
+live in `menus/check/profile.py` and `menus/check/bans.py`, and
+`menus/check/__init__.py` composes the `Check` class from all three mixins.
 
 ## Rich rendering
 

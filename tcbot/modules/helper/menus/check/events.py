@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Warning, kick, and mute drill-downs for the /check profile."""
+"""Warning, kick, and mute drill-down surfaces of the /check command."""
 
 from __future__ import annotations
 
@@ -21,15 +21,17 @@ from tcbot.modules.helper.buttons import (
     check_warns_back_row,
     nav_row,
 )
-from tcbot.modules.helper.pipelines.check_common import (
-    PAGE_SIZE,
-    async_const,
+from tcbot.modules.helper.menus.check.common import (
     caveat_footer,
-    name,
-    paged_records,
     panel_title,
     reason_markup,
     record_footer,
+)
+from tcbot.modules.helper.pipelines.check_common import (
+    PAGE_SIZE,
+    async_const,
+    name,
+    paged_records,
 )
 from tcbot.modules.helper.rich.formats import (
     centered_text,

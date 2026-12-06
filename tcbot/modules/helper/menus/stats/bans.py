@@ -16,12 +16,12 @@ from tcbot.modules.helper.buttons import (
     stats_list_nav_btn,
     stats_search_row,
 )
+from tcbot.modules.helper.menus.check.common import reason_markup
 from tcbot.modules.helper.menus.stats.common import (
     PAGE_SIZE,
     REASON_PREVIEW_LEN,
     title,
 )
-from tcbot.modules.helper.pipelines.check_common import reason_markup
 from tcbot.modules.helper.rich.formats import footer, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import code, t, user_ref

@@ -12,7 +12,9 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import check_common, check_events, check_panels
+from tcbot.modules.helper.menus.check import Check
+from tcbot.modules.helper.menus.check import events as check_events
+from tcbot.modules.helper.pipelines import check_common
 
 
 async def _fake_name(uid: int) -> str:
@@ -64,7 +66,7 @@ def test_ban_list_render_passes_skip_limit(
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
-    text, _markup = asyncio.run(check_panels.Check.bans_list(42, 2, None))
+    text, _markup = asyncio.run(Check.bans_list(42, 2, None))
     assert fake_db.calls == [(42, 10, 5)]
     assert "23 total" in text
     assert "page 3/5" in text
@@ -81,7 +83,7 @@ def test_ban_list_render_uses_a_record_table(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
-    text, _markup = asyncio.run(check_panels.Check.bans_list(42, 0, None))
+    text, _markup = asyncio.run(Check.bans_list(42, 0, None))
 
     assert "<table" in text
     assert '<td align="center" valign="middle"><b>1</b></td>' in text
@@ -105,7 +107,7 @@ def test_ban_list_render_clamps_out_of_range_page(
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _count)
 
-    text, _markup = asyncio.run(check_panels.Check.bans_list(42, 99, None))
+    text, _markup = asyncio.run(Check.bans_list(42, 99, None))
     assert fake_db.calls == [(42, 0, 5)]
     assert "3 total" in text
     assert "page 1/1" in text
@@ -123,7 +125,7 @@ def test_ban_list_render_count_fail_falls_back(
     monkeypatch.setattr(db.bans_db, "user_bans", fake_db.fetch)
     monkeypatch.setattr(db.bans_db, "user_ban_count", _boom)
 
-    text, _markup = asyncio.run(check_panels.Check.bans_list(42, 0, None))
+    text, _markup = asyncio.run(Check.bans_list(42, 0, None))
     assert fake_db.calls == [(42, 0, 5)]
     assert "2 total" in text
 
@@ -156,7 +158,7 @@ def test_kick_list_marks_a_failed_delivery(
     monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)
     monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
 
-    text, _markup = asyncio.run(check_panels.Check.kicks_list(42, 0, None))
+    text, _markup = asyncio.run(Check.kicks_list(42, 0, None))
 
     assert "<details>" in text
     assert "<b>1. Group</b>" in text
@@ -194,7 +196,7 @@ def test_event_list_never_renders_the_chat_id_as_the_group_name(
     monkeypatch.setattr(db.groups_db, "get_group_titles", _missing_titles)
     monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
 
-    text, _markup = asyncio.run(check_panels.Check.kicks_list(42, 0, "en-US"))
+    text, _markup = asyncio.run(Check.kicks_list(42, 0, "en-US"))
 
     assert "<b>1. Unknown group</b>" in text
     assert "<b>1. 22</b>" not in text
@@ -229,7 +231,7 @@ def test_mute_list_renders_duration_details(
     monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)
     monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
 
-    text, _markup = asyncio.run(check_panels.Check.mutes_list(42, 0, None))
+    text, _markup = asyncio.run(Check.mutes_list(42, 0, None))
 
     assert "<details>" in text
     assert "<b>1. Group</b>" in text
@@ -259,7 +261,7 @@ def test_appeal_list_marks_pending_and_bolds_approved(
     monkeypatch.setattr(db.bans_db, "user_appealable_bans", _fetch)
     monkeypatch.setattr(db.bans_db, "user_appeal_count", _count)
 
-    text, _markup = asyncio.run(check_panels.Check.appeals_list(42, 0, None))
+    text, _markup = asyncio.run(Check.appeals_list(42, 0, None))
 
     assert "<mark>Pending</mark>" in text
     assert "<b>Approved</b>" in text
@@ -304,7 +306,7 @@ def test_warns_in_group_uses_server_side_page(
     monkeypatch.setattr(db.groups_db, "get_group_titles", _group_titles)
     monkeypatch.setattr(db.users_cache, "get_first_names_batch", _no_names)
 
-    text, _markup = asyncio.run(check_panels.Check.warns_in_group(42, 22, 1, None))
+    text, _markup = asyncio.run(Check.warns_in_group(42, 22, 1, None))
     assert calls == [(42, 22, 5, 5, True)]
     assert "8 total" in text
     assert "page 2/2" in text

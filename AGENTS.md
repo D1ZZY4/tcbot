@@ -249,6 +249,7 @@ Current stack:
 │   │   │   ├── pipelines/    Conversation steps, executors, and shared flow helpers
 │   │   │   │   └── errors/   Error pipeline: classify, exceptions, redaction, report
 │   │   │   ├── menus/        Menu and panel surfaces, grouped by domain
+│   │   │   │   ├── check/    Profile, ban/appeal lists, and event histories
 │   │   │   │   └── stats/    Overview, roster, member lists, and ban search
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
 │   │   │   │   └── nav.py     Previous/next row for paged views

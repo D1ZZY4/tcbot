@@ -31,6 +31,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 
 ### Changed
 
+- **The check menu surfaces live under `helper/menus/check/`** (`tcbot/modules/helper/menus/check/`, `tcbot/modules/helper/pipelines/check_common.py`): the profile, ban/appeal lists, and warning/kick/mute histories moved from `pipelines/` into `profile.py`, `bans.py`, and `events.py`, with the shared title, footer, reason/status markup and timestamp projections in `common.py`. `pipelines/check_common.py` keeps only the backend helpers (user resolution, cached names, and the paged-records prologue). Behavior changes: none.
 - **The stats menu surfaces live under `helper/menus/`** (`tcbot/modules/helper/menus/stats/`, `tcbot/modules/stats.py`): the 877-line `pipelines/stats_panels.py` is split by surface (overview, roster, users, chats, bans, search) inside a new `menus/` package, so `pipelines/` keeps flows, executors, and backend work only. Behavior changes: none.
 
 - **Handler concurrency follows the database pool** (`tcbot/utils/update_processor.py`): the update processor admitted 64 handlers against a 10-connection default pool, moving the queue into pool-acquisition waits. The default cap is now derived from the configured pool (two handlers per connection, floored at eight, capped at 64). Behavior changes: a small-pool deployment admits fewer simultaneous handlers instead of timing out on connections.

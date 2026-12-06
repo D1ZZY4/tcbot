@@ -18,6 +18,7 @@ from tcbot.modules.helper.ban_info import build_ban_detail, build_ban_summary
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus.check import Check
 from tcbot.modules.helper.messages import (
     ack_and_render,
     answer_ack,
@@ -29,7 +30,6 @@ from tcbot.modules.helper.messages import (
     reply_rich,
     safe_edit_cb,
 )
-from tcbot.modules.helper.pipelines.check_panels import Check
 from tcbot.modules.helper.rich.formats import centered_text, page_title, paragraph
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, t

@@ -16,12 +16,12 @@ from tcbot.modules.helper.buttons import (
     stats_search_results_nav_btn,
 )
 from tcbot.modules.helper.context import chat_id_of
+from tcbot.modules.helper.menus.check.common import reason_markup
 from tcbot.modules.helper.menus.stats.common import (
     REASON_PREVIEW_LEN,
     SEARCH_LIMIT,
     title,
 )
-from tcbot.modules.helper.pipelines.check_common import reason_markup
 from tcbot.modules.helper.rich.formats import paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import code, t, user_ref

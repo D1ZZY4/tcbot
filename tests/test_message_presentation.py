@@ -21,8 +21,9 @@ from tcbot.modules.helper.ban_info import build_ban_detail
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.identity import display_label, display_ref
 from tcbot.modules.helper.messages import audit_logs, replies
-from tcbot.modules.helper.pipelines import check_panels
-from tcbot.modules.helper.pipelines.check_common import reason_markup
+from tcbot.modules.helper.menus.check import Check
+from tcbot.modules.helper.menus.check import profile as check_profile
+from tcbot.modules.helper.menus.check.common import reason_markup
 from tcbot.modules.helper.rich.block import degrade_mention_buttons
 from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.table import table, table_cell
@@ -104,7 +105,7 @@ def test_profile_lookup_failure_shows_the_unknown_label_not_the_id(
     async def _first_name(_uid: int, fallback: str) -> str:
         return fallback
 
-    monkeypatch.setattr(check_panels, "resolve_user_info", _boom)
+    monkeypatch.setattr(check_profile, "resolve_user_info", _boom)
     monkeypatch.setattr(db.users_cache, "get_first_name", _first_name)
     monkeypatch.setattr(db.users_roles, "role_meta", _role_meta)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
@@ -117,7 +118,7 @@ def test_profile_lookup_failure_shows_the_unknown_label_not_the_id(
     monkeypatch.setattr(db.mutes_db, "user_mute_count", _zero)
 
     text, _markup = asyncio.run(
-        check_panels.Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
+        Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
     )
 
     assert "Unknown user" in text

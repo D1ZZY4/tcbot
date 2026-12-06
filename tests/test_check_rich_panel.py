@@ -11,7 +11,10 @@ from typing import Any
 
 import pytest
 
-from tcbot.modules.helper.pipelines import check_events, check_panels
+from tcbot import database as db
+from tcbot.modules.helper.menus.check import Check
+from tcbot.modules.helper.menus.check import events as check_events
+from tcbot.modules.helper.menus.check import profile as check_profile
 from tcbot.utils.i18n import t
 
 
@@ -37,17 +40,17 @@ def _stub_profile_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _first_name(user_id: int, fallback: str) -> str:
         return fallback
 
-    monkeypatch.setattr(check_panels.db.users_cache, "get_first_name", _first_name)
-    monkeypatch.setattr(check_panels, "resolve_user_info", _user_info)
-    monkeypatch.setattr(check_panels.db.users_roles, "role_meta", _role_meta)
-    monkeypatch.setattr(check_panels.db.bans_db, "get_active_ban", _none)
-    monkeypatch.setattr(check_panels.db.mutes_db, "get_active_mute", _none)
-    monkeypatch.setattr(check_panels.db.bans_db, "user_ban_count", _zero)
-    monkeypatch.setattr(check_panels.db.bans_db, "user_appeal_count", _zero)
-    monkeypatch.setattr(check_panels.db.warns_db, "user_total_warns", _zero)
-    monkeypatch.setattr(check_panels.db.warns_db, "user_warn_groups", _no_groups)
-    monkeypatch.setattr(check_panels.db.kicks_db, "user_kick_count", _zero)
-    monkeypatch.setattr(check_panels.db.mutes_db, "user_mute_count", _zero)
+    monkeypatch.setattr(db.users_cache, "get_first_name", _first_name)
+    monkeypatch.setattr(check_profile, "resolve_user_info", _user_info)
+    monkeypatch.setattr(db.users_roles, "role_meta", _role_meta)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+    monkeypatch.setattr(db.mutes_db, "get_active_mute", _none)
+    monkeypatch.setattr(db.bans_db, "user_ban_count", _zero)
+    monkeypatch.setattr(db.bans_db, "user_appeal_count", _zero)
+    monkeypatch.setattr(db.warns_db, "user_total_warns", _zero)
+    monkeypatch.setattr(db.warns_db, "user_warn_groups", _no_groups)
+    monkeypatch.setattr(db.kicks_db, "user_kick_count", _zero)
+    monkeypatch.setattr(db.mutes_db, "user_mute_count", _zero)
 
 
 @pytest.mark.parametrize("locale", ("en-US", "id-ID"))
@@ -56,7 +59,7 @@ def test_profile_is_one_grouped_table(
 ) -> None:
     """A reader sees one title and one table with identity and activity groups."""
     text, _markup = asyncio.run(
-        check_panels.Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
+        Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
     )
 
     assert text.startswith("<table")
@@ -84,9 +87,9 @@ def test_profile_username_is_escaped_once(
     async def _user_info(bot: Any, target_id: int) -> tuple[str, str | None]:
         return "Alice", "a&b<c>"
 
-    monkeypatch.setattr(check_panels, "resolve_user_info", _user_info)
+    monkeypatch.setattr(check_profile, "resolve_user_info", _user_info)
     text, _markup = asyncio.run(
-        check_panels.Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
+        Check.profile(object(), 42, locale=locale)  # type: ignore[arg-type]
     )
 
     assert "@a&amp;b&lt;c&gt;" in text
@@ -102,10 +105,10 @@ def test_a_known_role_without_metadata_is_not_a_read_failure(
     async def _role_meta(user_id: int) -> tuple[str | None, int | None, Any]:
         return "moderator", None, None
 
-    monkeypatch.setattr(check_panels.db.users_roles, "role_meta", _role_meta)
+    monkeypatch.setattr(db.users_roles, "role_meta", _role_meta)
 
     text, _markup = asyncio.run(
-        check_panels.Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
+        Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
     )
 
     assert t("checking.profile.not_recorded", "en-US") in text
@@ -128,10 +131,10 @@ def test_warning_summary_uses_a_table(
         return {111: "A Group", 222: "B Group"}
 
     monkeypatch.setattr(check_events, "name", _name)
-    monkeypatch.setattr(check_panels.db.warns_db, "user_warn_groups", _groups)
-    monkeypatch.setattr(check_panels.db.groups_db, "get_group_titles", _titles)
+    monkeypatch.setattr(db.warns_db, "user_warn_groups", _groups)
+    monkeypatch.setattr(db.groups_db, "get_group_titles", _titles)
 
-    text, _markup = asyncio.run(check_panels.Check.warns_by_group(42, locale))
+    text, _markup = asyncio.run(Check.warns_by_group(42, locale))
 
     assert text.startswith("<table")
     assert t("checking.warns.title", locale, plain=True) in text
@@ -156,12 +159,10 @@ def test_recognition_note_needs_no_fresh_role_read(
         reads.append(1)
         raise AssertionError("the profile note must not resolve a role")
 
-    monkeypatch.setattr(
-        check_panels.db.users_roles, "get_effective_role", _unexpected_role
-    )
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _unexpected_role)
 
     text, _markup = asyncio.run(
-        check_panels.Check.profile(
+        Check.profile(
             object(),
             42,
             executor_id=42,
