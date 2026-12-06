@@ -248,17 +248,22 @@ async def resolve_and_check(
     """
     # * Moderation replies render in the group locale like every other
     # * command reply; resolution never raises (falls back to default).
+    # * The locale read is independent of the role reads and joins their
+    # * gather instead of costing a serial round trip first.
     chat = msg.chat
-    locale = await effective_locale(
-        getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
-    )
     if executor_role is None:
-        executor_role_r, target_role_r = await asyncio.gather(
+        locale_r, executor_role_r, target_role_r = await asyncio.gather(
+            effective_locale(
+                getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+            ),
             db.users_roles.get_effective_role(executor_id, fresh=True),
             db.users_roles.get_effective_role(target_id, fresh=True),
             return_exceptions=True,
         )
-        throw_if_cancelled((executor_role_r, target_role_r))
+        throw_if_cancelled((locale_r, executor_role_r, target_role_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
         if isinstance(executor_role_r, BaseException):
             log.warning(
                 "resolve_and_check executor role lookup failed for %d: %s",
@@ -283,15 +288,22 @@ async def resolve_and_check(
         executor_role = executor_role_r
         target_role = target_role_r
     else:
-        try:
-            target_role = await db.users_roles.get_effective_role(target_id, fresh=True)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
+        locale_r, target_role_r = await asyncio.gather(
+            effective_locale(
+                getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+            ),
+            db.users_roles.get_effective_role(target_id, fresh=True),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, target_role_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
+        if isinstance(target_role_r, BaseException):
             log.warning(
                 "resolve_and_check target role lookup failed for %d: %s",
                 target_id,
-                exc,
+                target_role_r,
             )
             await reply_rich(
                 msg,
@@ -299,6 +311,7 @@ async def resolve_and_check(
                 log_label="resolve_and_check role-lookup",
             )
             return None, None
+        target_role = target_role_r
     if required_rank(min_role) > db.users_roles.role_rank(executor_role):
         await reply_rich(
             msg,
@@ -399,21 +412,29 @@ async def recheck_executor_rank(
     Cancellation always propagates.
     """
     chat = msg.chat
-    locale = await effective_locale(
-        getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+    # * Locale and role reads are independent; gather them together.
+    locale_r, role_r = await asyncio.gather(
+        effective_locale(
+            getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+        ),
+        db.users_roles.get_effective_role(executor_id, fresh=True),
+        return_exceptions=True,
     )
-    try:
-        role = await db.users_roles.get_effective_role(executor_id, fresh=True)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.warning("recheck executor role lookup failed for %d: %s", executor_id, exc)
+    throw_if_cancelled((locale_r, role_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if isinstance(role_r, BaseException):
+        log.warning(
+            "recheck executor role lookup failed for %d: %s", executor_id, role_r
+        )
         await reply_rich(
             msg,
             replies.refuse_role_lookup(locale, plain=True),
             log_label="recheck role-lookup",
         )
         return False
+    role = role_r
     if required_rank(min_role) > db.users_roles.role_rank(role):
         await reply_rich(
             msg,
