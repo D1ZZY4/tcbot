@@ -29,7 +29,12 @@ from tcbot.modules.helper.rich.edit_msg import (
     cb_error_edit,
     safe_edit_cb,
 )
-from tcbot.modules.helper.rich.formats import centered_text, page_title, paragraph
+from tcbot.modules.helper.rich.formats import (
+    centered_text,
+    divider,
+    page_title,
+    paragraph,
+)
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.style import bold
 from tcbot.utils.dispatch import throw_if_cancelled
@@ -194,6 +199,7 @@ async def cmd_checkme(ctx: Ctx) -> None:
         text = "\n".join(
             (
                 status_title,
+                divider(),
                 centered_text(
                     bold(t("checking.checkme.staff_badge", locale, plain=True)),
                     raw=True,
@@ -219,6 +225,7 @@ async def cmd_checkme(ctx: Ctx) -> None:
     text = "\n".join(
         (
             status_title,
+            divider(),
             centered_text(
                 bold(t("checking.checkme.clean_badge", locale, plain=True)),
                 raw=True,
@@ -272,10 +279,12 @@ async def on_checkme_detail(ctx: Ctx) -> None:
         )
         return
 
+    # * Acknowledge before building: the retry alert path above owns the
+    # * failure branches, so the success path answers first and builds after.
+    await answer_ack(q)
     text, proof_link = await build_ban_detail(ban, locale=locale)
     # * The detail card is a normal navigation, not a refusal: it keeps the
     # * back keyboard and renders as rich HTML like every other card.
-    await answer_ack(q)
     await safe_edit_cb(
         q,
         text,
@@ -319,18 +328,20 @@ async def on_checkme_back(ctx: Ctx) -> None:
     uid = ban.get("target_user_id", 0)
     aid = ban.get("actor_user_id", 0)
     admin_fallback = t("checking.profile.admin_fallback", locale, plain=True)
-    fname, admin_fname = await asyncio.gather(
+    # * The acknowledgement joins the name reads: the tapper stops waiting
+    # * while the summary is built, and a build failure still propagates.
+    _ack_r, fname, admin_fname = await asyncio.gather(
+        answer_ack(q),
         db.users_cache.get_first_name(uid, ""),
         db.users_cache.get_first_name(aid, admin_fallback),
         return_exceptions=True,
     )
-    throw_if_cancelled((fname, admin_fname))
+    throw_if_cancelled((_ack_r, fname, admin_fname))
     if isinstance(fname, BaseException):
         fname = ""
     if isinstance(admin_fname, BaseException):
         admin_fname = admin_fallback
     text, proof_link = await build_ban_summary(ban, uid, fname, admin_fname, locale)
-    await answer_ack(q)
     await safe_edit_cb(
         q,
         text,
