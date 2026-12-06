@@ -24,6 +24,7 @@ from tcbot.utils.errors.classify import (
     _is_benign,
     _log_noise,
     _owner_only,
+    classify_message,
 )
 from tcbot.utils.errors.redaction import _scrub_secrets
 from tcbot.utils.logger import get_logger
@@ -448,7 +449,13 @@ def build_error_report_payload(
 
     if record and record.exc_info and record.exc_info[1]:
         exc = exc or record.exc_info[1]
-    label = _classify(exc)
+    # * A record without exc_info still names its condition in prose;
+    # * classify from the message instead of reporting Unknown.
+    label = (
+        _classify(exc)
+        if exc is not None
+        else classify_message(record.getMessage() if record else "")
+    )
     action = _action_hint(label)
     file_part, func_name, line_no = _location(exc, record)
     raw_msg = record.getMessage() if record else str(exc) if exc else "No detail."

@@ -123,7 +123,11 @@ _ACTION_HINTS: tuple[tuple[str, str], ...] = (
         "PostgreSQL is unreachable; the circuit is open and calls fail fast "
         "until recovery. Check the database reachability and credentials, then retry.",
     ),
-    ("[DB]", "Check PostgreSQL reachability and credentials, then retry the action."),
+    (
+        "[DB]",
+        "Database error; check PostgreSQL reachability, credentials, and "
+        "the failing statement, then retry.",
+    ),
     ("Rate Limit", "Telegram asked to slow down; no action needed unless it persists."),
     ("Timed Out", "Transient Telegram hiccup; retry the action."),
     ("Polling Conflict", "Two bot instances are polling; stop the duplicate."),
@@ -151,8 +155,16 @@ _ACTION_HINTS: tuple[tuple[str, str], ...] = (
         "Re-render that card without the mention or clear its keyboard.",
     ),
     ("Bad Request", "Check the reported call arguments for a bad ID or text."),
+    (
+        "Telegram API Error",
+        "Telegram refused the call; check the error code above and the call arguments.",
+    ),
     ("Network", "Transient connectivity issue; retry the action."),
     ("Timeout", "Operation exceeded its deadline; retry the action."),
+    (
+        "Task Cancelled",
+        "The operation was cancelled; retry when shutdown is not in progress.",
+    ),
     ("Code Bug", "Needs a code fix; see the traceback below."),
     ("[?] Unknown", "No exception attached; check the message and location above."),
     ("Circuit Open", "Telegram circuit is open; retry after the cooldown."),
@@ -264,13 +276,16 @@ def _classify(exc: BaseException | None) -> str:
     # * precede the network branch or every deadline becomes a Telegram error.
     if isinstance(exc, asyncio.TimeoutError):
         return "[~] Async Timeout"
+    # * Database ownership precedes the generic OSError branch: a database
+    # * socket failure is an OSError, but labelling it a Telegram network
+    # * error sends the operator to the wrong service.
+    if is_database_error(exc):
+        return "[DB] Database Error"
     if isinstance(exc, OSError):
         return "[~] Telegram Network Error"
     if is_rpc_error(exc):
         return "[!] Telegram API Error"
     mod = type(exc).__module__ or ""
-    if is_database_error(exc):
-        return "[DB] Database Error"
     if isinstance(exc, CircuitOpenError):
         return (
             "[~] PostgreSQL Circuit Open"
@@ -288,6 +303,45 @@ def _classify(exc: BaseException | None) -> str:
     return "[!] Code Bug"
 
 
+def classify_message(text: str) -> str:
+    """Classify a record-only report from its message text.
+
+    A shipped log record without ``exc_info`` still names its condition
+    in prose. The stored-RPC matcher runs first, then the same
+    conditions the exception path checks, in the same order, so the
+    operator guidance matches either evidence source.
+    """
+    stored = _stored_telegram_label(RuntimeError(text))
+    if stored is not None:
+        return stored
+    normalized = "".join(ch for ch in text.upper() if ch.isalnum())
+    lowered = text.lower()
+    if any(name.upper() in normalized for name in MTPROTO_AUTH_TYPE_NAMES):
+        return "[~] MTProto Auth Key Invalidated"
+    if "FLOODWAIT" in normalized or "RATELIMIT" in normalized:
+        return "[~] Rate Limit: Flood Wait"
+    if "POLLINGCONFLICT" in normalized:
+        return "[~] Polling Conflict"
+    if "USERADMININVALID" in normalized:
+        return "[!] Telegram Target Admin Refusal"
+    if any(
+        marker in normalized
+        for marker in ("CHATADMINREQUIRED", "NOTENOUGHRIGHTS", "RIGHTFORBIDDEN")
+    ):
+        return "[!] Telegram Permission Denied"
+    if "circuit open" in lowered:
+        return (
+            "[~] PostgreSQL Circuit Open"
+            if "postgres" in lowered
+            else "[~] Circuit Open"
+        )
+    if "postgresql" in lowered or "database" in lowered:
+        return "[DB] Database Error"
+    if "timed out" in lowered or "timeout" in lowered:
+        return "[~] Async Timeout"
+    return "[?] Unknown"
+
+
 __all__ = [
     "_ACTION_HINTS",
     "_action_hint",
@@ -298,4 +352,5 @@ __all__ = [
     "_log_noise",
     "_owner_only",
     "_stored_telegram_label",
+    "classify_message",
 ]
