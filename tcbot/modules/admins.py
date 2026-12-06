@@ -450,6 +450,12 @@ async def cmd_demote(ctx: Ctx) -> None:
     if resolved is None:
         return
     executor_role, target_id, target_fname = resolved
+    # * An unverified typed token must not silently demote the quoted user.
+    explicit_token = bool(args) and extraction.first_arg_is_explicit(args)
+    if explicit_token and await refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action="demote"
+    ):
+        return
 
     classified = await classify_and_load_role(
         ctx.bot,

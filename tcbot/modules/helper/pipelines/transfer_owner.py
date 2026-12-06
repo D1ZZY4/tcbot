@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 
 from tcbot import database as db
-from tcbot.modules.helper import identity
+from tcbot.modules.helper import extraction, identity, targets
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.extraction import extract_target
 from tcbot.modules.helper.locale import locale_for_update
@@ -58,6 +58,17 @@ async def execute_transfer(ctx: Ctx) -> None:
             replies.err_cannot_resolve(locale, plain=True),
             log_label="cmd_transfer no-target",
         )
+        return
+    # * Ownership transfer executes immediately with no confirmation
+    # * prompt, so a typed token that did not verify must refuse instead of
+    # * silently transferring to the replied-to user.
+    if (
+        args
+        and extraction.first_arg_is_explicit(args)
+        and await targets.refuse_unverified_explicit_token(
+            msg, args[0], target_id, locale=locale, action="transfer"
+        )
+    ):
         return
 
     try:
