@@ -95,6 +95,11 @@ class LogBuilder:
         self._items.append(("raw", paragraph(text)))
         return self
 
+    def block(self, markup: str) -> LogBuilder:
+        """Append one trusted rich block as-is (never wrapped in a paragraph)."""
+        self._items.append(("block", markup))
+        return self
+
     def section(self) -> LogBuilder:
         """Insert a rich divider between field tables."""
         self._items.append(("divider", divider()))

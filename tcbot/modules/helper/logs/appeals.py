@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
+from tcbot.modules.helper.rich.formats import quote
 from tcbot.modules.helper.rich.style import truncate
+from tcbot.utils.i18n import esc
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
 if TYPE_CHECKING:
@@ -47,10 +49,12 @@ def _appeal_log(
     )
     if appeal_link:
         b.link_field("Appeal", "View", appeal_link)
-    elif appeal_excerpt:
-        b.field("Appeal excerpt", truncate(appeal_excerpt, _APPEAL_EXCERPT_MAX))
-    else:
+    elif not appeal_excerpt:
         b.field("Appeal", "N/A")
+    if appeal_excerpt:
+        # The member's own words, set apart as a quote so a reviewer reads
+        # the request itself, not only a link to it.
+        b.section().block(quote(esc(truncate(appeal_excerpt, _APPEAL_EXCERPT_MAX))))
     return b
 
 

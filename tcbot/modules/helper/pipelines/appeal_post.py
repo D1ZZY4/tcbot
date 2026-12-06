@@ -84,7 +84,7 @@ async def post_appeal(
         display_name(user),
         ban_id,
         appeal_link,
-        appeal_excerpt=appeal_text if not appeal_link else "",
+        appeal_excerpt=appeal_text,
     )
     # * The review card id is the decision token, so the main card is posted
     # * first and its keyboard is attached once the id is known.

@@ -190,9 +190,16 @@ def test_review_card_shows_the_appeal_text_when_the_forward_failed() -> None:
         1, "Ann", "ban-1", "", appeal_excerpt="please reconsider"
     )
 
-    assert "Appeal excerpt" in text
     assert "please reconsider" in text
+    assert "<blockquote>please reconsider</blockquote>" in text
     assert "N/A" not in text
+
+    # * A working link does not hide the member's words from the reviewers.
+    with_link = appeal_logs.appeal_received_log(
+        1, "Ann", "ban-1", "https://t.me/c/1/2", appeal_excerpt="please reconsider"
+    )
+    assert "https://t.me/c/1/2" in with_link
+    assert "please reconsider" in with_link
 
     escaped = appeal_logs.appeal_received_log(
         1, "Ann", "ban-1", "", appeal_excerpt="<script>x</script>"
