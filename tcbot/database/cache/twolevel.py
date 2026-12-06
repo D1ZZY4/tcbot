@@ -211,8 +211,9 @@ class TwoLevelCache[T]:
             rkey = self._rkey(key)
             # * Revocation prefixes need a cross-process marker before the
             # * delete. When the marker write fails the delete is still
-            # * attempted (see _redis_revoke) and the local pending marker
-            # * stays held for the full TTL. Display hints need no marker,
+            # * attempted (see _redis_revoke); the local pending marker is
+            # * held for the full TTL only when that recovery does not
+            # * land. Display hints need no marker,
             # * and leaving one for the full record TTL would suppress
             # * every later L2 fill for that key.
             mutation = (
@@ -530,7 +531,22 @@ class TwoLevelCache[T]:
                         metrics.record_miss()
                     return found
                 _redis_mod.mark_op(ok=True)
+                # ! CRITICAL: a cross-process revocation can land between
+                # ! the tombstone MGET above and this value MGET. Re-check
+                # ! after the read, exactly like peek(): a tombstoned key
+                # ! is a miss here and never enters L1 or the result.
+                dead_keys: set[Any] = set()
+                if self._critical_delete:
+                    flags = await redis_io.tombstone_flags(
+                        rc, [self._tombstone_key(key) for key in chunk]
+                    )
+                    dead_keys = {
+                        key for key, dead in zip(chunk, flags, strict=True) if dead
+                    }
                 for key, raw in zip(chunk, raws, strict=False):
+                    if key in dead_keys:
+                        metrics.record_miss()
+                        continue
                     if raw is None:
                         metrics.record_miss()
                         continue
@@ -550,13 +566,16 @@ class TwoLevelCache[T]:
                     if key in self._pending_invalidations:
                         metrics.record_miss()
                         continue
+                    stale = (
+                        states[key].generation != generations[key]
+                        or self._epoch != epoch
+                        or self._sweep_depth > 0
+                    )
+                    if stale and self._critical_delete:
+                        metrics.record_miss()
+                        continue
                     metrics.record_hit("l2")
-                    if (
-                        states[key].generation == generations[key]
-                        and self._epoch == epoch
-                        and self._sweep_depth == 0
-                        and key not in self._pending_writes
-                    ):
+                    if not stale and key not in self._pending_writes:
                         self._advance(key)
                         self._revision += 1
                         self._mem.put(key, loaded)

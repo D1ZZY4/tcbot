@@ -41,6 +41,8 @@ flowchart TD
 The per-key lock serializes concurrent misses for one key so only one source
 read runs. Different keys remain fully parallel. `peek()` and `peek_many()` read
 L1 and L2 without a database fetch; `peek_many` uses `MGET` in chunks of 500.
+Critical prefixes additionally pay two tombstone `MGET`s per chunk (before and
+after the value read).
 Peek values may be stale by design and are for display hints only, not
 authoritative state.
 
@@ -74,23 +76,30 @@ is still queued. Pending markers are token-bound: a completing mutation or an
 expiring TTL timer clears only the marker it created, so an older completion
 cannot release a newer invalidation of the same key. For revocation prefixes it
 first enqueues a tombstone
-(`SET ... 1 EX <L2 TTL>`, minimum 10 s, key
+(`SET ... <random token> EX <L2 TTL>`, minimum 10 s, key
 `tcbot:<schema>:<prefix>:v2:tombstone:<key>`) that other processes check before
-trusting an L2 hit. The delete is attempted even when the tombstone write
-fails, and the local marker then stays held for the full TTL. The marker
+trusting an L2 hit; readers check existence only. The delete is attempted even
+when the tombstone write fails. When the delete lands without a marker, the
+marker is rewritten at full TTL and the value is deleted a second time, so a
+guarded writer that slipped into the gap cannot restore it; a rewritten marker
+is never shortened. The local marker then stays held for the full TTL only
+when that recovery does not land. The marker
 outlives any stale value it guards, including one whose delete failed; this
 narrows the cross-process window where a reader could fetch the old value
 before another process's queued delete lands. Queued L2 writes of
 display-only prefixes skip the tombstone `EXISTS` guard entirely, because
 their invalidation never writes a tombstone; critical writes check and set
 atomically, so a revocation between the check and the write cannot be
-overtaken. When the delete lands, the tombstone is shortened to a grace
-window and legitimate refills resume instead of waiting out the record TTL.
+overtaken. When the delete lands behind a marker written before it, that
+marker is shortened to a grace window by a token-bound script (a fresher
+foreign tombstone keeps its full TTL) and legitimate refills resume instead
+of waiting out the record TTL.
 Eviction from the mutation queue marks a task skipped rather than
 cancelling it: a cancelled middle task would let its successor overtake a
 head write still in flight and resurrect the revoked value. `peek()` and
-`peek_many()` honor cross-process tombstones for critical prefixes, so a
-revoked value cannot enter L1 through a display read.
+`peek_many()` honor cross-process tombstones for critical prefixes, checked
+before and after the L2 read, so a revoked value cannot enter L1 through a
+display read.
 
 ```mermaid
 sequenceDiagram
@@ -107,7 +116,7 @@ sequenceDiagram
     C->>R: GET key
     R-->>C: pre-delete payload
     C->>C: generation changed or marker set, so do not promote to L1
-    Q->>R: tombstone then DEL land in order
+    Q->>R: tombstone then DEL land in order (markless delete rewrites marker, re-deletes, never shortens)
     R-->>C: delete task done
     C->>C: clear pending_invalidations marker
 ```

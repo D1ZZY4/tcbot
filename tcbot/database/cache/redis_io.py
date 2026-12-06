@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from typing import TYPE_CHECKING, Any, cast
 
 import tcbot.database.redis_client as _redis_mod
@@ -70,6 +71,14 @@ _SET_IF_NO_TOMBSTONE_LUA: str = (
     "if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end "
     "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) "
     "return 1"
+)
+# * Conditional tombstone shorten: expire the marker only while it still
+# * carries this revocation's token, so a second process's fresher
+# * tombstone for the same key keeps its full TTL.
+_SHORTEN_IF_TOKEN_LUA: str = (
+    "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+    "return redis.call('EXPIRE', KEYS[1], ARGV[2]) end "
+    "return 0"
 )
 # * Per-operation deadlines belong to the client's socket timeout, not to a
 # * ``wait_for`` wrapper: cancelling a Redis command leaves its reply unread
@@ -423,7 +432,9 @@ async def tombstone_flags(rc: Any, tombstone_keys: Sequence[str]) -> list[bool]:
     return [raw is not None for raw in raws]
 
 
-async def write_tombstone(tomb_key: str, *, ttl_s: int) -> bool:
+async def write_tombstone(
+    tomb_key: str, *, ttl_s: int, token: str | None = None
+) -> bool:
     """Write the revocation marker with the shared failure policy."""
     rc = await resolve_client()
     if rc is None:
@@ -432,7 +443,7 @@ async def write_tombstone(tomb_key: str, *, ttl_s: int) -> bool:
         # * The marker must outlive any stale L2 value when the delete
         # * fails, otherwise another process can promote it after the
         # * short marker expires while the key still lives in Redis.
-        await rc.set(tomb_key, "1", ex=max(TOMBSTONE_GRACE_S, ttl_s))
+        await rc.set(tomb_key, token or "1", ex=max(TOMBSTONE_GRACE_S, ttl_s))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -467,21 +478,55 @@ async def revoke(rkey: str, tomb_key: str, *, ttl_s: int) -> bool:
     The delete is attempted even when the marker write failed: skipping it
     would leave the revoked value readable by every other process until
     its TTL, while the delete closes that window for all later readers.
-    The result stays False when either step failed, so the caller's local
-    pending marker is held for the full TTL by its watcher.
+    The result reports the final state: a marker rewritten after the
+    delete plus a landed second delete returns True, and the caller's
+    local marker is released because the Redis marker itself holds
+    every process for the full TTL. Any unrecovered step returns False
+    and the watcher holds the local marker for the full TTL.
     """
-    marked = await write_tombstone(tomb_key, ttl_s=ttl_s)
+    token = secrets.token_hex(8)
+    marked = await write_tombstone(tomb_key, ttl_s=ttl_s, token=token)
+    first_marked = marked
     deleted = await delete_value(rkey)
-    if marked and deleted:
+    rewritten = False
+    if deleted and not marked:
+        # * The delete landed without a marker: a delayed guarded write
+        # * from another process would pass its tombstone check (no
+        # * marker exists) and restore the revoked value. Rewrite the
+        # * marker after the delete so those writers stay blocked for
+        # * the full TTL instead. A writer that slipped into the gap is
+        # * removed by a second delete, and the rewritten marker is
+        # * never shortened: the grace window is only safe when the
+        # * marker was already in place before the delete.
+        marked = await write_tombstone(tomb_key, ttl_s=ttl_s, token=token)
+        rewritten = marked
+        if marked:
+            deleted = await delete_value(rkey)
+    if marked and deleted and first_marked and not rewritten:
         # * The delete landed, so the marker only needs to cover reads
         # * already in flight. Shortening it to the grace window lets
         # * legitimate refills publish again instead of suppressing the
-        # * key for the full record TTL. A failed shorten keeps the full
+        # * key for the full record TTL. The shorten is token-bound: a
+        # * fresher tombstone written by another process for the same
+        # * key keeps its full TTL. A failed shorten keeps the full
         # * TTL, which is the safe direction.
         rc = await resolve_client()
         if rc is not None:
             try:
-                await rc.expire(tomb_key, TOMBSTONE_GRACE_S)
+                eval_script = getattr(rc, "eval", None)
+                if callable(eval_script):
+                    await cast("Callable[..., Awaitable[int]]", eval_script)(
+                        _SHORTEN_IF_TOKEN_LUA,
+                        1,
+                        tomb_key,
+                        token,
+                        str(TOMBSTONE_GRACE_S),
+                    )
+                else:
+                    current = await rc.get(tomb_key)
+                    value = current.decode() if isinstance(current, bytes) else current
+                    if value == token:
+                        await rc.expire(tomb_key, TOMBSTONE_GRACE_S)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
