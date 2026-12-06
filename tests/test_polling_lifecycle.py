@@ -103,7 +103,7 @@ def test_the_primary_group_must_be_a_supergroup(
     monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
 
     class _GroupClient:
-        async def get_chat(self, _chat_id: int) -> Any:
+        async def get_chat(self, _chat_id: int, **_kwargs: Any) -> Any:
             return SimpleNamespace(type=SimpleNamespace(value="group"))
 
     with pytest.raises(RuntimeError, match="must be a supergroup"):
@@ -117,10 +117,79 @@ def test_an_unset_primary_group_needs_no_lookup(
     monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=0))
 
     class _NoLookupClient:
-        async def get_chat(self, _chat_id: int) -> Any:
+        async def get_chat(self, _chat_id: int, **_kwargs: Any) -> Any:
             raise AssertionError("an unset primary group must not be looked up")
 
     asyncio.run(main_mod._validate_primary_group(_NoLookupClient()))  # type: ignore[arg-type]
+
+
+def test_the_primary_group_read_uses_the_lightweight_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Readiness only needs the chat type, not the full channel payload."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
+    calls: list[bool] = []
+
+    class _Client:
+        async def get_chat(self, _chat_id: int, *, force_full: bool = True) -> Any:
+            calls.append(force_full)
+            return SimpleNamespace(type=SimpleNamespace(value="supergroup"))
+
+    asyncio.run(main_mod._validate_primary_group(_Client()))  # type: ignore[arg-type]
+
+    assert calls == [False]
+
+
+def test_a_forum_primary_group_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kurigram reports a forum-enabled supergroup as ``forum``."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
+
+    class _ForumClient:
+        async def get_chat(self, _chat_id: int, **_kwargs: Any) -> Any:
+            return SimpleNamespace(type=SimpleNamespace(value="forum"))
+
+    asyncio.run(main_mod._validate_primary_group(_ForumClient()))  # type: ignore[arg-type]
+
+
+def test_a_transient_primary_group_lookup_is_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cold peer-cache write must not abort the boot on its first stall."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
+    monkeypatch.setattr(main_mod, "_PRIMARY_LOOKUP_RETRY_DELAY_S", 0.0)
+    attempts: list[int] = []
+
+    class _FlakyClient:
+        async def get_chat(self, _chat_id: int, **_kwargs: Any) -> Any:
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise TimeoutError("storage round trip exceeded the budget")
+            return SimpleNamespace(type=SimpleNamespace(value="supergroup"))
+
+    asyncio.run(main_mod._validate_primary_group(_FlakyClient()))  # type: ignore[arg-type]
+
+    assert len(attempts) == 2
+
+
+def test_a_persistent_primary_group_lookup_failure_is_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A group Telegram never returns still refuses the startup gate."""
+    monkeypatch.setattr(main_mod, "cfg", SimpleNamespace(main_group=-100))
+    monkeypatch.setattr(main_mod, "_PRIMARY_LOOKUP_RETRY_DELAY_S", 0.0)
+    attempts: list[int] = []
+
+    class _DownClient:
+        async def get_chat(self, _chat_id: int, **_kwargs: Any) -> Any:
+            attempts.append(1)
+            raise TimeoutError("storage round trip exceeded the budget")
+
+    with pytest.raises(RuntimeError, match="could not be read"):
+        asyncio.run(main_mod._validate_primary_group(_DownClient()))  # type: ignore[arg-type]
+
+    assert len(attempts) == main_mod._PRIMARY_LOOKUP_ATTEMPTS
 
 
 def test_workers_are_configured_before_the_scheduler_starts(

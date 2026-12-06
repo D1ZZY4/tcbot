@@ -20,7 +20,6 @@ from tcbot.database.cache import (
 from tcbot.database.connection_options import advisory_scope
 from tcbot.database.engine import run_transaction
 from tcbot.database.queues_db import expire_stale_requests
-from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
 
@@ -68,6 +67,8 @@ async def expire_due_decisions() -> None:
             lambda sess: _expire_transaction(sess),
             timeout=_EXPIRE_OP_TIMEOUT_S,
         )
+    except asyncio.CancelledError:
+        raise
     except TimeoutError:
         log.exception(
             "Expiry sweep timed out after %ds; no expiry completed.",
@@ -183,21 +184,11 @@ async def expire_stale_records() -> None:
         raise RuntimeError(
             "Stale record cleanup timed out: nothing expired; see errors above."
         ) from None
-    # ! CRITICAL: a cancelled cleanup must propagate, not report success.
-    throw_if_cancelled((erasures_res,))
     erased, erased_ids = _erasure_result(erasures_res)
-    # * The invalidation runs before the failure verdict. The erasure and
-    # * the membership delete are separate transactions, so a failed
-    # * membership delete must not keep an erased name served from the two
-    # * cache layers for the whole TTL.
+    # * Invalidate after the commit so an erased name is not served from
+    # * either cache layer for the rest of its TTL. A failed sweep raises
+    # * out of the timeout block above and never reaches this point.
     _invalidate_erased(erased_ids)
-    failures = [r for r in (erasures_res,) if isinstance(r, BaseException)]
-    if failures:
-        for failure in failures:
-            log.error("Stale record cleanup failed: %s", failure, exc_info=failure)
-        raise RuntimeError(
-            "Stale record cleanup incomplete; see errors above."
-        ) from failures[0]
     log.info(
         "Stale record cleanup: processed %d erasures.",
         erased,

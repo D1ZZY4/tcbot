@@ -103,6 +103,15 @@ async def drain_proof_sessions() -> None:
     await proof_sessions.drain()
 
 
+def observe_flush_failure(key: tuple[int, int], task: asyncio.Task[None]) -> None:
+    """Retrieve a flush task's exception so it is never reported unretrieved."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("Ban proof flush failed for %s: %s", key, exc, exc_info=exc)
+
+
 # ─────────────────────── Proof session flush ────────────────────── #
 
 
@@ -152,6 +161,8 @@ async def _flush_session(key: tuple[int, int], bot: Client) -> None:
         )
         try:
             await execute_ban(bot, session.msgs, session.meta)
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception("execute_ban raised in _flush_session for %s", key)
     except asyncio.CancelledError:

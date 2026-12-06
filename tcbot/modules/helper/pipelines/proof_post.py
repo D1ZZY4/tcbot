@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -193,7 +194,6 @@ def _slideshow_item(
     message: Message,
     chunk: list[_SourceMedia],
     order: int,
-    cap: str | None,
 ) -> ProofItem:
     """Describe the rich slideshow message that landed in the archive."""
     source = chunk[0]
@@ -210,7 +210,10 @@ def _slideshow_item(
         file_name=source.file_name,
         source_chat_id=source.source_chat_id,
         source_message_id=source.source_message_id,
-        caption_text=cap or source.caption_text or "",
+        # * The generated proof table is the archive message body, not the
+        # * evidence caption. Keep the user's original caption in the row so a
+        # * later reader can recover what the uploader actually wrote.
+        caption_text=source.caption_text,
     )
 
 
@@ -261,10 +264,12 @@ async def upload_proof_items(
                 html_message(html, media=attached),
                 message_thread_id=proof_thread,
             )
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception("Proof slideshow upload failed")
             continue
-        landed.append(_slideshow_item(sent, chunk, len(landed), cap))
+        landed.append(_slideshow_item(sent, chunk, len(landed)))
         log.info("Proof slideshow uploaded: message_id=%s", sent.id)
     return landed, len(chunks)
 
@@ -318,6 +323,8 @@ async def upload_proof_media(
         items, expected = await upload_proof_items(
             bot, msgs, caption, proof_chat, proof_thread
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("Proof upload failed")
         return ProofUpload()

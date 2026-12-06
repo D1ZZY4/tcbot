@@ -10,6 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from tcbot.utils.logger import get_logger
+from tcbot.utils.time_and_date import monotonic
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -61,7 +62,7 @@ class TaskTracker:
             coro.close()
             log.debug("%s task skipped: no running event loop.", self._label)
             return False
-        task = loop.create_task(coro)
+        task = loop.create_task(coro, name=f"tcbot.tracked.{self._label}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         task.add_done_callback(self._log_failure)
@@ -79,7 +80,7 @@ class TaskTracker:
         exc = task.exception()
         if exc is None:
             return
-        log.warning("%s task failed: %s", self._label, exc)
+        log.warning("%s task failed: %s", self._label, exc, exc_info=exc)
 
     async def drain(
         self, *, timeout: float = DEFAULT_DRAIN_TIMEOUT_S, cancel: bool = True
@@ -91,20 +92,31 @@ class TaskTracker:
         Deliveries that must not be dropped pass ``cancel=False`` and are
         left running, matching the cross-thread shutdown path.
         """
-        live = [task for task in list(self._tasks) if not task.done()]
-        if not live:
-            return
-        # * asyncio.wait() leaves pending tasks running on timeout; wait_for()
-        # * would cancel them and then wait indefinitely for that cancellation,
-        # * which a task suppressing one CancelledError can stretch forever.
-        # * Shield both waits so a second cancellation during shutdown cannot
-        # * skip the cancel-pending branch and strand tracked work.
+        # * Both phases re-snapshot until their budget ends, so work spawned
+        # * while draining is drained too instead of slipping past a single
+        # * snapshot. asyncio.wait() leaves pending tasks running on timeout;
+        # * wait_for() would cancel them and then wait indefinitely for that
+        # * cancellation, which a task suppressing one CancelledError can
+        # * stretch forever. Shield both waits so a second cancellation
+        # * during shutdown cannot skip the cancel-pending branch.
         cancelled: asyncio.CancelledError | None = None
-        try:
-            _, pending = await asyncio.shield(asyncio.wait(live, timeout=timeout))
-        except asyncio.CancelledError as exc:
-            cancelled = exc
-            pending = [task for task in live if not task.done()]
+
+        async def _wait_phase(budget_deadline: float) -> list[asyncio.Task[None]]:
+            nonlocal cancelled
+            while True:
+                live = [task for task in list(self._tasks) if not task.done()]
+                if not live:
+                    return live
+                remaining = budget_deadline - monotonic()
+                if remaining <= 0:
+                    return live
+                try:
+                    await asyncio.shield(asyncio.wait(live, timeout=remaining))
+                except asyncio.CancelledError as exc:
+                    if cancelled is None:
+                        cancelled = exc
+
+        pending = await _wait_phase(monotonic() + timeout)
         if not pending:
             if cancelled is not None:
                 raise cancelled
@@ -127,14 +139,12 @@ class TaskTracker:
         )
         for task in pending:
             task.cancel()
-        try:
-            _, pending = await asyncio.shield(asyncio.wait(pending, timeout=timeout))
-        except asyncio.CancelledError as exc:
-            if cancelled is None:
-                cancelled = exc
-            pending = [task for task in pending if not task.done()]
+        pending = await _wait_phase(monotonic() + timeout)
         if pending:
-            log.debug(
+            # * A task suppressing cancellation outlives every bounded join.
+            # * Surface it at warning level: loop teardown will cancel it,
+            # * and the label names the owner that must answer for it.
+            log.warning(
                 "%s: %d task(s) survived cancellation; leaving them.",
                 self._label,
                 len(pending),

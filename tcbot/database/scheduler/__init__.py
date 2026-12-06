@@ -209,12 +209,11 @@ def _stored_callable_references(job_state: bytes) -> tuple[str, ...]:
 def _callable_resolves(reference: str) -> bool:
     """Return True when a stored ``module:function`` reference still imports.
 
-    A module that is not imported yet is checked for importability instead of
-    being imported here: the purge runs on the job-store worker thread before
-    the scheduler loads anything, and a live module must not be pulled in just
-    to prove it exists. A module that is already imported has its attribute
-    path checked, which is the case that matters after a function moves or is
-    renamed inside the same module.
+    The purge runs on the job-store worker thread, so importing a module
+    here never stalls the event loop: an unloaded module is imported and
+    its attribute path checked exactly like a loaded one. Existence of the
+    module alone is not enough, or a renamed function inside an unloaded
+    module would survive the purge and fail at restore instead.
     """
     module_name, _, attribute = reference.partition(":")
     if not module_name or not attribute:
@@ -222,10 +221,8 @@ def _callable_resolves(reference: str) -> bool:
     module = sys.modules.get(module_name)
     if module is None:
         try:
-            return importlib.util.find_spec(module_name) is not None
-        except ImportError:
-            return False
-        except ValueError:
+            module = importlib.import_module(module_name)
+        except Exception:
             return False
     target: object = module
     for name in attribute.split("."):
@@ -378,8 +375,10 @@ async def _scheduler_background(
         # * with loop.call_later, which is not thread-safe. Starting it on
         # * a worker thread would mutate the loop's timer heap while the
         # * loop is popping from it. The job table was already created on
-        # * the worker thread, so start() touches no database.
-        scheduler.start()
+        # * the worker thread, so start() touches no database. It starts
+        # * paused: persisted jobs that are already due must not fire
+        # * before reconciliation has removed the stale ones.
+        scheduler.start(paused=True)
         started = True
         # * The job store performs blocking database calls (table creation,
         # * job insert/update/lookup) and every one of them would otherwise
@@ -404,12 +403,15 @@ async def _scheduler_background(
             raise RuntimeError(
                 "_sched_stop event not initialised before _scheduler_background ran"
             )
+        scheduler.resume()
         # Signal readiness only after the recurring schedules are registered
         # and the scheduler has accepted background execution.
         _sched_ready.set()
         await _sched_stop.wait()
         scheduler.shutdown(wait=False)
         started = False
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.exception("APScheduler background task crashed.")
         # * Module-level global: a local assignment here would leave the
@@ -466,6 +468,8 @@ def _schedule_matches(
     # * A grace window or coalescing change is a code change, not a schedule
     # * change. Rewrite the stored job so the current recovery semantics win.
     if job.misfire_grace_time != misfire_grace_time or job.coalesce is not True:
+        return False
+    if job.max_instances != 1:
         return False
     return stored_trigger.interval == trigger.interval and tuple(job.args) == args
 
@@ -541,6 +545,10 @@ def _ensure_job(
         # * daily semantics; 24h covers extended outages.
         misfire_grace_time=misfire_grace_time,
         coalesce=True,
+        # * One instance per job, stated explicitly: overlap protection must
+        # * not depend on the library default or on a row written by an
+        # * older build.
+        max_instances=1,
     )
 
 
@@ -778,6 +786,18 @@ def _reconcile_schedules(
 # ──────────────────────────── Lifecycle ──────────────────────────── #
 
 
+def _scheduler_task_done(task: asyncio.Task[None]) -> None:
+    """Release a retained scheduler task reference and observe its outcome."""
+    global _sched_task
+    if _sched_task is task:
+        _sched_task = None
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("APScheduler background task failed: %s", exc, exc_info=exc)
+
+
 def _reset_scheduler_globals() -> None:
     """Clear the lifecycle state and release the dedicated executor.
 
@@ -786,7 +806,11 @@ def _reset_scheduler_globals() -> None:
     task reference or a live worker thread for the next ``start()``.
     """
     global _sched_task, _sched_ready, _sched_stop, _sched_error
-    _sched_task = None
+    # * A task that ignored cancellation still owns a live scheduler: keep
+    # * the reference so start() refuses a second one instead of orphaning
+    # * the first. The done callback releases it when it finally exits.
+    if _sched_task is None or _sched_task.done():
+        _sched_task = None
     _sched_ready = None
     _sched_stop = None
     _sched_error = None
@@ -858,6 +882,7 @@ async def start(
         ),
         name="tcbot.scheduler",
     )
+    _sched_task.add_done_callback(_scheduler_task_done)
     try:
         await asyncio.wait_for(_sched_ready.wait(), timeout=_STARTUP_TIMEOUT_S)
     except asyncio.CancelledError:

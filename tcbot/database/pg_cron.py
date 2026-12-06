@@ -13,6 +13,7 @@ disabled or unavailable the caller keeps the APScheduler schedules.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from sqlalchemy import text
@@ -84,32 +85,45 @@ async def _extension_available() -> bool:
                 )
             )
         )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("pg_cron extension check failed: %s", exc)
         return False
     return bool(value)
 
 
-async def _remove_job(name: str) -> None:
-    """Remove one pg_cron job; a missing job is not an error."""
+async def _remove_job(name: str) -> bool:
+    """Remove one pg_cron job; return False when the removal did not land.
+
+    A missing job is not an error (``cron.unschedule`` answers false), but
+    an exception means the entry may still be registered and firing.
+    """
     try:
         await db_call(
             lambda: run(text("SELECT cron.unschedule(:name)").bindparams(name=name))
         )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("pg_cron job %s was not removed: %s", name, exc)
+        return False
+    return True
 
 
-async def _remove_known_jobs() -> None:
-    """Remove the jobs this module owns.
+async def _remove_known_jobs() -> bool:
+    """Remove the jobs this module owns; False when any removal failed.
 
     This is the single-owner sweep, so it must run even when the extension
     check fails: that is precisely the case where a previous boot may have
-    left registrations behind. ``_remove_job`` already treats an absent
-    extension or a missing job as a benign debug-level outcome.
+    left registrations behind. Callers that fall back to APScheduler must
+    treat a False result as an unverified single-owner hand-off.
     """
+    removed = True
     for name, _schedule, _command in _jobs():
-        await _remove_job(name)
+        if not await _remove_job(name):
+            removed = False
+    return removed
 
 
 async def _schedule_job(name: str, schedule: str, command: str) -> bool:
@@ -123,6 +137,8 @@ async def _schedule_job(name: str, schedule: str, command: str) -> bool:
                 )
             )
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("pg_cron job %s could not be scheduled", name)
         return False
@@ -139,7 +155,11 @@ async def sync_schedules() -> bool:
     """
     if not cfg.pg_cron_enabled:
         # * Honour a toggle-off: remove jobs a previous deployment created.
-        await _remove_known_jobs()
+        if not await _remove_known_jobs():
+            log.warning(
+                "pg_cron toggle-off sweep incomplete; an earlier pg_cron "
+                "registration may still fire until its schedule is removed."
+            )
         return False
     if not await _extension_available():
         log.warning(
@@ -149,7 +169,11 @@ async def sync_schedules() -> bool:
         # * An extension check can fail after a boot that did register the
         # * jobs. Without this sweep that earlier registration keeps firing
         # * alongside APScheduler, breaking the single-owner guarantee.
-        await _remove_known_jobs()
+        if not await _remove_known_jobs():
+            log.error(
+                "pg_cron single-owner sweep incomplete: a registration from "
+                "an earlier boot may still fire alongside APScheduler."
+            )
         return False
 
     scheduled: list[str] = []
@@ -158,7 +182,11 @@ async def sync_schedules() -> bool:
             # * The failing slot removed its old entry before trying. Sweep
             # * all known names so an entry created by an earlier boot cannot
             # * survive a hand-off that fell back to APScheduler.
-            await _remove_known_jobs()
+            if not await _remove_known_jobs():
+                log.error(
+                    "pg_cron single-owner sweep incomplete: a registration "
+                    "from an earlier boot may still fire alongside APScheduler."
+                )
             return False
         scheduled.append(name)
     log.info(

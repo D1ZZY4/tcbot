@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 
 from pyrogram import ContinuePropagation
 from pyrogram.types import Message
@@ -21,13 +22,14 @@ from tcbot.modules.helper.pipelines.ban_executor import execute_ban
 from tcbot.modules.helper.pipelines.ban_session import (
     _PROOF_COLLECT_MAX_S,
     WAITING_PROOF,
-    ProofSession,
     _cancel_proof_session,
     _clear_ban_state,
     _flush_session,
+    observe_flush_failure,
     proof_sessions,
 )
-from tcbot.modules.helper.rich.edit_msg import clear_markup
+from tcbot.modules.helper.pipelines.proof_session import ProofSession
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, clear_markup
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -60,7 +62,18 @@ async def on_proof_received(ctx: Ctx) -> int:
     key = (chat_id_of(chat), user.id)
     session = proof_sessions.get(key)
     if session is not None and session.flushing:
-        return ConversationHandler.END
+        # * Execution already claimed its proof set. Say so instead of
+        # * silently consuming media the moderator believes is included.
+        await reply_rich(
+            msg,
+            t(
+                "proof.closed.body",
+                await locale_for_update(ctx),
+                plain=True,
+            ),
+            log_label="Ban proof-closed",
+        )
+        return WAITING_PROOF
     if session is None:
         now = monotonic()
         session = ProofSession(
@@ -73,7 +86,10 @@ async def on_proof_received(ctx: Ctx) -> int:
             last_arrival=now,
         )
         proof_sessions.add(key, session)
-        task = asyncio.create_task(_flush_session(key, ctx.bot))
+        task = asyncio.create_task(
+            _flush_session(key, ctx.bot), name="tcbot-ban-proof-flush"
+        )
+        task.add_done_callback(partial(observe_flush_failure, key))
         session.flush_task = task
     else:
         session.last_arrival = monotonic()
@@ -98,20 +114,20 @@ async def on_done_proof(ctx: Ctx) -> int | None:
     if session is None or session.flushing or not session.msgs:
         if not scope.get("ban_target_id"):
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("Ban done-proof zombie answer failed: %s", exc)
             return ConversationHandler.END
         try:
             locale = await locale_for_update(ctx)
-            await q.answer(
+            await answer_alert(
+                q,
                 t(
                     "banning.state.empty",
                     locale,
                     done=t("button.done", locale, plain=True),
                     plain=True,
                 ),
-                show_alert=True,
             )
         except Exception as exc:
             log.debug("Ban done-proof empty answer failed: %s", exc)
@@ -124,7 +140,7 @@ async def on_done_proof(ctx: Ctx) -> int | None:
         # * must still clear this session's scope even when that happened.
         await asyncio.gather(session.flush_task, return_exceptions=True)
     try:
-        await q.answer()
+        await answer_ack(q)
     except Exception as exc:
         log.debug("Ban done-proof answer failed: %s", exc)
     if not session.meta.get("ban_target_id") or not session.meta.get("ban_admin_id"):
@@ -143,6 +159,8 @@ async def on_done_proof(ctx: Ctx) -> int | None:
         return ConversationHandler.END
     try:
         await execute_ban(ctx.bot, session.msgs, session.meta)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("Done-proof execute_ban raised")
     finally:
@@ -192,10 +210,10 @@ async def on_cancel_proof(ctx: Ctx) -> int | None:
     # * written, no summary). Ignore the tap and let execution finish.
     for sess in proof_sessions.values():
         if sess.scope is scope and sess.flushing:
-            await q.answer()
+            await answer_ack(q)
             return ConversationHandler.END
     try:
-        await q.answer()
+        await answer_ack(q)
     except Exception as exc:
         log.debug("Ban cancel answer failed: %s", exc)
     # * A flush can finish during the answer round trip and clear the ban

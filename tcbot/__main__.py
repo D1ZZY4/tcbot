@@ -52,7 +52,7 @@ from tcbot.utils.i18n import _ensure_loaded
 from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
-from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
+from tcbot.utils.transport import TELEGRAM_STARTUP_LOOKUP_TIMEOUT
 from tcbot.workers.enforcement import configure as configure_enforcement
 from tcbot.workers.enforcement import run as run_enforcement
 from tcbot.workers.review_cards import configure as configure_review_cards
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from pyrogram import Client
+    from pyrogram.types import Chat
 
 try:  # Optional performance extra: uvloop replaces the asyncio loop on Linux.
     import uvloop  # type: ignore[reportMissingImports]
@@ -94,6 +95,11 @@ _FATAL_RESET: str = "\033[0m"
 _ERROR_CONTEXT_TEXT_LEN: int = 120
 _MEMBER_CACHE_MAX_CONCURRENT: int = 20
 _MEMBER_CACHE_DROP_REPORT_EVERY: int = 100
+# * A cold bot pays the MTProto peer resolution and its PostgreSQL write on
+# * the first get_chat. Two attempts keep a transient database stall from
+# * aborting every restart while still failing a genuinely broken MAIN_GROUP.
+_PRIMARY_LOOKUP_ATTEMPTS: int = 2
+_PRIMARY_LOOKUP_RETRY_DELAY_S: float = 2.0
 
 _member_cache_tasks = TaskTracker("member cache")
 _startup_tasks = TaskTracker("startup warm-up")
@@ -327,6 +333,44 @@ async def _warm_hot_caches() -> None:
         log.debug("Cache warm-up failed (non-fatal): %s", exc)
 
 
+async def _read_primary_group(client: Client) -> Chat:
+    """Read the configured primary group with the startup lookup budget.
+
+    Kurigram's ``get_chat`` resolves the peer through the PostgreSQL-backed
+    storage and writes the fetched peer back, so a cold process pays two
+    database round trips inside the call. The readiness check only needs the
+    chat type, so ``force_full=False`` skips the full-channel parse and its
+    extra lookups. A transient stall is retried once instead of aborting the
+    boot, while a chat Telegram never returns still fails the startup gate.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, _PRIMARY_LOOKUP_ATTEMPTS + 1):
+        try:
+            async with asyncio.timeout(TELEGRAM_STARTUP_LOOKUP_TIMEOUT):
+                chat = await client.get_chat(cfg.main_group, force_full=False)
+            if chat is None:
+                raise LookupError("Telegram returned no chat for MAIN_GROUP")
+            return chat
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            if attempt == _PRIMARY_LOOKUP_ATTEMPTS:
+                break
+            log.warning(
+                "MAIN_GROUP lookup attempt %d/%d failed (%s); retrying in %.0fs.",
+                attempt,
+                _PRIMARY_LOOKUP_ATTEMPTS,
+                type(exc).__name__,
+                _PRIMARY_LOOKUP_RETRY_DELAY_S,
+            )
+            await asyncio.sleep(_PRIMARY_LOOKUP_RETRY_DELAY_S)
+    raise RuntimeError(
+        "MAIN_GROUP could not be read; the bot needs access to the "
+        "configured primary group before it starts"
+    ) from last_exc
+
+
 async def _validate_primary_group(client: Client) -> None:
     """Refuse a MAIN_GROUP that cannot enforce per-user restrictions.
 
@@ -336,16 +380,9 @@ async def _validate_primary_group(client: Client) -> None:
     """
     if not cfg.main_group:
         return
-    try:
-        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
-            chat = await client.get_chat(cfg.main_group)
-    except Exception as exc:
-        raise RuntimeError(
-            "MAIN_GROUP could not be read; the bot needs access to the "
-            "configured primary group before it starts"
-        ) from exc
+    chat = await _read_primary_group(client)
     kind = getattr(getattr(chat, "type", None), "value", None)
-    if kind != "supergroup":
+    if kind not in ("supergroup", "forum"):
         raise RuntimeError(
             "MAIN_GROUP must be a supergroup or forum group; a basic group "
             "or channel cannot be the federation primary group"
@@ -373,7 +410,9 @@ async def _error_report_owner() -> int:
 
 async def init_shared_subsystems(client: Client) -> None:
     """Connect PostgreSQL/Redis, start MTProto, and attach the error reporter."""
-    _ensure_loaded()
+    # * Catalog loading is synchronous file I/O; keep it off the event loop so
+    # * startup latency does not stall the loop before polling begins.
+    await asyncio.to_thread(_ensure_loaded)
     log.info("Connecting to PostgreSQL...")
     await connect()
     log.info("Running parallel setup (owner seed, Redis, MTProto)...")
@@ -411,12 +450,31 @@ async def init_shared_subsystems(client: Client) -> None:
             "MTProto session is unavailable (duplicate instance or dead session). "
             "Stop the other instance or repair the session before starting again."
         )
-    await _validate_primary_group(client)
+    # * The primary-group gate, the live Owner read, and the bot identity
+    # * cache are independent lookups; run them together instead of stacking
+    # * three network waits at boot.
+    primary_r, owner_r, identity_r = await asyncio.gather(
+        _validate_primary_group(client),
+        _error_report_owner(),
+        # * Cache the bot's own identity once, so display names, links, and
+        # * self-target checks never pay for a lookup inside an update handler.
+        bot_identity(client),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((primary_r, owner_r, identity_r))
+    if isinstance(primary_r, BaseException):
+        raise primary_r
+    if isinstance(owner_r, BaseException):
+        raise owner_r
+    if isinstance(identity_r, BaseException):
+        raise identity_r
     lec, let = cfg.logs_errors
-    report.attach(client, lec, let, owner_id=await _error_report_owner())
-    # * Cache the bot's own identity once, so display names, links, and
-    # * self-target checks never pay for a lookup inside an update handler.
-    await bot_identity(client)
+    report.attach(
+        client,
+        lec,
+        let,
+        owner_id=owner_r if isinstance(owner_r, int) else cfg.initial_owner_id,
+    )
 
 
 def register_handlers(client: Client) -> None:
@@ -472,13 +530,16 @@ async def _shutdown_subsystems() -> None:
         # * Stop producing scheduled work before the client disconnects; a
         # * tick that starts after the client stops only burns retry attempts.
         ("scheduler", sched_mod.stop),
-        ("MTProto lease", mtproto_mod.stop),
-        ("dispatcher", shutdown_dispatcher),
-        ("MTProto park tasks", mtproto_mod.drain_park_tasks),
+        # * Telegram-dependent drains run while the client is still
+        # * connected: error reports, identity refreshes, harvests, and
+        # * pending deliveries all send through it.
         ("error reports", _asyncio_report_tasks.drain),
         ("identity refresh", identity_refresh.identity_refresh_tasks.drain),
         ("member harvest", connect_common.harvest_tasks.drain),
         ("pending reports", report.drain_pending),
+        ("MTProto lease", mtproto_mod.stop),
+        ("dispatcher", shutdown_dispatcher),
+        ("MTProto park tasks", mtproto_mod.drain_park_tasks),
         ("member cache", _member_cache_tasks.drain),
         ("startup warm-up", _startup_tasks.drain),
         ("Redis mutations", drain_redis_mutations),
@@ -500,7 +561,6 @@ async def _shutdown_subsystems() -> None:
 async def _run_polling() -> None:
     """Run the single Kurigram client through start, idle and shutdown."""
     client = mtproto_mod.client()
-    register_handlers(client)
     asyncio.get_running_loop().set_exception_handler(_make_asyncio_exc_handler())
     try:
         await init_shared_subsystems(client)
@@ -522,6 +582,10 @@ async def _run_polling() -> None:
                 "Kurigram client disconnected before the polling loop; "
                 "refusing to exit successfully without receiving updates."
             )
+        # * Handlers attach only now: registration imports the command
+        # * modules (which load the i18n catalog) and a connected client
+        # * may dispatch immediately, so subsystems must be ready first.
+        register_handlers(client)
         log.info("Bot initialised. Running Kurigram polling loop...")
         set_polling_active(active=True)
         idle_task = asyncio.create_task(idle(), name="tcbot-polling-idle")
@@ -542,7 +606,18 @@ async def _run_polling() -> None:
                 if error is not None:
                     raise error
             else:
-                reason = fatal_task.result()
+                # * A fatal task that ended cancelled or carrying an
+                # * exception must not mask the real failure behind a
+                # * second exception from .result().
+                if fatal_task.cancelled():
+                    reason = "the fatal-shutdown signal was cancelled"
+                else:
+                    fatal_exc = fatal_task.exception()
+                    reason = (
+                        fatal_task.result()
+                        if fatal_exc is None
+                        else f"the fatal-shutdown signal failed: {fatal_exc}"
+                    )
                 idle_task.cancel()
                 await asyncio.gather(idle_task, return_exceptions=True)
                 # * The process must exit non-zero: supervisors restart an
@@ -552,7 +627,12 @@ async def _run_polling() -> None:
             for task in (idle_task, fatal_task):
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(idle_task, fatal_task, return_exceptions=True)
+            # * Shielded: a second cancellation must not abandon the join
+            # * and leak the polling tasks into loop teardown.
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(
+                    asyncio.gather(idle_task, fatal_task, return_exceptions=True)
+                )
     except asyncio.CancelledError:
         log.info("Polling cancelled.")
         raise

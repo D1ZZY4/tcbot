@@ -181,6 +181,67 @@ def test_the_head_revision_reapplies_the_schema(
     assert called == [bind]
 
 
+def test_the_stale_overload_revision_drops_the_old_signatures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The repair must name the exact old signatures before reapplying the schema."""
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "alembic/versions/0029_drop_stale_overloads.py"
+    )
+    spec = importlib.util.spec_from_file_location("_stale_overload_revision", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    statements: list[str] = []
+    called: list[object] = []
+    bind = object()
+    monkeypatch.setattr(module.op, "execute", statements.append)
+    monkeypatch.setattr(
+        module, "apply_schema", lambda connection: called.append(connection)
+    )
+    monkeypatch.setattr(module.op, "get_bind", lambda: bind)
+
+    module.upgrade()
+
+    dropped = "\n".join(statements)
+    assert "DROP FUNCTION IF EXISTS run_scheduled_job(text) CASCADE" in dropped
+    assert (
+        "DROP FUNCTION IF EXISTS reconcile_stuck_enforcement_targets(interval) CASCADE"
+        in dropped
+    )
+    assert called == [bind]
+
+
+def test_the_expiry_index_revision_creates_the_partial_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The upgrade must target active deadlines only, not every decision."""
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "alembic/versions/0030_index_active_expiry.py"
+    )
+    spec = importlib.util.spec_from_file_location("_expiry_index_revision", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    statements: list[str] = []
+    monkeypatch.setattr(module.op, "execute", statements.append)
+
+    module.upgrade()
+
+    created = "\n".join(statements)
+    assert "CREATE INDEX IF NOT EXISTS ix_moderation_actions_active_expiry" in created
+    assert "ON moderation_actions (expires_at)" in created
+    assert "WHERE status = 'active' AND expires_at IS NOT NULL" in created
+
+    statements.clear()
+    module.downgrade()
+    assert "DROP INDEX IF EXISTS ix_moderation_actions_active_expiry" in "\n".join(
+        statements
+    )
+
+
 def test_every_revision_id_fits_the_version_column() -> None:
     """An overlong revision id aborts the upgrade after its DDL already ran.
 

@@ -174,6 +174,19 @@ def _cross_thread_done(future: concurrent.futures.Future[None]) -> None:
         log.warning("Cross-thread error delivery failed: %s", exc)
 
 
+_drain_wrap_tasks: set[asyncio.Future[None]] = set()
+
+
+def _drain_wrap_done(task: asyncio.Future[None]) -> None:
+    """Retrieve a drain wrap task's exception whenever it eventually ends."""
+    _drain_wrap_tasks.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.debug("Cross-thread error delivery failed at shutdown: %s", exc)
+
+
 async def drain_pending() -> None:
     """Await the in-flight error deliveries at shutdown (bounded).
 
@@ -192,8 +205,13 @@ async def drain_pending() -> None:
     # * wait_for would cancel the gather on timeout and with it the wrapped
     # * futures, dropping deliveries the comment below only defers. wait()
     # * leaves pending deliveries running and still lets us retrieve the
-    # * exceptions of the ones that finished.
-    done, pending = await asyncio.wait(live, timeout=10)
+    # * exceptions of the ones that finished. The wait is shielded and every
+    # * wrap task carries an observing callback, so a delivery finishing
+    # * after the timeout never surfaces as an unretrieved exception.
+    for task in live:
+        _drain_wrap_tasks.add(task)
+        task.add_done_callback(_drain_wrap_done)
+    done, pending = await asyncio.shield(asyncio.wait(live, timeout=10))
     for task in done:
         if not task.cancelled():
             exc = task.exception()
@@ -428,7 +446,7 @@ def build_error_report_payload(
     is placed in the rich HTML payload.
     """
     from tcbot.modules.helper.rich.block import html_message  # noqa: PLC0415
-    from tcbot.modules.helper.rich.formats import code, heading, pre  # noqa: PLC0415
+    from tcbot.modules.helper.rich.formats import code, divider, page_title, pre  # noqa: PLC0415
     from tcbot.modules.helper.rich.list import bullet_list, details  # noqa: PLC0415
     from tcbot.modules.helper.rich.style import bold  # noqa: PLC0415
     from tcbot.modules.helper.rich.style import esc as html_esc  # noqa: PLC0415
@@ -455,7 +473,9 @@ def build_error_report_payload(
         body += (
             "\n" + html_esc("Context:") + code(_scrub_secrets(str(context))[:_MAX_CTX])
         )
-    return html_message(heading("Error Report", 2), details(bold(label), body))
+    return html_message(
+        page_title("Error Report"), divider(), details(bold(label), body)
+    )
 
 
 # * At most _SEND_BUDGET per window; overflow counts into one summary.

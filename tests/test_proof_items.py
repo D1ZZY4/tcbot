@@ -27,7 +27,9 @@ def _sent(message_id: int, **kwargs: Any) -> Any:
     return SimpleNamespace(id=message_id, message_id=message_id, **kwargs)
 
 
-def _photo_message(file_id: str, message_id: int) -> Message:
+def _photo_message(
+    file_id: str, message_id: int, *, caption: str | None = None
+) -> Message:
     size = SimpleNamespace(
         file_id=file_id,
         file_unique_id=f"u-{file_id}",
@@ -42,7 +44,7 @@ def _photo_message(file_id: str, message_id: int) -> Message:
             video=None,
             animation=None,
             document=None,
-            caption=None,
+            caption=caption,
             chat=SimpleNamespace(id=5),
             id=message_id,
             message_id=message_id,
@@ -189,7 +191,7 @@ def test_each_media_kind_gets_its_own_rich_slideshow() -> None:
     assert len(items) == 4
     assert [item.archive_message_id for item in items] == [101, 102, 103, 104]
     assert [item.item_order for item in items] == [0, 1, 2, 3]
-    assert all(item.caption_text == "cap" for item in items)
+    assert [item.caption_text for item in items] == [None, "clip", "gif", None]
 
 
 def test_a_video_keeps_its_media_type_and_duration() -> None:
@@ -203,6 +205,18 @@ def test_a_video_keeps_its_media_type_and_duration() -> None:
     assert items[0].mime_type == "video/mp4"
     assert items[0].source_chat_id == 5
     assert items[0].source_message_id == 7
+
+
+def test_the_archived_row_keeps_the_source_caption() -> None:
+    """The generated proof table must not overwrite the uploader's caption."""
+    bot = _RichBot()
+    items, expected = asyncio.run(
+        _upload(bot, [_photo_message("p1", 1, caption="source text")])
+    )
+
+    assert expected == 1
+    assert items[0].caption_text == "source text"
+    assert bot.calls[0][1].html.endswith("</tg-slideshow>\ncap")
 
 
 def test_an_oversized_album_is_split_into_more_slideshows() -> None:
@@ -231,7 +245,7 @@ def test_a_failed_slideshow_is_recorded_as_partial() -> None:
 
     assert expected == 2
     assert len(items) == 1
-    assert items[0].caption_text == "cap"
+    assert items[0].caption_text is None
 
 
 def test_proof_metadata_table_follows_the_slideshow_as_a_block(
@@ -294,7 +308,7 @@ def test_upload_proof_media_uses_configured_destination_and_builds_link(
     assert upload.expected_item_count == 1
     assert len(upload.items) == 1
     assert len(upload.documents()) == 1
-    assert upload.items[0].caption_text == "cap"
+    assert upload.items[0].caption_text is None
 
 
 def test_upload_proof_media_without_media_does_not_contact_telegram(
