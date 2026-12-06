@@ -234,9 +234,12 @@ def test_classify_failure_replies(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_greeting_has_no_hardcoded_submit_appeal() -> None:
     text = Path("tcbot/modules/greeting.py").read_text(encoding="utf-8")
     assert '"Submit Appeal"' not in text
-    # * The label belongs to the keyboard owner, so greeting delegates the
-    # * whole join-ban keyboard instead of naming a button itself.
-    assert "buttons.join_ban_btn" in text
+    # * The label belongs to the keyboard owner. Greeting delegates join
+    # * enforcement to join_enforcement, which owns the join-ban keyboard
+    # * instead of naming a button itself.
+    assert "from tcbot.modules.helper.join_enforcement import" in text
+    owner = Path("tcbot/modules/helper/join_enforcement.py").read_text(encoding="utf-8")
+    assert "buttons.join_ban_btn" in owner
 
 
 def test_staff_roster_resolves_live_on_numeric_fallback(

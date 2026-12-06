@@ -4,6 +4,10 @@
 
 """Shared pytest fixtures: mirror production logging startup for every test session."""
 
+# ruff: noqa: E402
+# * Imports below the dummy-env block run after it by design: tcbot loads
+# * its config at import time, so the dummy values must be in place first.
+
 from __future__ import annotations
 
 import dataclasses
@@ -16,19 +20,21 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 # * Dummy import-time env: tcbot/__init__ loads Configs at import, so the
-# * suite must not depend on CI-only env to collect. setdefault keeps real
-# * CI/local values when already present.
-os.environ.setdefault("BOT_TOKEN", "000000:dummy-token-for-lint000000000000000")
+# * suite must not depend on CI-only env to collect. Real CI/local values
+# * win when present and non-blank; a blank export counts as unset, or the
+# * required-value parsers would refuse collection despite the dummies.
 # * The dummy URL points at a port nothing listens on: the unit tests
 # * never open a connection, so the placeholder must not be able to reach
-# * a real server.
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql://tcbot:dummy@127.0.0.1:1/tcbot_placeholder"
-)
-os.environ.setdefault("OWNER_ID", "1")
-# * A ban cannot be filed without an evidence destination, so the suite
-# * supplies a throwaway proof chat like a deployment would.
-os.environ.setdefault("PROOFS", "-1000000000001")
+# * a real server. A ban cannot be filed without an evidence destination,
+# * so the suite supplies a throwaway proof chat like a deployment would.
+for _dummy_key, _dummy_value in (
+    ("BOT_TOKEN", "000000:dummy-token-for-lint000000000000000"),
+    ("DATABASE_URL", "postgresql://tcbot:dummy@127.0.0.1:1/tcbot_placeholder"),
+    ("OWNER_ID", "1"),
+    ("PROOFS", "-1000000000001"),
+):
+    if not os.environ.get(_dummy_key, "").strip():
+        os.environ[_dummy_key] = _dummy_value
 
 import pytest
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup

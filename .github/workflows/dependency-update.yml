@@ -70,6 +70,7 @@ jobs:
           BOT_TOKEN: "000000:dummy-token-for-ci00000000000000000"
           DATABASE_URL: "postgresql://tcbot:tcbot@127.0.0.1:5432/tcbot"
           OWNER_ID: "1"
+          PROOFS: "-1000000000001"
         run: |
           uv run ruff format --check .
           uv run ruff check .
