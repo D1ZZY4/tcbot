@@ -33,7 +33,8 @@ from tcbot.utils.dispatch import (
     is_circuit_skip,
     with_telegram_deadline,
 )
-from tcbot.utils.errors.exceptions import API_REFUSAL_ERRORS
+from tcbot.utils.errors.exceptions import API_REFUSAL_ERRORS, TRANSPORT_TIMEOUT_ERRORS
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
@@ -136,6 +137,12 @@ async def _leave_telegram(
     try:
         await with_telegram_deadline(bot.leave_chat, chat_id)
     except asyncio.CancelledError:
+        raise
+    except TRANSPORT_TIMEOUT_ERRORS as exc:
+        # * A transport stall must reach fan_out as an exception. Returning
+        # * normally would record a success and could close a half-open
+        # * circuit that never heard from Telegram (see _should_remove).
+        log.debug("leave_chat timed out for chat %d: %s", chat_id, exc)
         raise
     except Exception as exc:
         leave_result = exc
@@ -274,10 +281,9 @@ async def cmd_leaveall(ctx: Ctx) -> None:
         [_leave_telegram(ctx.bot, g, admin.id, display_name(admin)) for g in groups]
     )
 
-    # * ``fan_out`` returns ``T | BaseException`` so a transport error raised
-    # * before the gather starts still shows up as an entry.
-    # * ``_leave_telegram`` itself never raises (a malformed row yields a
-    # * failed result), but filter defensively before unpacking.
+    # * ``fan_out`` returns ``T | BaseException``: transport timeouts raised
+    # * by ``_leave_telegram`` arrive as entries and are filtered out here
+    # * (their groups stay active for /cleanup and count as failed below).
     raw_results = [r for r in telegram_results if isinstance(r, _LeaveResult)]
     deactivatable = [r for r in raw_results if r.chat_id != 0]
     deactivate_results = await gather_bounded(
