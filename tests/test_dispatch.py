@@ -380,6 +380,31 @@ def test_gather_bounded_caps_concurrency() -> None:
     assert peak == 3
 
 
+def test_gather_bounded_does_not_idle_behind_a_slow_slot() -> None:
+    """A free worker pulls the next slot instead of waiting out the batch.
+
+    Slot 2 must finish before the slow slot 0: with awaited batches it
+    could only start after slot 0 ended, wasting the idle slot.
+    """
+    finished: list[int] = []
+
+    async def _slow() -> int:
+        await asyncio.sleep(0.3)
+        finished.append(0)
+        return 0
+
+    async def _fast(index: int) -> int:
+        await asyncio.sleep(0.01)
+        finished.append(index)
+        return index
+
+    coros = [_slow(), *[_fast(i) for i in range(1, 6)]]
+    results = asyncio.run(gather_bounded(coros, max_concurrent=2))
+
+    assert results == list(range(6))
+    assert finished.index(2) < finished.index(0)
+
+
 def test_database_burst_limit_stays_inside_the_pool() -> None:
     """The database budget is derived from the pool, not the Telegram cap."""
     limit = database_burst_limit()

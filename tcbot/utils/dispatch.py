@@ -33,7 +33,7 @@ from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 
 log = get_logger(__name__)
 
@@ -98,24 +98,78 @@ def _db_gate() -> asyncio.Semaphore:
     return gate
 
 
-async def _run_task_batch[T](
-    tasks: list[asyncio.Task[T | BaseException]],
-) -> list[T | BaseException]:
-    """Await one batch of slot tasks and settle their cancellation unwind.
+# * Marks a pool result slot that no worker has filled yet. A dedicated
+# * sentinel is required because a slot may legitimately return None.
+_UNSET: Any = object()
 
-    On cancellation every task is cancelled and then awaited (shielded, so a
-    second cancellation cannot abandon the unwind half-way) before the
-    cancellation propagates: callers' finally blocks must not run while the
-    slots they own are still executing cleanup.
+
+async def _run_pooled[T](
+    coros: Sequence[Awaitable[T]],
+    width: int,
+    slot: Callable[[Awaitable[T]], Coroutine[Any, Any, T | BaseException]],
+    started: set[int],
+) -> list[T | BaseException]:
+    """Run slots through a fixed worker pool pulling indices from ``coros``.
+
+    A fixed pool (rather than awaited batches) keeps every slot busy: one
+    slow call no longer idles the remaining slots until its batch finishes.
+    Task creation stays bounded by ``width`` workers plus one child task per
+    in-flight slot, never by the input size. Results are written by input
+    index, so ordering is stable regardless of completion order.
+
+    Cancellation contract: cancelling the pool cancels the in-flight slot,
+    shield-joins its unwind, closes never-started coroutines, and then
+    propagates. A slot that is cancelled on its own (its inner deadline)
+    is recorded as result data and the pool keeps pulling, matching the
+    per-slot ``CancelledError`` data contract the callers settle with
+    :func:`throw_if_cancelled`.
     """
+    results: list[Any] = [_UNSET] * len(coros)
+    cursor = 0
+
+    async def _worker() -> None:
+        nonlocal cursor
+        loop = asyncio.get_running_loop()
+        while cursor < len(coros):
+            # * No await between read and increment: the pull is atomic.
+            index = cursor
+            cursor += 1
+            child = loop.create_task(slot(coros[index]))
+            try:
+                results[index] = await asyncio.shield(child)
+            except asyncio.CancelledError as exc:
+                if child.done():
+                    # * The slot itself was cancelled; its outcome is data.
+                    results[index] = exc
+                    continue
+                # * The pool task was cancelled while the slot runs: cancel
+                # * the slot and shield-join its unwind before propagating.
+                child.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await asyncio.shield(asyncio.gather(child, return_exceptions=True))
+                raise
+
+    workers = [
+        asyncio.get_running_loop().create_task(_worker())
+        for _ in range(min(width, len(coros)))
+    ]
     try:
-        return list(await asyncio.gather(*tasks, return_exceptions=True))
+        await asyncio.gather(*workers, return_exceptions=True)
     except asyncio.CancelledError:
-        for task in tasks:
-            task.cancel()
+        for worker in workers:
+            worker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+            await asyncio.shield(asyncio.gather(*workers, return_exceptions=True))
+        for coro in coros:
+            if id(coro) not in started and inspect.iscoroutine(coro):
+                coro.close()
         raise
+    settled: list[T | BaseException] = []
+    for result in results:
+        if result is _UNSET:  # pragma: no cover - pool fills every index
+            raise RuntimeError("dispatcher pool left a slot unsettled")
+        settled.append(result)
+    return settled
 
 
 # * Kurigram reports its own deadlines as RPCError subclasses, not as the
@@ -348,21 +402,15 @@ async def fan_out[T](
                 )
                 return exc
 
-    # * Slots run in bounded chunks: the semaphore bounds execution, but
-    # * creating one task per input up front would make task count grow with
-    # * the federation instead of with the concurrency budget.
-    results: list[T | BaseException] = []
-    try:
-        for start in range(0, len(coros), max_concurrent):
-            batch = coros[start : start + max_concurrent]
-            loop = asyncio.get_running_loop()
-            tasks = [loop.create_task(_slot(lambda c=c: c, c)) for c in batch]
-            results.extend(await _run_task_batch(tasks))
-    except asyncio.CancelledError:
-        for coro in coros:
-            if id(coro) not in started and inspect.iscoroutine(coro):
-                coro.close()
-        raise
+    # * Slots run through a fixed worker pool: task count follows the
+    # * concurrency budget, and a slow slot no longer idles the free ones
+    # * until a whole batch finishes.
+    results = await _run_pooled(
+        coros,
+        max_concurrent,
+        lambda c: _slot(lambda: c, c),
+        started,
+    )
     # ! CRITICAL: gather(return_exceptions=True) captures per-slot
     # ! cancellation as data. A cancelled slot must propagate so shutdown
     # ! is never misreported as per-group failures by the counters below.
@@ -423,18 +471,7 @@ async def gather_bounded[T](
             except Exception as exc:
                 return exc
 
-    results: list[T | BaseException] = []
-    try:
-        for start in range(0, len(coros), max_concurrent):
-            batch = coros[start : start + max_concurrent]
-            loop = asyncio.get_running_loop()
-            tasks = [loop.create_task(_slot(c)) for c in batch]
-            results.extend(await _run_task_batch(tasks))
-    except asyncio.CancelledError:
-        for coro in coros:
-            if id(coro) not in started and inspect.iscoroutine(coro):
-                coro.close()
-        raise
+    results = await _run_pooled(coros, max_concurrent, _slot, started)
     # ! CRITICAL: same cancellation contract as fan_out: a cancelled slot
     # ! must propagate so shutdown is never misreported as per-item failures.
     throw_if_cancelled(results)
