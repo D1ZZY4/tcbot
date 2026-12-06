@@ -53,7 +53,9 @@ def _wire(
 ) -> list[dict[str, Any]]:
     completed: list[dict[str, Any]] = []
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [_task()]
 
     async def _load(task_id: int) -> dict[str, object]:
@@ -163,7 +165,9 @@ def test_a_half_open_circuit_claims_one_probe(
 ) -> None:
     claimed: list[int] = []
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         claimed.append(limit)
         return [_task()]
 
@@ -207,7 +211,9 @@ def test_a_held_probe_claims_no_card_and_spends_no_attempt(
     task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         claimed.append(limit)
         return [task]
 
@@ -289,7 +295,9 @@ def test_cancellation_after_a_landed_edit_keeps_the_claim(
     _wire(monkeypatch)
     started = asyncio.Event()
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [task]
 
     async def _blocking_complete(task_id: int, **kwargs: Any) -> None:
@@ -368,7 +376,7 @@ def test_an_unadmitted_claim_gives_back_its_attempt(
     bot = _Bot()
 
     async def _claim_then_open(
-        limit: int = 10, *, retry_after: Any
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
     ) -> list[dict[str, object]]:
         # * Other Telegram traffic can trip the circuit after the claim but
         # * before this worker reaches its admission check. The open timestamp
@@ -408,7 +416,9 @@ def test_a_worker_error_at_the_attempt_ceiling_is_terminal(
     completed: list[dict[str, Any]] = []
     task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [task]
 
     async def _load(task_id: int) -> dict[str, object]:
@@ -492,7 +502,9 @@ def test_a_failed_sent_settlement_does_not_record_a_failed_card(
     task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [task]
 
     async def _complete(task_id: int, **kwargs: Any) -> None:
@@ -519,7 +531,9 @@ def test_a_not_modified_settlement_failure_does_not_mark_a_closed_card_failed(
     task = {**_task(), "attempts": review_cards._MAX_ATTEMPTS}
     _wire(monkeypatch)
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [task]
 
     async def _complete(task_id: int, **kwargs: Any) -> None:
@@ -549,7 +563,9 @@ def test_an_invalid_task_is_settled_instead_of_retried(
     completed: list[dict[str, Any]] = []
     task = {**_task(), "message_id": 0}
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [task]
 
     async def _complete(task_id: int, **kwargs: Any) -> None:
@@ -579,7 +595,9 @@ def test_cancelling_a_batch_returns_unprocessed_claims(
     }
     started = asyncio.Event()
 
-    async def _claim(limit: int = 10, *, retry_after: Any) -> list[dict[str, object]]:
+    async def _claim(
+        limit: int = 10, *, retry_after: Any, max_attempts: Any = None
+    ) -> list[dict[str, object]]:
         return [first, second]
 
     async def _load(task_id: int) -> dict[str, object]:

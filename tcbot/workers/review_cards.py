@@ -97,7 +97,7 @@ async def run_once(bot: Client) -> None:
         limit = min(_MAX_TASKS_PER_TICK, max(1, _cb.telegram.admission_headroom))
     try:
         tasks = await db.notifications_db.claim_due_tasks(
-            limit, retry_after=_RETRY_DELAY
+            limit, retry_after=_RETRY_DELAY, max_attempts=_MAX_ATTEMPTS
         )
         unprocessed = list(tasks)
         for task in tasks:
@@ -128,6 +128,7 @@ async def run_once(bot: Client) -> None:
                             error=f"worker error: {exc}",
                             expected_attempts=as_int(task.get("attempts")),
                             expected_message_id=as_int(task.get("message_id")),
+                            expected_next_retry_at=task.get("next_retry_at"),
                         )
                     except asyncio.CancelledError:
                         raise
@@ -240,6 +241,7 @@ async def _process_task(
         await db.notifications_db.complete_task(
             task_id,
             expected_message_id=message_id,
+            expected_next_retry_at=next_retry_at,
             **kwargs,
         )
 

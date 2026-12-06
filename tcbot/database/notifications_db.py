@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, text
@@ -18,8 +19,6 @@ from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
 
 if TYPE_CHECKING:
-    from datetime import timedelta
-
     from sqlalchemy.ext.asyncio import AsyncSession
 
 log = get_logger(__name__)
@@ -30,6 +29,7 @@ _CLAIM_DUE = text(
         SELECT id
           FROM moderation_notification_tasks
          WHERE state = 'pending'
+           AND attempts < :max_attempts
            AND (next_retry_at IS NULL OR next_retry_at <= now())
          ORDER BY id
          FOR UPDATE SKIP LOCKED
@@ -136,15 +136,35 @@ async def enqueue_review_card_edit(
 
 
 async def claim_due_tasks(
-    limit: int = 10, *, retry_after: timedelta
+    limit: int = 10, *, retry_after: timedelta, max_attempts: int = 5
 ) -> list[dict[str, object]]:
-    """Claim due card edits and reserve their next retry window."""
+    """Claim due card edits and reserve their next retry window.
+
+    Rows whose attempt budget is already spent are terminalized in the
+    same transaction instead of being claimed again: a process that
+    died after its claim committed must not keep re-editing the card
+    past the ceiling on every later tick.
+    """
 
     async def _work(sess: AsyncSession) -> list[dict[str, object]]:
+        await sess.execute(
+            text(
+                """
+                UPDATE moderation_notification_tasks
+                   SET state = 'failed',
+                       last_error = 'attempt budget exhausted',
+                       updated_at = now()
+                 WHERE state = 'pending'
+                   AND attempts >= :max_attempts
+                """
+            ),
+            {"max_attempts": max_attempts},
+        )
         result = await sess.execute(
             _CLAIM_DUE,
             {
                 "limit": limit,
+                "max_attempts": max_attempts,
                 "retry_seconds": max(1, int(retry_after.total_seconds())),
             },
         )
@@ -205,13 +225,15 @@ async def complete_task(
     retry_after: timedelta | None = None,
     expected_attempts: int | None = None,
     expected_message_id: int | None = None,
+    expected_next_retry_at: Any = None,
 ) -> None:
     """Mark one card-edit task terminal or schedule its next retry.
 
-    A worker passes the attempt count and card message id it observed. The
-    update applies only while both still match the pending row, so a
-    re-queued task with a newer card cannot be completed by the previous
-    worker even when the attempt counter wrapped back to the same value.
+    A worker passes the attempt count, card message id, and reserved
+    retry deadline it observed at claim time. The update applies only
+    while all three still match the pending row, so a re-queued task
+    cannot be completed by the previous worker even when the attempt
+    counter wrapped back to the same value.
     """
     if state not in ("pending", "sent", "failed", "skipped"):
         raise ValueError(f"Refusing unknown notification state {state!r}")
@@ -226,7 +248,7 @@ async def complete_task(
     }
     if retry_after is not None:
         seconds = max(1, int(retry_after.total_seconds()))
-        values["next_retry_at"] = func.now() + text(f"make_interval(secs => {seconds})")
+        values["next_retry_at"] = func.now() + timedelta(seconds=seconds)
     stmt = moderation_notification_tasks.update().where(
         moderation_notification_tasks.c.id == task_id
     )
@@ -238,5 +260,9 @@ async def complete_task(
     if expected_message_id is not None:
         stmt = stmt.where(
             moderation_notification_tasks.c.message_id == expected_message_id
+        )
+    if expected_next_retry_at is not None:
+        stmt = stmt.where(
+            moderation_notification_tasks.c.next_retry_at == expected_next_retry_at
         )
     await run_transaction(lambda sess: sess.execute(stmt.values(**values)))
