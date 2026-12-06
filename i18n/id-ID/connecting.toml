@@ -66,12 +66,13 @@ welcome_perm_missing = "Bot belum punya izin admin Welcome Messages yang baru. B
 started = "Memindai semua grup yang kuikuti dan mengirim ulang prompt connect bila belum ada..."
 done = "Pemindaian selesai. Grup yang diikuti: {scanned}. Sudah terhubung: {connected}. Prompt tertunda: {pending}. Prompt terkirim: {prompted}. Gagal: {failed}."
 
-# Enam halaman verifikasi saat bot ditambahkan ke grup (connect_verify.py).
+# Tujuh halaman verifikasi saat bot ditambahkan ke grup (connect_verify.py).
 # Halaman 0 adalah sapaan pengenalan; halaman 1-3 menjelaskan tiga syarat
-# keanggotaan yang disesuaikan dari about/keanggotaan.md, halaman 4 berisi
-# cakupan moderasi dari about/federasi.md, dan halaman 5 konfirmasi terakhir.
-# Setiap halaman memakai blok rich dan navigasi Prev/Next; Connect hanya muncul
-# di halaman terakhir.
+# keanggotaan yang disesuaikan dari about/membership.md, halaman 4 berisi
+# cakupan moderasi dari about/federation.md, halaman 5 memuat izin administrator
+# yang dibutuhkan bot, dan halaman 6 konfirmasi terakhir. Setiap halaman diawali
+# judul tengah tebal, memakai blok rich, dan ditutup footer langkah serta
+# navigasi Prev/Next; Connect hanya muncul di halaman terakhir.
 [verify]
 welcome_title = "Terhubung ke {community}"
 welcome_intro = "Saya ditambahkan di sini untuk menjaga keamanan {community}. Menghubungkan grup ini membuat ban dan mute federasi ditegakkan otomatis di sini, sementara kick dan peringatan tetap di grup. Sebelum ada perubahan, pemilik grup meninjau beberapa poin keanggotaan."
@@ -81,6 +82,7 @@ welcome_point_2 = "Grup ini tercantum dalam daftar anggota federasi."
 welcome_point_3 = "Persetujuan itu masih berlaku dan belum ditarik."
 welcome_hint = "Hanya pemilik grup yang bisa melanjutkan. Belum ada yang terhubung sampai kamu mengetuk `Hubungkan`."
 why = "Mengapa ini penting"
+step = "Langkah {current} dari {total}"
 page_1_title = "Persetujuan tercatat"
 page_1_body = "Sebuah grup menjadi bagian federasi hanya bila administratornya menyetujui dan keputusan itu ditulis. Catatannya disimpan di grup koordinasi admin atau di kanal resmi."
 page_1_detail = "Catatan persetujuan inilah yang membuat grup lain tahu bahwa grup ini diterima."
@@ -97,7 +99,19 @@ page_4_title = "Arti keanggotaan federasi"
 page_4_body = "Ban dan mute federasi ditegakkan di semua grup terhubung, termasuk grup ini. Kick hanya mengeluarkan target dari grup ini. Peringatan disimpan di grup tempatnya diberikan, dan saat mencapai batas memicu ban federasi."
 page_4_detail = "Inilah sebabnya bot memerlukan izin admin di sini. Penilaian lokal tetap di tangan admin grup ini; pembatasan federasi dibagi agar keputusan dari grup lain dihormati di sini."
 page_4_note = "Anggota tetap memiliki hak normal kecuali ada keputusan tercatat yang berlaku pada mereka."
-page_5_title = "Siap menghubungkan"
-page_5_body = "Kamu telah meninjau poin keanggotaan dan cakupan moderasi. Menghubungkan akan mendaftarkan grup ini, memutar ulang ban dan mute aktif, serta menyalakan penegakan federasi mulai sekarang."
-page_5_detail = "Putaran ulang dibatasi. Jika sebagian pembatasan belum bisa diterapkan, bot mengantreannya dan terus mencoba; catatan koneksi mencatat hasilnya."
-page_5_note = "Hanya pemilik grup yang bisa menekan Hubungkan. Batal membiarkan grup ini apa adanya."
+page_5_title = "Yang dibutuhkan bot di sini"
+page_5_body = "Menghubungkan grup memberi bot tiga izin administrator di grup ini. Izin inilah yang membuat penegakan federasi mungkin, jadi meninjaunya bagian dari proses menghubungkan."
+page_5_detail = "Bot memeriksa izin itu sendiri saat kamu menekan Hubungkan. Kalau ada yang kurang, ia menyebut yang mana lalu menunggu; tidak ada yang didaftarkan setengah jalan."
+page_5_note = "Berikan izinnya di pengaturan administrator grup ini sebelum menekan Hubungkan."
+perm_right = "Izin"
+perm_why = "Untuk apa"
+perm_delete = "Hapus pesan"
+perm_delete_why = "Menghapus pesan anggota yang dibatasi."
+perm_ban = "Ban pengguna"
+perm_ban_why = "Menerapkan dan mencabut ban serta mute federasi."
+perm_invite = "Undang pengguna"
+perm_invite_why = "Membuat tautan grup yang dipakai federasi."
+page_6_title = "Siap menghubungkan"
+page_6_body = "Kamu telah meninjau poin keanggotaan, cakupan moderasi, dan izin yang dibutuhkan bot. Menghubungkan akan mendaftarkan grup ini, memutar ulang ban dan mute aktif, serta menyalakan penegakan federasi mulai sekarang."
+page_6_detail = "Putaran ulang dibatasi. Jika sebagian pembatasan belum bisa diterapkan, bot mengantreannya dan terus mencoba; catatan koneksi mencatat hasilnya."
+page_6_note = "Hanya pemilik grup yang bisa menekan Hubungkan. Batal membiarkan grup ini apa adanya."

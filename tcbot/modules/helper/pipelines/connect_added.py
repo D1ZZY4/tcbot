@@ -25,10 +25,18 @@ from tcbot.modules.helper.messages import safe_edit_message, send_text
 from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
 from tcbot.modules.helper.pipelines.connect_decision import ConnectionDecisionMixin
 from tcbot.modules.helper.pipelines.connect_replay import ConnectionReplayMixin
-from tcbot.modules.helper.rich.formats import divider, page_title, paragraph
-from tcbot.modules.helper.rich.list import details
+from tcbot.modules.helper.pipelines.connect_verify import VERIFY_STEPS
+from tcbot.modules.helper.rich.formats import (
+    divider,
+    footer,
+    page_title,
+    paragraph,
+    quote,
+)
+from tcbot.modules.helper.rich.list import details, ordered_list
+from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import bold, bullet_list, code, t
+from tcbot.utils.i18n import bold, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
@@ -39,6 +47,9 @@ _REQUIRED_PERMS: tuple[str, ...] = (
     "can_restrict_members",
     "can_invite_users",
 )
+# * The verification page that explains the rights above. Index 0 is the
+# * welcome page, so the permission table renders on page 5 of 1..6.
+_PERMISSIONS_STEP: int = 5
 
 
 class ConnectionAddedMixin:
@@ -363,27 +374,60 @@ class BuildConnection(
     verify_callback: str = field(default="tc_verify", kw_only=True)
 
     def verify_prompt(self, step: int, locale: str | None = None) -> str:
-        """Build one rich verification page shown before connecting."""
+        """Build one rich verification page shown before connecting.
+
+        Every page shares one layout: the centered bold title, a divider, the
+        body, an optional structured block, the why-details, the note as a
+        quote, and a step footer. Only the content varies by page.
+        """
         if step == 0:
             return self._welcome_prompt(locale)
         key = f"page_{step}"
         title = t(f"connecting.verify.{key}_title", locale, plain=True)
         body = t(f"connecting.verify.{key}_body", locale)
         detail = t(f"connecting.verify.{key}_detail", locale)
-        note = t(f"connecting.verify.{key}_note", locale, plain=True)
+        note = t(f"connecting.verify.{key}_note", locale)
+        extra: list[str] = []
+        if step == _PERMISSIONS_STEP:
+            extra = [
+                table(
+                    [
+                        t("connecting.verify.perm_right", locale, plain=True),
+                        t("connecting.verify.perm_why", locale, plain=True),
+                    ],
+                    [
+                        [
+                            t(f"connecting.verify.perm_{name}", locale),
+                            t(f"connecting.verify.perm_{name}_why", locale),
+                        ]
+                        for name in ("delete", "ban", "invite")
+                    ],
+                    bordered=True,
+                    striped=True,
+                    compact=True,
+                ),
+            ]
         return "\n".join(
             (
                 page_title(title),
                 divider(),
                 paragraph(body),
+                *extra,
                 divider(),
                 details(
-                    t("connecting.verify.why", locale, plain=True),
+                    bold(t("connecting.verify.why", locale, plain=True)),
                     paragraph(detail),
                     open=True,
                 ),
-                divider(),
-                paragraph(note),
+                quote(paragraph(note)),
+                footer(
+                    t(
+                        "connecting.verify.step",
+                        locale,
+                        current=step,
+                        total=VERIFY_STEPS - 1,
+                    )
+                ),
             )
         )
 
@@ -405,22 +449,24 @@ class BuildConnection(
         intro = t(
             "connecting.verify.welcome_intro", locale, community=self.community_name
         )
-        points_title = t("connecting.verify.welcome_points_title", locale)
+        points_title = t("connecting.verify.welcome_points_title", locale, plain=True)
         points = [
             t(f"connecting.verify.welcome_point_{number}", locale)
             for number in (1, 2, 3)
         ]
-        hint = t("connecting.verify.welcome_hint", locale)
+        # * The footer escapes its text, so the hint is taken plain instead of
+        # * shipping its mini-markup as literal characters.
+        hint = t("connecting.verify.welcome_hint", locale, plain=True)
         return "\n".join(
             (
                 page_title(title),
                 divider(),
                 paragraph(intro),
                 divider(),
-                paragraph(points_title),
-                bullet_list(points),
+                paragraph(bold(points_title)),
+                ordered_list(points),
                 divider(),
-                paragraph(hint),
+                footer(hint),
             )
         )
 
@@ -434,7 +480,7 @@ class BuildConnection(
             self.join_callback,
             self.cancel_callback,
             locale,
-            total_steps=6,
+            total_steps=VERIFY_STEPS,
         )
 
     def connected_message(self, locale: str | None = None) -> str:

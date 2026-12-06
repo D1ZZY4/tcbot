@@ -22,10 +22,10 @@ from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 log = get_logger(__name__)
 
-# * A welcome page, three membership requirements, one moderation-scope page,
-# * then a final confirmation. Every page has Prev/Next navigation; the last
-# * page reveals the Connect button.
-VERIFY_STEPS: int = 6
+# * A welcome page, three membership requirements, the moderation scope, the
+# * administrator rights the bot needs, then a final confirmation. Every page
+# * has Prev/Next navigation; the last page reveals the Connect button.
+VERIFY_STEPS: int = 7
 
 
 async def handle_verify_step(flow: Any, ctx: Ctx) -> None:

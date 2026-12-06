@@ -307,7 +307,7 @@ Current stack:
 │       ├── transport.py        Shared Telegram lookup and action budgets
 │       └── update_processor.py Per-conversation key and serialization helpers
 ├── docs/                     Developer documentation grouped by category
-├── about/                     Bundled About source documents (federasi, keanggotaan, klarifikasi)
+├── about/                     Bundled About source documents (federation, membership, clarification)
 ├── alembic/                   Alembic environment and versioned schema migrations
 ├── .agents/                   Style rules
 ├── .github/                   CI workflows (lint, type-check, tests, runner)

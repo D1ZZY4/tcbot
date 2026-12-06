@@ -27,6 +27,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 
 - **A bulk reconnect scan re-prompts joined groups** (`tcbot/modules/connect.py`): `/tcreconnect` (Owner only) walks the bot's dialog list, skips infrastructure chats, already connected groups, and groups with a pending prompt, then re-sends the connect verification page and records the pending prompt for each one. It cannot rejoin a group the bot left; only that group's admins can add it back. The report counts joined, connected, pending, sent, and failed groups.
 
+- **The connect verification is a richer, consistent seven-page review** (`tcbot/modules/helper/pipelines/connect_added.py`, `connect_verify.py`, `i18n/*/connecting.toml`): every page now opens with the centered bold title, keeps its note as a quote, labels the why-section in bold, and ends with a step footer; the welcome lists its points as a numbered list, and a new page shows the three administrator rights the bot needs in a compact table. Behavior changes: the wizard has one more page, and the Connect button appears on the last one.
+
 ### Changed
 
 - **Handler concurrency follows the database pool** (`tcbot/utils/update_processor.py`): the update processor admitted 64 handlers against a 10-connection default pool, moving the queue into pool-acquisition waits. The default cap is now derived from the configured pool (two handlers per connection, floored at eight, capped at 64). Behavior changes: a small-pool deployment admits fewer simultaneous handlers instead of timing out on connections.
@@ -236,6 +238,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **The last parse-mode remnant in persistence** (`tcbot/database/base/broadcast.py`, `tcbot/database/schema/functions/automation.sql`, `alembic/versions/0028_remove_broadcast_parse_mode.py`): `broadcast_campaigns.parse_mode`, its check constraint, and the campaign-guard clause that compared it are gone. No application code wrote or read the column; the rich message payload owns every format decision. Migration `0028` drops the column and reinstalls the campaign guard so a deployed trigger cannot reference a dropped field.
 
 ### Documentation
+
+- **The About source documents are English and match the current bot** (`about/federation.md`, `membership.md`, `clarification.md`): the three Indonesian source documents were renamed and rewritten in English, and the enforcement section now names the commands the bot actually serves (`/tcban`, `/tcunban`, `/tcmute`, `/tcunmute`, `/tckick`, `/tcwarn`, `/tcunwarn`, `/warns`, `/resetwarns`) plus the `#appeal` main-group path and the appeal link on the ban card. Every reference to the old filenames is updated.
 
 - **The muting guide matches the duration contract** (`docs/flows/muting.md`): a rejected duration-shaped token now stops the command instead of becoming reason text, and duration display keeps the remainder so a finite mute is not understated.
 - **The Telegram reference records the latest installed-source and Context7 re-check** (`docs/reference/telegram-api.md`): Context7 still serves v2.2.27 for Kurigram 2.2.28 and changelog fragments for the Bot API moderation pages; the installed `get_chat(force_full=False)` path and the forum chat type were verified for the startup readiness check. No live RPC was sent.

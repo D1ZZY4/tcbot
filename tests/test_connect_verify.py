@@ -17,7 +17,8 @@ from tcbot.modules.helper.pipelines import connect_added, connect_verify
 
 def test_verify_keyboard_navigates_then_connects() -> None:
     flow = connect_added.BuildConnection("TCF")
-    for step in (0, 1, 2, 3, 4):
+    last = connect_verify.VERIFY_STEPS - 1
+    for step in range(last):
         markup = flow.verify_keyboard(step, "en-US")
         navigation = [button.callback_data for button in markup.inline_keyboard[0]]
         expected = ([f"tc_verify_{step - 1}"] if step > 0 else []) + [
@@ -25,28 +26,32 @@ def test_verify_keyboard_navigates_then_connects() -> None:
         ]
         assert navigation == expected
         assert [b.callback_data for b in markup.inline_keyboard[1]] == ["tc_cancel"]
-    final = flow.verify_keyboard(5, "en-US")
+    final = flow.verify_keyboard(last, "en-US")
     navigation = [button.callback_data for button in final.inline_keyboard[0]]
-    assert navigation == ["tc_verify_4", "tc_join"]
+    assert navigation == [f"tc_verify_{last - 1}", "tc_join"]
     assert [b.callback_data for b in final.inline_keyboard[1]] == ["tc_cancel"]
 
 
 def test_verify_prompt_shows_requirements_scope_then_confirmation() -> None:
     flow = connect_added.BuildConnection("TCF")
     welcome = flow.verify_prompt(0, "en-US")
+    assert welcome.startswith('<table><tr><td align="center"><b>')
     assert "Connected to TCF" in welcome
     assert "What we will check together" in welcome
-    assert "<ul>" in welcome
-    for step in (1, 2, 3, 4, 5):
+    assert "<ol>" in welcome
+    for step in range(1, connect_verify.VERIFY_STEPS):
         text = flow.verify_prompt(step, "en-US")
-        assert '<td align="center"><b>' in text
+        assert text.startswith('<table><tr><td align="center"><b>')
         assert "<hr/>" in text
         assert "<p>" in text
-        assert "<details" in text and "Why this matters" in text
+        assert "<details" in text and "<b>Why this matters</b>" in text
+        assert f"Step {step} of {connect_verify.VERIFY_STEPS - 1}" in text
     scope = flow.verify_prompt(4, "en-US")
     assert "Federation bans and mutes" in scope
     assert "Warnings stay in the group" in scope
-    final = flow.verify_prompt(5, "en-US")
+    permissions = flow.verify_prompt(5, "en-US")
+    assert "Ban users" in permissions and "Invite users" in permissions
+    final = flow.verify_prompt(connect_verify.VERIFY_STEPS - 1, "en-US")
     assert "Ready to connect" in final
     assert "Only the group owner can press Connect" in final
 

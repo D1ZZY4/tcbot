@@ -93,13 +93,15 @@ flowchart TD
 
 An anonymous add stores owner `0` and leaves the verification pages for the group
 creator, because auto-completing it would write owner `0`. A pending row with no
-attributable owner follows the same path. The six pages open with a rich welcome
-that explains why the bot was added, what connecting changes, and the three
-membership points in brief. Three detailed pages then explain each requirement
-from `about/keanggotaan.md`, followed by the moderation scope from
-`about/federasi.md` and a final confirmation. Every page renders as rich blocks
-with Prev and Next; `Connect` appears only on the confirmation page, so a group
-cannot skip the requirements. Each step is owner-only.
+attributable owner follows the same path. The seven pages open with a rich
+welcome that explains why the bot was added, what connecting changes, and the
+three membership points in brief. Three detailed pages then explain each
+requirement from `about/membership.md`, followed by the moderation scope from
+`about/federation.md`, the administrator rights the bot needs with a compact
+table, and a final confirmation. Every page renders as rich blocks with the
+centered bold title first, a step footer, and Prev and Next; `Connect` appears
+only on the confirmation page, so a group cannot skip the requirements. Each
+step is owner-only.
 On removal, the group is deactivated
 first and a log is posted only when it was connected. A demotion from administrator
 to member sends a warning to the moderator log, except in primary groups.

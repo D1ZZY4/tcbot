@@ -14,6 +14,10 @@ list or a table is not supported by Telegram in that position.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 # * Kurigram's ordered-list label builder accepts exactly these type values.
 _MARKERS = frozenset({"a", "A", "i", "I", "1"})
@@ -45,7 +49,7 @@ def bullet_list(items: list[str]) -> str:
 
 
 def ordered_list(
-    items: list[str | OrderedItem],
+    items: Sequence[str | OrderedItem],
     *,
     start: int | None = None,
     marker: str | None = None,

@@ -38,7 +38,7 @@ def test_about_item_counts_match_both_catalogs() -> None:
 
 def test_verify_pages_match_both_catalogs() -> None:
     """The step count and the page keys stay in sync across locales."""
-    assert connect_verify.VERIFY_STEPS == 6
+    assert connect_verify.VERIFY_STEPS == 7
     for locale in _LOCALES:
         verify = _catalog(locale, "connecting")["verify"]
         assert isinstance(verify, dict)
@@ -51,7 +51,9 @@ def test_verify_pages_match_both_catalogs() -> None:
 def test_connect_button_revealed_only_on_the_final_step() -> None:
     """An owner cannot skip the moderation-scope page."""
     early = connect_verify_btn(4, "tc_verify", "tc_join", "tc_cancel", "en-US")
-    final = connect_verify_btn(5, "tc_verify", "tc_join", "tc_cancel", "en-US")
+    final = connect_verify_btn(
+        connect_verify.VERIFY_STEPS - 1, "tc_verify", "tc_join", "tc_cancel", "en-US"
+    )
     early_data = [b.callback_data for row in early.inline_keyboard for b in row]
     final_data = [b.callback_data for row in final.inline_keyboard for b in row]
     assert "tc_join" not in early_data
