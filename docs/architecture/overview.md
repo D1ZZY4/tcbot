@@ -61,31 +61,35 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
 1. Set up logging and initialize Sentry when a DSN is configured.
 2. Start the Flask keep-alive server on `cfg.bind_host` and `cfg.port`. The port
    is probed first so a bind failure fails fast.
-3. Create the single Kurigram client (bot token and API credentials) and discover
-   the active modules.
-4. `init_shared_subsystems()` connects PostgreSQL, applies migrations, seeds the
-   Owner, registers infrastructure destinations, connects Redis, starts the
-   Kurigram session, reads and validates `MAIN_GROUP` with the startup budget,
-   attaches the error reporter, and caches the bot identity. `_run_polling()`
-   then configures both workers, syncs pg_cron schedules, starts the scheduler,
-   and warms the hot caches.
-5. Only then register handlers: the member-cache harvester at group `-1`, all
-   module handlers, a last-responder callback handler at group `20`, and the
-   error handler, so no update can dispatch before its subsystems are ready.
+3. `_run_polling()` builds the single Kurigram client and calls
+   `init_shared_subsystems()`: it loads the catalog off the event loop, connects
+   PostgreSQL (migrations run inside `connect()`), then in parallel seeds the
+   Owner, registers infrastructure destinations, registers the primary group,
+   and connects Redis.
+4. It then registers every handler on the still-unstarted client (the
+   member-cache harvester at group `-1`, the modules, a last-responder callback
+   handler at group `20`, and the error handler), so the dispatcher can never
+   consume an update handlerless, and starts the Kurigram session.
+5. After the session is up it reads and validates `MAIN_GROUP` with the startup
+   budget, reads the live Owner, caches the bot identity, and attaches the error
+   reporter. `_run_polling()` then configures both workers, syncs pg_cron
+   schedules, starts the scheduler, spawns hot-cache warming, and enters the
+   native long-polling idle loop. There is one transport in every environment.
    Per-handler `ratelimiter()` decorators provide throttling.
-6. Enter the native long-polling idle loop. There is one transport in every
-   environment.
 
 Shutdown runs `_shutdown_subsystems()`. It drains proof sessions first while the
 Kurigram client is still connected, so a flush that finishes within the bounded
-drain can upload its proof and enforce. It then stops the scheduler, extends the
-MTProto lease, stops the heartbeat, and disconnects the client. The lease is
-released only after the client is confirmed disconnected, because a free lease
-with a still-connected client lets a rolling-restart peer reuse the same auth
-key. The dispatcher, detached park teardowns, error reports, identity refreshes,
-member harvests and caches drain within their bounded budgets, and Redis and the
-database close last. A runtime park exits the process non-zero so a supervisor
-restarts it; work that needs the stopped client is best-effort at this stage.
+drain can upload its proof and enforce. It stops the scheduler next, then drains
+the work that still needs the connected client: error reports, identity
+refreshes, member harvests, and pending reports. Only then does MTProto stop:
+it extends the lease, stops the heartbeat, and disconnects the client. The lease
+is released only after the client is confirmed disconnected, because a free
+lease with a still-connected client lets a rolling-restart peer reuse the same
+auth key. The dispatcher, detached park teardowns, the speedtest worker, member
+caches, startup warm-up and Redis mutations drain within their bounded budgets,
+and Redis and the database close last. Every step runs even when an earlier one
+fails or is cancelled; the first cancellation is re-raised at the end. A
+runtime park exits the process non-zero so a supervisor restarts it.
 
 ## Module discovery and registration
 

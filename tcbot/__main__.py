@@ -175,6 +175,13 @@ async def _error_handler(
     chats: object,
 ) -> None:
     """Report unhandled Kurigram handler exceptions to LOG_ERRORS."""
+    # * A handler that died before answering leaves the tapper's spinner
+    # * running until the client timeout, including on the suppressed
+    # * branches below. Acknowledge first; the helper swallows every
+    # * non-cancellation failure, so a handler that already answered
+    # * degrades to a debug log here.
+    if isinstance(update, CallbackQuery):
+        await answer_ack(update)
     if is_connection_error(exc) or isinstance(exc, CircuitOpenError):
         log.warning("Handler aborted: %s", exc)
         return
@@ -201,7 +208,14 @@ async def _error_handler(
         ctx = current_ctx()
         snapshot = context_snapshot(ctx) if ctx is not None else None
     context_parts: list[str] = []
-    is_private = str((snapshot or {}).get("chat_type") or "") in ("private", "bot")
+    # * Fail closed: an unknown chat type is treated as private, so message
+    # * text and callback data stay out of the shipped context.
+    is_private = str((snapshot or {}).get("chat_type") or "") not in (
+        "group",
+        "supergroup",
+        "channel",
+        "forum",
+    )
     if snapshot:
         name = snapshot.get("user_name")
         user_id = snapshot.get("user_id")
@@ -225,11 +239,6 @@ async def _error_handler(
         if callback_data and not is_private:
             context_parts.append(f"CBQ data: {callback_data}")
     context_str = scrub_text(" | ".join(context_parts)) if context_parts else None
-    if isinstance(update, CallbackQuery):
-        # * A handler that died before answering leaves the tapper's
-        # * spinner running until the client timeout. Acknowledge it
-        # * here. The acknowledgement helper re-raises only cancellation.
-        await answer_ack(update)
     await report.report_exc(exc, context=context_str)
     # * The console path scrubs the exception text the same way the
     # * shipped report is scrubbed, so a token-shaped string in an
@@ -426,7 +435,7 @@ async def init_shared_subsystems(client: Client) -> None:
     log.info("Connecting to PostgreSQL...")
     await connect()
     log.info("Running parallel setup (owner seed, Redis, MTProto)...")
-    destinations_r, owner_r, primary_r, redis_r, mtproto_r = await asyncio.gather(
+    destinations_r, owner_r, primary_r, redis_r = await asyncio.gather(
         db.groups_db.ensure_destinations(
             (
                 (cfg.proofs[0], cfg.proofs[1] is not None),
@@ -440,19 +449,23 @@ async def init_shared_subsystems(client: Client) -> None:
         db.users_roles.ensure_initial_owner(cfg.initial_owner_id),
         db.groups_db.ensure_primary_group(cfg.main_group),
         redis_client.connect_if_configured(),
-        mtproto_mod.start(),
         return_exceptions=True,
     )
-    throw_if_cancelled((destinations_r, owner_r, primary_r, redis_r, mtproto_r))
+    throw_if_cancelled((destinations_r, owner_r, primary_r, redis_r))
     if isinstance(destinations_r, BaseException):
         log.warning("Destination registration failed (non-fatal): %s", destinations_r)
     if isinstance(owner_r, BaseException):
         log.warning("ensure_initial_owner failed (non-fatal): %s", owner_r)
     if isinstance(primary_r, BaseException):
         log.warning("Primary group registration failed (non-fatal): %s", primary_r)
-    if isinstance(mtproto_r, BaseException):
-        raise mtproto_r
-    if mtproto_r is False:
+    # * Handlers attach before the client connects: Kurigram's dispatcher
+    # * workers go live inside Client.start(), and an update consumed with
+    # * zero handlers registered is dropped silently and permanently. The
+    # * catalog preload and DB connect above are the only registration-time
+    # * prerequisites; everything that finishes later is dispatch-time only
+    # * and tolerated (workers skip unconfigured ticks, runs queue durably).
+    register_handlers(client)
+    if not await mtproto_mod.start():
         # * Kurigram is the only transport now: without its session this
         # * process cannot receive updates at all, so fail loudly instead of
         # * exiting 0 and looking healthy to a supervisor.
@@ -602,10 +615,8 @@ async def _run_polling() -> None:
                 "Kurigram client disconnected before the polling loop; "
                 "refusing to exit successfully without receiving updates."
             )
-        # * Handlers attach only now: registration imports the command
-        # * modules (which load the i18n catalog) and a connected client
-        # * may dispatch immediately, so subsystems must be ready first.
-        register_handlers(client)
+        # * Handlers attached inside init_shared_subsystems, before the
+        # * client connected, so no dispatch window runs handlerless.
         log.info("Bot initialised. Running Kurigram polling loop...")
         set_polling_active(active=True)
         idle_task = asyncio.create_task(idle(), name="tcbot-polling-idle")
