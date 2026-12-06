@@ -149,14 +149,19 @@ def _db_schema() -> str:
     """
     configured = config.get_main_option("db_schema", "").strip()
     # * The integration tests pass a dedicated scratch schema through the
-    # * config. Those names are prefix-scoped so a deployment typo in
-    # * DB_SCHEMA still falls back to public instead of creating a fourth
-    # * schema. A name from the config is always checked as an identifier.
+    # * config. Those names are prefix-scoped; a name from the config is
+    # * always checked as an identifier.
     if configured.startswith("tcbot_") and is_safe_schema(configured):
         return configured
     raw = configured or os.environ.get("DB_SCHEMA", "").strip() or "public"
     if raw not in DB_SCHEMAS:
-        return "public"
+        # * A typo must refuse here too: falling back to "public" would
+        # * migrate the deployment schema while the operator believes a
+        # * developer or test schema was filled. Boot already refuses.
+        raise RuntimeError(
+            f"Invalid DB_SCHEMA {raw!r}: expected one of {sorted(DB_SCHEMAS)} "
+            "(or a tcbot_* scratch schema passed through the Alembic config)."
+        )
     return raw
 
 
@@ -182,7 +187,10 @@ def run_migrations_online() -> None:
                 compare_type=True,
             )
             stamp_bootstrap_schema(
-                context.get_context(), connection, ScriptDirectory.from_config(config)
+                context.get_context(),
+                connection,
+                ScriptDirectory.from_config(config),
+                schema=_db_schema(),
             )
             with context.begin_transaction():
                 context.run_migrations()

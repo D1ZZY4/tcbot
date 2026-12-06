@@ -60,10 +60,28 @@ class _FakeScripts:
         return list(scripts.get_heads())
 
 
-def _patch_inspector(monkeypatch: pytest.MonkeyPatch, tables: set[str]) -> None:
+def _patch_inspector(
+    monkeypatch: pytest.MonkeyPatch,
+    tables: set[str],
+    *,
+    drop_columns: dict[str, set[str]] | None = None,
+) -> None:
+    dropped = drop_columns or {}
+
     class _Inspector:
-        def get_table_names(self) -> list[str]:
+        def get_table_names(self, schema: str | None = None) -> list[str]:
+            _ = schema
             return sorted(tables)
+
+        def get_columns(
+            self, table_name: str, schema: str | None = None
+        ) -> list[dict[str, str]]:
+            _ = schema
+            return [
+                {"name": column.key}
+                for column in metadata.tables[table_name].columns
+                if column.key not in dropped.get(table_name, set())
+            ]
 
     monkeypatch.setattr(migrations, "inspect", lambda _connection: _Inspector())
 
@@ -90,7 +108,9 @@ def test_a_bootstrapped_schema_is_stamped_at_the_head_revision(
     context = _FakeMigrationContext(heads=())
     connection = object()
 
-    migrations.stamp_bootstrap_schema(context, connection, _FakeScripts())  # type: ignore[arg-type]
+    migrations.stamp_bootstrap_schema(
+        context, connection, _FakeScripts(), schema="public"
+    )  # type: ignore[arg-type]
 
     assert context.stamped == _FakeScripts().get_heads()
     assert _schema_applied == [connection]
@@ -137,7 +157,28 @@ def test_a_stamped_database_is_left_alone(
     _patch_inspector(monkeypatch, _declared())
     context = _FakeMigrationContext(heads=("0002",))
 
-    migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
+    migrations.stamp_bootstrap_schema(
+        context, object(), _FakeScripts(), schema="public"
+    )  # type: ignore[arg-type]
+
+    assert context.stamped == []
+    assert _schema_applied == []
+
+
+def test_a_schema_missing_a_column_is_not_stamped(
+    monkeypatch: pytest.MonkeyPatch, _schema_applied: list[object]
+) -> None:
+    """Every table present but one column short: not the head shape."""
+    _patch_inspector(
+        monkeypatch,
+        _declared(),
+        drop_columns={"moderation_actions": {"expires_at"}},
+    )
+    context = _FakeMigrationContext(heads=())
+
+    migrations.stamp_bootstrap_schema(
+        context, object(), _FakeScripts(), schema="public"
+    )  # type: ignore[arg-type]
 
     assert context.stamped == []
     assert _schema_applied == []
@@ -151,7 +192,9 @@ def test_a_partial_schema_is_not_stamped(
     _patch_inspector(monkeypatch, declared - {"moderation_actions"})
     context = _FakeMigrationContext(heads=())
 
-    migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
+    migrations.stamp_bootstrap_schema(
+        context, object(), _FakeScripts(), schema="public"
+    )  # type: ignore[arg-type]
 
     assert context.stamped == []
     assert _schema_applied == []
@@ -164,7 +207,9 @@ def test_an_empty_database_is_not_stamped(
     _patch_inspector(monkeypatch, set())
     context = _FakeMigrationContext(heads=())
 
-    migrations.stamp_bootstrap_schema(context, object(), _FakeScripts())  # type: ignore[arg-type]
+    migrations.stamp_bootstrap_schema(
+        context, object(), _FakeScripts(), schema="public"
+    )  # type: ignore[arg-type]
 
     assert context.stamped == []
     assert _schema_applied == []

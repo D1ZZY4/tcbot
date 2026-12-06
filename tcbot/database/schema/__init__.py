@@ -64,7 +64,9 @@ def _schema_of(connection: Connection) -> str:
     first schema of the path that *exists*, so a path that names a
     schema nobody created would silently place the views, the
     functions, and the triggers in the next schema of the path instead
-    of failing.
+    of failing. A path whose first entry is ``$user`` (or empty) carries
+    no pinned schema at all, so applying is refused instead of guessing
+    the fallback schema.
 
     The name is returned unquoted because ``%SCHEMA%`` is substituted
     into both identifier positions and single-quoted SQL literals such as
@@ -75,8 +77,10 @@ def _schema_of(connection: Connection) -> str:
     raw = connection.exec_driver_sql("SHOW search_path").scalar()
     first = str(raw or "").split(",")[0].strip().strip('"')
     if not first or first.startswith("$"):
-        fallback = connection.exec_driver_sql("SELECT current_schema()").scalar()
-        first = str(fallback or "public")
+        raise ValueError(
+            f"Cannot apply the schema objects: search_path {raw!r} does not "
+            "pin a schema first. Connect with -c search_path=<schema>."
+        )
     return first
 
 

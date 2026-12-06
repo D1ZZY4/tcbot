@@ -24,7 +24,8 @@ check.
 `connection_options.schema_options()` pins `-c search_path=<DB_SCHEMA> -c timezone=UTC`
 on every engine, including the migration connection and the APScheduler job
 store. Schema objects always land in the schema the connection was pointed at,
-read from the search path rather than `current_schema()`.
+read from the search path rather than `current_schema()`; an unpinned first
+entry (`$user` or empty) refuses instead of falling back.
 
 ```mermaid
 flowchart TD

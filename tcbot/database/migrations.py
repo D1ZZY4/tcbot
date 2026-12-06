@@ -74,6 +74,8 @@ def stamp_bootstrap_schema(
     migration_context: MigrationContext,
     connection: Connection,
     scripts: ScriptDirectory,
+    *,
+    schema: str | None = None,
 ) -> None:
     """Stamp a schema that was created outside Alembic.
 
@@ -90,15 +92,34 @@ def stamp_bootstrap_schema(
     database that is empty or only partially built, are left to the
     ordinary upgrade path: a partial schema must fail loudly in the
     migration instead of being stamped.
+
+    Table names alone do not prove the head shape: each declared table's
+    column set must also match the metadata, or the schema is left to the
+    ordinary upgrade path instead of being stamped.
     """
     if migration_context.get_current_heads():
         return
     declared = set(metadata.tables)
     if not declared:
         return
-    existing = set(inspect(connection).get_table_names())
+    inspector = inspect(connection)
+    if schema is None:
+        # * Mirror schema._schema_of: the pinned first search_path entry
+        # * names the schema being judged; an unpinned path refuses to guess.
+        raw = connection.exec_driver_sql("SHOW search_path").scalar()
+        schema = str(raw or "").split(",")[0].strip().strip('"')
+        if not schema or schema.startswith("$"):
+            return
+    existing = set(inspector.get_table_names(schema=schema))
     if not declared.issubset(existing):
         return
+    for name in declared:
+        declared_columns = set(metadata.tables[name].columns.keys())
+        existing_columns = {
+            column["name"] for column in inspector.get_columns(name, schema=schema)
+        }
+        if declared_columns != existing_columns:
+            return
     heads = scripts.get_heads()
     if len(heads) != 1:
         return

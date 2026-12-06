@@ -21,8 +21,10 @@ never hold application data.
 `connection_options.schema_options()` pins `-c search_path=<DB_SCHEMA>` and
 `-c timezone=UTC` on every engine, including the migration connection and the
 APScheduler job store. Schema objects always land in the schema named by the
-search path, not the one `current_schema()` would fall back to. A missing
-schema is created at startup for non-public values. The integration suite owns
+search path, not the one `current_schema()` would fall back to; applying
+schema objects refuses when the first search-path entry is `$user` or empty
+instead of guessing. A missing schema is created at startup for non-public
+values. The integration suite owns
 `test`, and the migration, schema, logging, and recovery tests create
 dedicated or worker-suffixed `tcbot_*` scratch schemas. Operator scripts also use
 disposable `tcbot_*` schemas (`tcbot_schema_check`, `tcbot_migration_check`,

@@ -53,7 +53,7 @@ Commonly configured values:
 |---|---|---|
 | `COMMUNITY_NAME` | `Bot` | Display name in messages and logs. |
 | `PREFIXES` | `["/", "!", "."]` | Command prefixes. |
-| `DB_SCHEMA` | `public` | Schema the bot reads and writes: `public`, `test`, or `development`. |
+| `DB_SCHEMA` | `public` | Schema the bot reads and writes: `public`, `test`, or `development`. Any other value refuses boot instead of silently selecting `public`. |
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | `5`, `5` | Connection pool size and overflow. Must fit the server limit. |
 | `REDIS_URL` | empty | Optional Redis L2 cache. |
 | `PG_CRON_ENABLED` | `false` | Let pg_cron own database-only jobs. |

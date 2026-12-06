@@ -404,7 +404,7 @@ Important non-secret/runtime variables include:
 - `REDIS_URL`: optional Redis connection URL for L2 cache.
 - `DB_POOL_SIZE`: PostgreSQL connection pool size; default `5`.
 - `DB_MAX_OVERFLOW`: extra connections the pool may open under load; default `5`.
-- `DB_SCHEMA`: PostgreSQL schema the bot reads and writes; default `public`. See [Database Schemas](#database-schemas).
+- `DB_SCHEMA`: PostgreSQL schema the bot reads and writes; default `public`. Any other value refuses boot and refuses hand-run migrations instead of silently selecting `public`. See [Database Schemas](#database-schemas).
 - `KURIGRAM_WORKERS`: dispatcher worker count; `0` sizes it from CPU count and the database pool, capped at 64.
 - `PG_CRON_ENABLED`: optional pg_cron ownership of the pure-database expiry, role-expiry, and reconciliation jobs; default `false`.
 - `PROMOTION_REQUEST_TTL_DAYS`: days a pending promotion request stays open before it is marked `expired`; default `7`, `0` disables expiry.
