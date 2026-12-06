@@ -99,6 +99,14 @@ async def cmd_unban(ctx: Ctx) -> None:
             log_label="unban no-target",
         )
         return
+    # * Unban executes once with no confirmation prompt, so a typed token
+    # * that did not verify must refuse instead of lifting the quoted ban.
+    if extraction.first_arg_looks_like_target(
+        args
+    ) and await targets.refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action="unban"
+    ):
+        return
 
     # * Classify, pre-fetch the active ban record, and run the
     # * executor-vs-target rank check in parallel. All three depend only on

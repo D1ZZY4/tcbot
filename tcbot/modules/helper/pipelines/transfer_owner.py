@@ -64,7 +64,7 @@ async def execute_transfer(ctx: Ctx) -> None:
     # * silently transferring to the replied-to user.
     if (
         args
-        and extraction.first_arg_is_explicit(args)
+        and extraction.first_arg_looks_like_target(args)
         and await targets.refuse_unverified_explicit_token(
             msg, args[0], target_id, locale=locale, action="transfer"
         )

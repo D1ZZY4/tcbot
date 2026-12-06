@@ -256,6 +256,12 @@ async def cmd_warnlist(ctx: Ctx) -> None:
             log_label="cmd_warnlist no-target",
         )
         return
+    if extraction.first_arg_looks_like_target(
+        args
+    ) and await targets.refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action="warnlist"
+    ):
+        return
 
     role_result = await resolve_and_check(
         msg, admin.id, target_id, min_role="moderator"

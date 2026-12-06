@@ -118,6 +118,23 @@ def first_arg_is_explicit(args: list[str]) -> bool:
     )
 
 
+def first_arg_looks_like_target(args: list[str]) -> bool:
+    """Return True when ``args[0]`` has the shape of a typed target token.
+
+    Unlike :func:`first_arg_is_explicit`, this is shape only: a negative
+    chat id, zero, or an overlong numeric token also counts, because the
+    operator clearly typed *something* target-shaped. Single-action and
+    grant-style commands use it to refuse instead of silently acting on
+    the replied-to user when that token cannot verify.
+    """
+    if not args:
+        return False
+    first = args[0]
+    return bool(_USER_ID_RE.fullmatch(first)) or (
+        first.startswith("@") and len(first) > 1
+    )
+
+
 async def _best_name(uid: int, *primary: str | None) -> str:
     """Pick the first real display name; else the live/cached name, then str(uid).
 

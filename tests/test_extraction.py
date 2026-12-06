@@ -437,6 +437,24 @@ def test_parse_user_id_token_rejects_chats_and_malformed_tokens() -> None:
     assert ex.parse_user_id_token("1" * 5000) is None
 
 
+def test_first_arg_looks_like_target_is_shape_only() -> None:
+    """Target-shaped first tokens refuse instead of falling back to the reply.
+
+    The shape check never parses the number: a negative chat id, zero,
+    and an overlong digit token are still target-shaped, so the refusal
+    gate fires for them exactly like a real user id.
+    """
+    assert ex.first_arg_looks_like_target([]) is False
+    assert ex.first_arg_looks_like_target(["@"]) is False
+    assert ex.first_arg_looks_like_target(["alice"]) is False
+    assert ex.first_arg_looks_like_target(["reason", "@alice"]) is False
+    assert ex.first_arg_looks_like_target(["42"]) is True
+    assert ex.first_arg_looks_like_target(["-1001234567890"]) is True
+    assert ex.first_arg_looks_like_target(["0"]) is True
+    assert ex.first_arg_looks_like_target(["1" * 5000]) is True
+    assert ex.first_arg_looks_like_target(["@alice"]) is True
+
+
 def test_a_negative_chat_id_is_not_a_moderation_target(monkeypatch) -> None:
     """A group or channel ID can never be the target of a moderation action."""
     _stub_cache(monkeypatch)

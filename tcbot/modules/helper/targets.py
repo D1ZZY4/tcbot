@@ -285,6 +285,15 @@ async def resolve_staff_target(
             log_label=f"{log_prefix} no-target",
         )
         return None
+    # * Single-action commands execute once with no confirmation prompt,
+    # * so a typed token that did not verify must refuse instead of
+    # * silently acting on the replied-to user.
+    if extraction.first_arg_looks_like_target(
+        args
+    ) and await refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action=action
+    ):
+        return None
     classified = await guards.classify_and_check(
         ctx.bot,
         admin.id,

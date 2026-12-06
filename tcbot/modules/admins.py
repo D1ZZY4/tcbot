@@ -139,7 +139,9 @@ async def cmd_promote(ctx: Ctx) -> None:
     if resolved is None:
         return
     executor_role, target_id, target_fname = resolved
-    if has_explicit_target and await refuse_unverified_explicit_token(
+    if extraction.first_arg_looks_like_target(
+        args
+    ) and await refuse_unverified_explicit_token(
         msg, args[0], target_id, locale=locale, action="promote"
     ):
         return
@@ -452,7 +454,7 @@ async def cmd_demote(ctx: Ctx) -> None:
         return
     executor_role, target_id, target_fname = resolved
     # * An unverified typed token must not silently demote the quoted user.
-    explicit_token = bool(args) and extraction.first_arg_is_explicit(args)
+    explicit_token = extraction.first_arg_looks_like_target(args)
     if explicit_token and await refuse_unverified_explicit_token(
         msg, args[0], target_id, locale=locale, action="demote"
     ):
