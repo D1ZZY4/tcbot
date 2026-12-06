@@ -358,6 +358,26 @@ async def execute_warn(
                 reply_markup=proof_btn,
             )
             return
+        if isinstance(existing_ban, BaseException):
+            # * An unverifiable ban state must not degrade into "not
+            # * banned": filing a duplicate decision would race the
+            # * winner and report this warn as the ban's owner. Abort
+            # * like the groups-fetch failure, before any demote; the
+            # * warn stays recorded.
+            log.error(
+                "Warn threshold ban active-ban read failed for target=%d: %s; "
+                "filing no ban",
+                target_id,
+                existing_ban,
+                exc_info=existing_ban,
+            )
+            await reply_rich(
+                msg,
+                replies.err_db_retry(locale, plain=True),
+                log_label="Warn threshold ban-read-fail",
+                reply_markup=proof_btn,
+            )
+            return
         groups: list = groups_result
         refusal = await guards.enforcement_refusal(
             admin_id,
@@ -399,25 +419,6 @@ async def execute_warn(
                     role=db.users_roles.role_label("owner"),
                 ),
                 log_label="Warn threshold Owner protection",
-                reply_markup=proof_btn,
-            )
-            return
-        if isinstance(existing_ban, BaseException):
-            # * An unverifiable ban state must not degrade into "not
-            # * banned": filing a duplicate decision would race the
-            # * winner and report this warn as the ban's owner. Abort
-            # * like the groups-fetch failure; the warn stays recorded.
-            log.error(
-                "Warn threshold ban active-ban read failed for target=%d: %s; "
-                "filing no ban",
-                target_id,
-                existing_ban,
-                exc_info=existing_ban,
-            )
-            await reply_rich(
-                msg,
-                replies.err_db_retry(locale, plain=True),
-                log_label="Warn threshold ban-read-fail",
                 reply_markup=proof_btn,
             )
             return
@@ -879,6 +880,22 @@ async def execute_resetwarns(
             msg,
             refusal,
             log_label="execute_resetwarns rank-refusal",
+        )
+        return
+    # * Repeat the gate immediately before the clear, mirroring unwarn: a
+    # * demotion landing across the awaits above must not let the clear run.
+    refusal = await guards.enforcement_refusal(
+        admin.id,
+        target_id,
+        min_role="moderator",
+        action="Resetwarns",
+        locale=locale,
+    )
+    if refusal is not None:
+        await reply_rich(
+            msg,
+            refusal,
+            log_label="execute_resetwarns rank-refusal-final",
         )
         return
     removed = 0

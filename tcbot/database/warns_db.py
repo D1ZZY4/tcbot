@@ -290,6 +290,11 @@ async def _clear_warn_docs(
             moderation_actions.c.target_user_id == user_id,
             moderation_actions.c.action_type == "warn",
             moderation_actions.c.status == "completed",
+            # * Only live warnings clear and count, matching the warn_counts
+            # * view: an expired row stays completed history and must not
+            # * inflate the cleared count (DB clock, judged after the lock).
+            (moderation_actions.c.expires_at.is_(None))
+            | (moderation_actions.c.expires_at > func.now()),
             moderation_actions.c.chat_id.in_(chat_ids),
         )
         result = await sess.execute(stmt.values(status="revoked", revoked_at=utc_now()))
