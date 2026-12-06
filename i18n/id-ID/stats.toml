@@ -1,5 +1,5 @@
 # Stats help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in stats_panels.py; only prose lives here.
+# Structure (order, labels) stays in menus/stats/; only prose lives here.
 # Mini-markup only: `code` and *bold*, balanced and unnested.
 
 [help]
@@ -31,7 +31,7 @@ access_retry = "Tidak bisa memverifikasi aksesmu sekarang. Coba lagi sebentar."
 staff_only = "Panel ini khusus untuk staf federasi."
 db_fail = "Tidak bisa memuat data. Database tidak terjangkau, coba lagi sebentar."
 
-# Runtime strings for stats views (stats_panels.py). All render rich HTML
+# Runtime strings for stats views (menus/stats/). All render rich HTML
 # except button labels (plain). Placeholders as documented per key.
 
 [button]

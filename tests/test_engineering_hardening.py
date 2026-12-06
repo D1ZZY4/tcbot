@@ -20,8 +20,8 @@ from tcbot.database.cache import redis_io
 from tcbot.database.cache.twolevel import TwoLevelCache
 from tcbot.database.scheduler import jobs as scheduler_jobs
 from tcbot.modules.helper.decorators import ratelimit
+from tcbot.modules.helper.menus.stats import Stats
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
-from tcbot.modules.helper.pipelines.stats_panels import Stats
 from tcbot.modules.helper.rich import block as rich_text
 from tcbot.modules.helper.rich import media as rich_media
 from tcbot.utils import i18n
@@ -74,14 +74,14 @@ def test_refresh_does_not_publish_a_value_invalidated_during_the_tombstone_check
     release = asyncio.Event()
     checked: list[bool] = []
 
-    async def _tombstoned(self: TwoLevelCache[Any], rc: Any, key: Any) -> bool:
-        _ = (self, rc, key)
+    async def _tombstoned(rc: Any, key: Any) -> bool:
+        _ = (rc, key)
         started.set()
         await release.wait()
         checked.append(True)
         return False
 
-    monkeypatch.setattr(TwoLevelCache, "_tombstoned", _tombstoned)
+    monkeypatch.setattr(redis_io, "tombstoned", _tombstoned)
     monkeypatch.setattr(redis_io, "usable_redis_client", lambda: object())
 
     async def _run() -> None:

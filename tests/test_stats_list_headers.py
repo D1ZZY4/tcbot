@@ -12,12 +12,10 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines.stats_panels import (
-    BanViews,
-    ChatViews,
-    PeopleViews,
-    SearchViews,
-)
+from tcbot.modules.helper.menus.stats.bans import BanViews
+from tcbot.modules.helper.menus.stats.chats import ChatViews
+from tcbot.modules.helper.menus.stats.search import SearchViews
+from tcbot.modules.helper.menus.stats.users import PeopleViews
 
 
 def _stub_users(monkeypatch: pytest.MonkeyPatch) -> None:

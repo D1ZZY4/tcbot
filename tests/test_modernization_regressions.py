@@ -22,7 +22,9 @@ from tcbot.database import users_cache
 from tcbot.modules import netspeed
 from tcbot.modules.helper import guards
 from tcbot.modules.helper.extraction import refresh as refresh_mod
-from tcbot.modules.helper.pipelines import mute_executor, proof_post, stats_panels
+from tcbot.modules.helper.menus.stats import Stats
+from tcbot.modules.helper.menus.stats import users as stats_users
+from tcbot.modules.helper.pipelines import mute_executor, proof_post
 from tcbot.utils import logger as logger_mod
 from tcbot.utils.circuit_breaker import CircuitBreaker, CircuitState
 from tcbot.utils.time_and_date import parse_duration, utc_now
@@ -267,7 +269,7 @@ def test_staff_roster_resolves_live_on_numeric_fallback(
     monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mention)
 
     text, _ = asyncio.run(
-        stats_panels.Stats.staff_roster("en-US", bot=_Bot())  # type: ignore[arg-type]
+        Stats.staff_roster("en-US", bot=_Bot())  # type: ignore[arg-type]
     )
     assert "Sang Kucing" in text
     assert "https://t.me/sangkucing" in text
@@ -306,7 +308,7 @@ def test_staff_roster_renders_one_grouped_table(
     monkeypatch.setattr(db.users_roles, "all_by_role", _by_role)
     monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mention)
 
-    text, btn = asyncio.run(stats_panels.Stats.staff_roster("en-US"))
+    text, btn = asyncio.run(Stats.staff_roster("en-US"))
 
     assert len(btn.inline_keyboard) == 1
     assert len(btn.inline_keyboard[0]) == 2
@@ -351,7 +353,7 @@ def test_staff_roster_links_only_users_mtproto_can_resolve(
     monkeypatch.setattr(db.users_cache, "get_mention_data_batch", _mention)
 
     text, _ = asyncio.run(
-        stats_panels.Stats.staff_roster("en-US", bot=_Bot())  # type: ignore[arg-type]
+        Stats.staff_roster("en-US", bot=_Bot())  # type: ignore[arg-type]
     )
 
     assert "https://t.me/live_owner" in text
@@ -474,9 +476,9 @@ def test_user_table_renders_the_stored_profile_timestamps(
 
     monkeypatch.setattr(db.users_cache, "total_users", AsyncMock(return_value=1))
     monkeypatch.setattr(db.users_cache, "all_users_page", AsyncMock(return_value=page))
-    monkeypatch.setattr(stats_panels, "date_or_unknown", _date)
+    monkeypatch.setattr(stats_users, "date_or_unknown", _date)
 
-    text, markup = asyncio.run(stats_panels.Stats.users_list(0, "en-US"))
+    text, markup = asyncio.run(Stats.users_list(0, "en-US"))
 
     assert rendered == [last_seen]
     assert "<table" in text

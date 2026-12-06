@@ -14,7 +14,7 @@ import pytest
 from pyrogram import ContinuePropagation
 
 from tcbot.modules import stats
-from tcbot.modules.helper.pipelines import stats_panels
+from tcbot.modules.helper.menus import stats as stats_menus
 from tcbot.utils.time_and_date import monotonic
 
 
@@ -51,10 +51,10 @@ def test_an_expired_stats_prompt_passes_through(monkeypatch: Any) -> None:
     """A prompt left from an earlier panel must not own a later message."""
     ctx = _ctx(text="keren jir")
     ctx.user_data = {
-        stats_panels.SEARCH_KEY: True,
-        stats_panels.SEARCH_DEADLINE_KEY: monotonic() - 1,
-        stats_panels.CHAT_KEY: -100,
-        stats_panels.MSG_KEY: 5,
+        stats_menus.SEARCH_KEY: True,
+        stats_menus.SEARCH_DEADLINE_KEY: monotonic() - 1,
+        stats_menus.CHAT_KEY: -100,
+        stats_menus.MSG_KEY: 5,
     }
     deleted: list[Any] = []
 
@@ -96,14 +96,14 @@ def test_a_fresh_owned_search_still_runs(monkeypatch: Any) -> None:
     ctx = _ctx(text="keren jir")
     ctx.effective_message.delete = _delete
     ctx.user_data = {
-        stats_panels.SEARCH_KEY: True,
-        stats_panels.SEARCH_DEADLINE_KEY: monotonic() + 100,
-        stats_panels.CHAT_KEY: -100,
-        stats_panels.MSG_KEY: 5,
+        stats_menus.SEARCH_KEY: True,
+        stats_menus.SEARCH_DEADLINE_KEY: monotonic() + 100,
+        stats_menus.CHAT_KEY: -100,
+        stats_menus.MSG_KEY: 5,
     }
 
     asyncio.run(stats.on_bans_search_input(ctx))
 
     assert calls[0] == "keren jir"
     assert "delete" in calls
-    assert stats_panels.SEARCH_KEY not in ctx.user_data
+    assert stats_menus.SEARCH_KEY not in ctx.user_data

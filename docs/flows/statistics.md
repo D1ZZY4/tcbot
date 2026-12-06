@@ -143,7 +143,7 @@ username is a tappable link and every other name is plain text instead of a
 
 | Pane | Callback | Renderer |
 |---|---|---|
-| Overview | `stats_main` | `stats_panels.py::OverviewViews.main` |
+| Overview | `stats_main` | `menus/stats/overview.py::OverviewViews.main` |
 | Staff roster | `stats_admins` | `OverviewViews.staff_roster` (one table per role, sorted names) |
 | Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last date, Last time) |
 | Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date, Time) |
@@ -193,7 +193,7 @@ sequenceDiagram
 | View family | Page size | Page callbacks |
 |---|---|---|
 | `/check` ban, appeal, warn, kick, mute lists | `PAGE_SIZE = 5` in `check_common.py` | `<prefix>:<page - 1>`, `<prefix>:<page + 1>` |
-| `/tcstats` users, groups, bans | `_PAGE_SIZE = 5` in `stats_panels.py` | Same `nav_row` shape |
+| `/tcstats` users, groups, bans | `PAGE_SIZE = 5` in `menus/stats/common.py` | Same `nav_row` shape |
 | `/tcstats` search results | `_SEARCH_LIMIT = 30` hits, no paging row | No item callbacks |
 
 `utils/pagination.py` owns `clamp_page(total, page, page_size)` and

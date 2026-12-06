@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines.stats_panels import Stats
+from tcbot.modules.helper.menus.stats import Stats
 from tcbot.modules.helper.rich.edit_msg import ack_and_render
 
 

@@ -16,6 +16,15 @@ from tcbot.modules.helper import buttons, decorators, guards
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus.stats import (
+    CHAT_KEY,
+    MSG_KEY,
+    RESULTS_KEY,
+    SEARCH_DEADLINE_KEY,
+    SEARCH_KEY,
+    Stats,
+)
+from tcbot.modules.helper.menus.stats.search import SEARCH_QUERY_MAX
 from tcbot.modules.helper.messages import (
     ack_and_render,
     answer_alert,
@@ -25,15 +34,6 @@ from tcbot.modules.helper.messages import (
     reply_rich,
     safe_edit_message,
     send_text,
-)
-from tcbot.modules.helper.pipelines.stats_panels import (
-    _SEARCH_QUERY_MAX,
-    CHAT_KEY,
-    MSG_KEY,
-    RESULTS_KEY,
-    SEARCH_DEADLINE_KEY,
-    SEARCH_KEY,
-    Stats,
 )
 from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.utils.dispatch import throw_if_cancelled
@@ -247,7 +247,7 @@ async def on_bans_search_input(ctx: Ctx) -> None:
         ctx.user_data[SEARCH_KEY] = True
         return
     query = (msg.text or "").strip()
-    if not query or len(query) > _SEARCH_QUERY_MAX:
+    if not query or len(query) > SEARCH_QUERY_MAX:
         # * Keep the prompt live but do not turn ordinary text into a query
         # * and do not delete the sender's message.
         ctx.user_data[SEARCH_KEY] = True

@@ -15,7 +15,7 @@ were formerly in a separate button-styles reference.
 | Kick, mute, warn | `WAITING_PROOF` | 1 | `pipelines/mod_action_steps.py` |
 | Appeal | `WAITING_APPEAL` | 0 | `pipelines/appeal_submit.py` |
 
-`check_panels.py`, `check_common.py`, `check_events.py`, `stats_panels.py`, and other flows define no `WAITING_*` state.
+`check_panels.py`, `check_common.py`, `check_events.py`, the `menus/stats/` surfaces, and other flows define no `WAITING_*` state.
 Stats search uses `ctx.user_data` keys instead.
 
 ## Callback namespace by domain
