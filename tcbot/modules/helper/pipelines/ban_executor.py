@@ -698,6 +698,25 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         ],
         locale,
     )
+    # * The target DM asserts a ban Telegram received: send it only when
+    # * a live run applied or still owes at least one target. A decision
+    # * whose delivery failed everywhere (or has no run) must not tell
+    # * the target they are federation-banned.
+    dm_allowed = enforcement_run_id is not None and (applied > 0 or pending > 0)
+    if not dm_allowed:
+        log.info(
+            "Ban PM skipped for target=%d: applied=%d pending=%d run=%s",
+            target_id,
+            applied,
+            pending,
+            enforcement_run_id,
+        )
+
+    async def _send_pm() -> Message | None:
+        if not dm_allowed:
+            return None
+        return await send_text(bot, target_id, _pm_text, reply_markup=_pm_btn)
+
     if prompt_msg_id and prompt_chat_id:
         # * One edit owns both the content and the keyboard. A separate
         # * clear-markup call would race this edit on the same message.
@@ -711,7 +730,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 reply_markup=summary_btn,
             ),
             db.users_cache.upsert_user(target_id, None, target_fname),
-            send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
+            _send_pm(),
             return_exceptions=True,
         )
         throw_if_cancelled((edit_result, upsert_result, pm_result))
@@ -731,7 +750,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     else:
         upsert_result, pm_result = await asyncio.gather(
             db.users_cache.upsert_user(target_id, None, target_fname),
-            send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
+            _send_pm(),
             return_exceptions=True,
         )
         throw_if_cancelled((upsert_result, pm_result))
