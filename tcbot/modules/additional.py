@@ -6,13 +6,15 @@
 
 from __future__ import annotations
 
+from pyrogram.types import InlineKeyboardMarkup
+
 from tcbot import cfg
 from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.rich.block import blocks
-from tcbot.modules.helper.rich.edit_msg import answer_and_edit
+from tcbot.modules.helper.rich.edit_msg import ack_and_render
 from tcbot.utils.i18n import t
 
 # ─────────────────────── Additional Message ─────────────────────── #
@@ -39,12 +41,15 @@ async def on_additional_menu(ctx: Ctx) -> None:
     if q is None:
         return
 
-    locale = await locale_for_update(ctx)
-    await answer_and_edit(
-        q,
-        additional_msg(locale),
-        reply_markup=await buttons.additional_menu_btn(ctx.bot, locale),
-    )
+    # * Acknowledge in parallel with the locale read and the four link
+    # * resolutions instead of awaiting them before the tap is answered.
+    async def _render() -> tuple[str, InlineKeyboardMarkup]:
+        locale = await locale_for_update(ctx)
+        return additional_msg(locale), await buttons.additional_menu_btn(
+            ctx.bot, locale
+        )
+
+    await ack_and_render(q, _render())
 
 
 # ──────────────────────────── Handlers ──────────────────────────── #
