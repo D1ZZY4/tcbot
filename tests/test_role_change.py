@@ -16,6 +16,7 @@ from tcbot import database as db
 from tcbot.modules import admins
 from tcbot.modules.helper.buttons import role_change_btn
 from tcbot.modules.helper.identity import Identity
+from tcbot.modules.helper.menus import promote as promote_menu
 from tcbot.modules.helper.pipelines import promote_steps as role_change
 from tcbot.modules.helper.pipelines.promote_steps import (
     Promote,
@@ -269,8 +270,8 @@ def test_role_change_prompt_refuses_a_target_without_a_role(
         replies.append(text)
 
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
-    monkeypatch.setattr(role_change, "reply_rich", _reply)
-    monkeypatch.setattr(role_change.identity, "display_ref", lambda *a, **k: "Ada")
+    monkeypatch.setattr(promote_menu, "reply_rich", _reply)
+    monkeypatch.setattr(promote_menu.identity, "display_ref", lambda *a, **k: "Ada")
 
     ctx = SimpleNamespace(
         effective_message=SimpleNamespace(
@@ -279,7 +280,7 @@ def test_role_change_prompt_refuses_a_target_without_a_role(
         effective_user=SimpleNamespace(id=1, first_name="Owner"),
     )
     asyncio.run(
-        role_change.role_change_prompt(
+        promote_menu.role_change_prompt(
             cast("Any", ctx),
             executor_role="owner",
             target_id=42,

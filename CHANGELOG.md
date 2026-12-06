@@ -31,6 +31,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 
 ### Changed
 
+- **The role-change picker prompt lives under `helper/menus/`** (`tcbot/modules/helper/menus/promote.py`): `role_change_prompt` moved out of `promote_steps.py`, which keeps the role mutations and callbacks. Behavior changes: none.
 - **The reason and proof prompt builders live under `helper/menus/`** (`tcbot/modules/helper/menus/reason.py`, `proof.py`): `BuildReason` moved out of `mod_action_steps.py`, and `BuildProof` plus the proof prompt content moved out of `proof_steps.py`, which now owns only the shared `PROOF_MEDIA_FILTER`. Every conversation imports the builders from their new owners. Behavior changes: none.
 - **The check menu surfaces live under `helper/menus/check/`** (`tcbot/modules/helper/menus/check/`, `tcbot/modules/helper/pipelines/check_common.py`): the profile, ban/appeal lists, and warning/kick/mute histories moved from `pipelines/` into `profile.py`, `bans.py`, and `events.py`, with the shared title, footer, reason/status markup and timestamp projections in `common.py`. `pipelines/check_common.py` keeps only the backend helpers (user resolution, cached names, and the paged-records prologue). Behavior changes: none.
 - **The stats menu surfaces live under `helper/menus/`** (`tcbot/modules/helper/menus/stats/`, `tcbot/modules/stats.py`): the 877-line `pipelines/stats_panels.py` is split by surface (overview, roster, users, chats, bans, search) inside a new `menus/` package, so `pipelines/` keeps flows, executors, and backend work only. Behavior changes: none.

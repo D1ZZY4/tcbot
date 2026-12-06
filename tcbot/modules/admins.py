@@ -21,6 +21,7 @@ from tcbot.modules.helper.guards import (
 )
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus.promote import role_change_prompt
 from tcbot.modules.helper.messages import (
     callback_args_optional,
     cb_error_edit,
@@ -190,7 +191,7 @@ async def cmd_promote(ctx: Ctx) -> None:
             )
             await reply_rich(msg, text, log_label="cmd_promote role-change result")
         else:
-            await role_change.role_change_prompt(
+            await role_change_prompt(
                 ctx,
                 executor_role=executor_role,
                 target_id=target_id,

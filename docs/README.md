@@ -101,7 +101,8 @@ retried by the enforcement worker.
 - Commands and callbacks live in `tcbot/modules/`; shared helpers in `tcbot/modules/helper/`.
 - Conversation factories and flow helpers live in
   `tcbot/modules/helper/pipelines/` as domain-named `*_executor.py`,
-  `*_conversation.py`, `*_actions.py`, `*_steps.py`, `*_panels.py`, and plain modules.
+  `*_conversation.py`, `*_actions.py`, `*_steps.py`, and plain modules; user-facing
+  menus and panels live under `tcbot/modules/helper/menus/`.
 - Background delivery and recovery live in `tcbot/workers/`; the shared
   member-restriction primitives live in `tcbot/telegram_actions.py`.
 - Database reads and writes live in `tcbot/database/` helpers; moderation
