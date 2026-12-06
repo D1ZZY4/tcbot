@@ -213,8 +213,10 @@ async def _fail_closed_join(
             exc=exc,
         ):
             return
-        if is_permanent_telegram_error(exc):
-            await _repair_failed_removal(chat_id, user_id, source)
+        # * Every non-benign failure queues the durable repair: a
+        # * transient ban failure may still have landed server-side,
+        # * and no later event rechecks an admitted member.
+        await _repair_failed_removal(chat_id, user_id, source)
         return
 
     try:
@@ -293,10 +295,11 @@ async def _handle_member(
 
     ``locale`` is resolved once by the caller: batch joins share one chat, so
     resolving it per member repeats the same read N times.
-    """
-    if member.is_bot:
-        return
 
+    Bot accounts take the same enforcement path: a federation-banned bot
+    must not stay in a connected group merely because it is a bot. Only
+    the welcome greeting is skipped for bots.
+    """
     harvest_r, ban, mute = await asyncio.gather(
         db.users_cache.harvest_user_identity(
             member.id,
@@ -460,7 +463,7 @@ async def _handle_member(
                     # * No welcome while the member still has full posting rights.
                     return
 
-    if greet:
+    if greet and not member.is_bot:
         await reply_rich(
             msg,
             t(
@@ -564,7 +567,7 @@ async def on_join_request_approved(ctx: Ctx) -> None:
         return
 
     user = new_member.user
-    if user is None or user.is_bot:
+    if user is None:
         return
 
     chat = cmu.chat
@@ -749,7 +752,7 @@ async def on_join_request(ctx: Ctx) -> None:
         return
 
     user = request.from_user
-    if user is None or user.is_bot:
+    if user is None:
         return
 
     chat = request.chat

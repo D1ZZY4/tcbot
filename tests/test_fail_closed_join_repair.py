@@ -189,9 +189,10 @@ async def test_a_clean_fail_closed_removal_needs_no_repair(
 
 
 @pytest.mark.asyncio
-async def test_a_failed_ban_never_queues_a_repair(
+async def test_a_failed_ban_queues_a_repair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A non-benign ban failure queues the durable repair like a timeout."""
     seen = _wire(monkeypatch)
     bot = _Bot(RuntimeError("ban refused"), [])
 
@@ -199,7 +200,10 @@ async def test_a_failed_ban_never_queues_a_repair(
 
     assert bot.bans == [(-100, 42)]
     assert bot.unbans == []
-    assert seen == {"kicks": [], "runs": []}
+    assert seen == {
+        "kicks": [(42, -100, 1, "Fail-closed removal: rejoin could not be delivered")],
+        "runs": [(7, -100, 1)],
+    }
 
 
 @pytest.mark.asyncio
