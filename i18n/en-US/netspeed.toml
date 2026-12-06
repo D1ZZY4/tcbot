@@ -46,10 +46,6 @@ client = "Client Info"
 server = "Server Info"
 unknown = "Unknown"
 
-[result.table]
-metric = "Metric"
-value = "Value"
-
 # Plain row labels; values are inserted as preformatted code cells.
 [result.field]
 ping = "Ping"

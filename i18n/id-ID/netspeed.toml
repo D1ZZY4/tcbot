@@ -46,10 +46,6 @@ client = "Info Klien"
 server = "Info Server"
 unknown = "Tidak diketahui"
 
-[result.table]
-metric = "Metrik"
-value = "Nilai"
-
 # Label baris polos; nilainya disisipkan sebagai sel kode terformat.
 [result.field]
 ping = "Ping"

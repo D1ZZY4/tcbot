@@ -25,7 +25,7 @@ from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import safe_edit
-from tcbot.modules.helper.rich.formats import code, divider, heading, page_title
+from tcbot.modules.helper.rich.formats import code, divider, page_title
 from tcbot.modules.helper.rich.reply_msg import reply_rich_result
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import Safe, t
@@ -132,6 +132,8 @@ _shutdown_requested = threading.Event()
 def _speedtest_executor() -> concurrent.futures.ThreadPoolExecutor:
     """Return the dedicated speed-test worker, creating it on first use."""
     global _executor
+    if _shutdown_requested.is_set():
+        raise RuntimeError("speed test worker is shut down")
     if _executor is None:
         _executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="tcbot-speedtest"
@@ -198,6 +200,7 @@ def _get_bytes(
     current_url = url
     current_data = data
     for _ in range(3):
+        _check_cancel(cancel)
         context = ssl.create_default_context(cafile=certifi.where())
         opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=context)
@@ -393,6 +396,7 @@ def _pick_best(
                 continue
             except Exception:
                 continue
+    _check_cancel(cancel)
     if not results:
         raise RuntimeError("speedtest best server unreachable")
     results.sort(key=lambda item: item[0])
@@ -425,7 +429,7 @@ def _download(
             try:
                 total += fut.result()
             except _SpeedtestCancelled:
-                continue
+                raise
             except Exception:
                 continue
     elapsed_s = max(monotonic() - start, 0.001)
@@ -461,7 +465,7 @@ def _upload(
             try:
                 total += fut.result()
             except _SpeedtestCancelled:
-                continue
+                raise
             except Exception:
                 continue
     elapsed_s = max(monotonic() - start, 0.001)
@@ -575,15 +579,17 @@ def _render_result(
             for key, value in pairs
         ]
 
-    headers = [
-        t("netspeed.result.table.metric", locale, plain=True),
-        t("netspeed.result.table.value", locale, plain=True),
-    ]
+    def ms_cell(value: object) -> object:
+        """Suffix a present measurement; a missing one stays the sentinel."""
+        if value is None or value == "" or value == "N/A":
+            return "N/A"
+        return f"{value} ms"
+
     client = result.get("client") or {}
     server = result.get("server") or {}
     measurements = rows(
         [
-            ("ping", f"{result.get('ping', 'N/A')} ms"),
+            ("ping", ms_cell(result.get("ping", "N/A"))),
             ("timestamp", result.get("timestamp", "N/A")),
             ("download", f"{download}/s"),
             ("upload", f"{upload}/s"),
@@ -610,7 +616,7 @@ def _render_result(
         [
             ("name", server.get("name", "N/A")),
             ("sponsor", server.get("sponsor", "N/A")),
-            ("latency", f"{server.get('latency', 'N/A')} ms"),
+            ("latency", ms_cell(server.get("latency", "N/A"))),
             ("country", server_country),
             ("latitude", server.get("lat", "N/A")),
             ("longitude", server.get("lon", "N/A")),
@@ -619,13 +625,11 @@ def _render_result(
     return (
         f"{page_title(t('netspeed.result.title', locale, plain=True))}\n"
         f"{divider()}\n"
-        f"{table(headers, measurements, compact=True, striped=True)}\n"
+        f"{table([], measurements, compact=True, striped=True)}\n"
         f"{divider()}\n"
-        f"{heading(t('netspeed.result.client', locale, plain=True), 3)}\n"
-        f"{table(headers, client_rows, compact=True, striped=True)}\n"
+        f"{table([], client_rows, compact=True, striped=True, title=t('netspeed.result.client', locale, plain=True))}\n"
         f"{divider()}\n"
-        f"{heading(t('netspeed.result.server', locale, plain=True), 3)}\n"
-        f"{table(headers, server_rows, compact=True, striped=True)}"
+        f"{table([], server_rows, compact=True, striped=True, title=t('netspeed.result.server', locale, plain=True))}"
     )
 
 
@@ -692,6 +696,7 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         return
     cancel = threading.Event()
     submitted = False
+    future: asyncio.Future[dict] | None = None
     timeout_s = _SPEEDTEST_TIMEOUT_FULL if full else _SPEEDTEST_TIMEOUT
     try:
         loop = asyncio.get_running_loop()
@@ -736,9 +741,10 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         )
         return
     finally:
-        # * The worker releases the lock when it ends. Only a submission
-        # * that never reached the executor leaves the lock held here.
-        if not submitted:
+        # * The worker releases the lock when it ends. A submission that
+        # * never reached the executor, or a future cancelled while still
+        # * queued (so the worker never ran), leaves the lock held here.
+        if not submitted or (future is not None and future.cancelled()):
             _run_lock.release()
 
     async def _parse_failed() -> None:

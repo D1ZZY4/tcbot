@@ -101,7 +101,9 @@ def test_speedtest_result_is_three_tables(locale: str) -> None:
     assert text.count("<table") == 4
     assert text.count("<hr/>") == 3
     assert '<td align="center"><b>' in text
-    assert "<h3>" in text
+    # * Result tables are headerless label/value tables titled by caption.
+    assert "<caption>" in text
+    assert "<h3>" not in text
     assert "Label: value" not in text
 
 
