@@ -92,7 +92,7 @@ flowchart TD
 |---|---|---|
 | `per_group` | `count >= cfg.warn_limit` (default 3, minimum 1) | `warnings.autoban.notice_per_group` |
 | `fed_global` | `cfg.fed_warn_limit > 0` (default 0, disabled) and `federation_warn_count >= cfg.fed_warn_limit` | `warnings.autoban.notice_fed` |
-| none | Neither condition holds | `warnings.issued.body` |
+| none | Neither condition holds | `warnings.issued.title` |
 
 A failed `federation_warn_count()` read aborts with an honest failure reply
 rather than silently skipping a federation threshold. The role read fails closed

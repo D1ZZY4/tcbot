@@ -48,12 +48,12 @@ Atau balas sebuah pesan lalu jalankan `/tcw`."""
 # [none]/[removed]/[list]/[cleared]/[fed_fail]/[issued]/[exempt]/
 # [autoban] render as rich HTML; db_retry sends plain.
 # Placeholders: {user} pre-formatted user reference, {reason} raw reason
-# text, {role} raw role name, {count}/{limit}/{new}/{removed}/{done}/
-# {total}/{failed}/{fed}/{fedlimit} ints/strings, {sample} raw group
-# names, {applied} prebuilt applied line.
+# text, {role} raw role name, {count}/{limit}/{done}/{total}/{failed}/
+# {fed}/{fedlimit} ints/strings, {sample} raw group names, {applied}
+# prebuilt applied line.
 
 [issued]
-body = "{user} diperingatkan ({count}/{limit}) - {reason}"
+title = "Peringatan Diberikan"
 
 [fed_fail]
 body = "{user} diperingatkan ({count}/{limit}) - {reason}. Pemeriksaan ambang se-federasi sedang tidak tersedia; ban manual dengan /tcban bila perlu."
@@ -65,10 +65,11 @@ body = "{user} tidak punya peringatan di grup ini."
 body = "{user} tidak punya peringatan untuk dihapus."
 
 [removed]
-body = "Satu peringatan {user} dihapus. Sekarang {new}/{limit}."
+title = "Satu Peringatan Dihapus"
 
 [cleared]
-body = "Semua {removed} peringatan untuk {user} dihapus. Mulai dari nol."
+title = "Semua Peringatan Dihapus"
+label = "Peringatan terhapus"
 
 [list]
 header = "{user} punya {count}/{limit} peringatan:\n"
@@ -81,6 +82,7 @@ demoted = "{user} adalah {role} dan telah didemosi, tetapi staf tidak ikut ban v
 failed = "{user} adalah {role}, tetapi tahap demote gagal; staf tidak ikut ban via peringatan. Lihat log dan coba manual bila perlu."
 
 [autoban]
+title = "Ambang Peringatan"
 db_fail = "{user} mencapai ambang peringatan tetapi catatan ban federasi gagal ditulis ke database, jadi tidak ada grup yang disentuh. Cek log lalu ban manual dengan /tcban setelah database pulih."
 groups_fail = "{user} mencapai ambang peringatan tetapi daftar grup gagal dimuat dari database, jadi tidak ada ban federasi yang diajukan. Cek log lalu ban manual dengan /tcban setelah database pulih."
 empty = " Tidak ada grup terhubung yang dikonfigurasi."

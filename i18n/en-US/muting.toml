@@ -45,12 +45,12 @@ body = """
 Or reply to a message and run `/tcm`."""
 
 # Runtime strings for the mute/unmute executors (mute_executor.py).
-# [note] plain sends use plain=True; [summary]/[unmute] render rich HTML.
+# [note] plain sends use plain=True; [summary]/[unmute] titles render rich HTML.
 # [applied] renders the unmute fan-out line, [muted] the mute fan-out line;
 # {applied} carries the chosen line whole.
-# Placeholders: {user} pre-formatted user reference, {dur} pre-formatted
-# bold duration, {reason} raw reason text, {done}/{total}/{failed}/{pending}
-# ints, {sample} raw group names, {applied} prebuilt applied line.
+# Placeholders: {user} pre-formatted user reference, {reason} raw reason
+# text, {done}/{total}/{failed}/{pending} ints, {sample} raw group names,
+# {applied} prebuilt applied line.
 
 [note]
 bad_duration = "{user}: the duration {dur} is not usable. Use 60 seconds to 366 days; values below a minute are raised to one minute, and longer values are rejected."
@@ -79,10 +79,10 @@ progress = "Applied to {done}/{total} groups so far ({failed} failed: {sample}{m
 progress_clean = "Applied to {done}/{total} groups so far; {pending} still awaiting delivery, retried automatically."
 
 [summary]
-body = "{user} has been muted {dur}.\n*Reason:* {reason}\n{applied}"
+title = "Mute Applied"
 
 [unmute]
-body = "{user} has been unmuted.\n{applied}"
+title = "Mute Lifted"
 
 [duration]
 permanent = "permanently"

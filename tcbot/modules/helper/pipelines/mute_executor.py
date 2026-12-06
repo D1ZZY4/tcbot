@@ -28,7 +28,7 @@ from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_duration, utc_now
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
@@ -377,13 +377,28 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         pending=pending,
         transient=transient,
     )
-    summary = t(
-        "muting.summary.body",
+    summary = replies.outcome_card(
+        t("muting.summary.title", locale, plain=True),
+        [
+            (
+                t("checking.ban_info.table.user", locale, plain=True),
+                identity.display_ref(target_id, target_fname, locale=locale),
+            ),
+            (
+                t("checking.events.duration_label", locale, plain=True),
+                dur_str,
+            ),
+            (
+                t("checking.ban_info.table.reason", locale, plain=True),
+                t(
+                    "common.outcome.reason",
+                    locale,
+                    reason=replies.display_reason(reason_text, locale),
+                ),
+            ),
+            (t("common.outcome.result", locale, plain=True), Safe(applied_line)),
+        ],
         locale,
-        user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
-        dur=Safe(bold(dur_str)),
-        reason=replies.display_reason(reason_text, locale),
-        applied=Safe(applied_line),
     )
     log_text = mute_log(
         target_id,
@@ -618,12 +633,7 @@ async def execute_unmute(
     elif total == 0:
         # * No group is connected any more, so there is nothing to
         # * restore and the run closed empty.
-        note = t(
-            "muting.unmute.body",
-            locale,
-            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
-            applied=Safe(applied_line),
-        )
+        note = applied_line
     elif not settled:
         note = t(
             "muting.note.unmute_queued",
@@ -646,12 +656,7 @@ async def execute_unmute(
             applied=Safe(applied_line),
         )
     else:
-        note = t(
-            "muting.unmute.body",
-            locale,
-            user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
-            applied=Safe(applied_line),
-        )
+        note = applied_line
     log_text = unmute_log(
         target_id,
         target_name,
@@ -663,7 +668,20 @@ async def execute_unmute(
             ctx.bot,
             log_text,
         ),
-        reply_rich(msg, note),
+        reply_rich(
+            msg,
+            replies.outcome_card(
+                t("muting.unmute.title", locale, plain=True),
+                [
+                    (
+                        t("checking.ban_info.table.user", locale, plain=True),
+                        identity.display_ref(target_id, target_name, locale=locale),
+                    ),
+                    (t("common.outcome.result", locale, plain=True), Safe(note)),
+                ],
+                locale,
+            ),
+        ),
         return_exceptions=True,
     )
     throw_if_cancelled(results)

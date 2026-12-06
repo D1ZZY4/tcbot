@@ -241,7 +241,7 @@ def test_a_full_restore_announces_completion(monkeypatch: pytest.MonkeyPatch) ->
     msg, bot = _FakeMsg(), _FakeBot()
     asyncio.run(mute_executor.execute_unmute(_ctx(bot, msg), 42, "T"))
     assert len(msg.replies) == 1
-    assert "has been unmuted" in msg.replies[0]
+    assert "Mute Lifted" in msg.replies[0]
     assert "2/2" in msg.replies[0]
 
 
@@ -328,7 +328,7 @@ def test_an_unmute_without_a_connected_group_closes_empty(
     asyncio.run(mute_executor.execute_unmute(_ctx(bot, msg), 42, "T"))
     assert calls["revoke"] == [(42, 9, [])]
     assert len(msg.replies) == 1
-    assert "has been unmuted" in msg.replies[0]
+    assert "Mute Lifted" in msg.replies[0]
     assert "No connected groups configured" in msg.replies[0]
 
 

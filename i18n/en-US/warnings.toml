@@ -48,12 +48,12 @@ Or reply to a message and run `/tcw`."""
 # [none]/[removed]/[list]/[cleared]/[fed_fail]/[issued]/[exempt]/
 # [autoban] render as rich HTML; db_retry sends plain.
 # Placeholders: {user} pre-formatted user reference, {reason} raw reason
-# text, {role} raw role name, {count}/{limit}/{new}/{removed}/{done}/
-# {total}/{failed}/{fed}/{fedlimit} ints/strings, {sample} raw group
-# names, {applied} prebuilt applied line.
+# text, {role} raw role name, {count}/{limit}/{done}/{total}/{failed}/
+# {fed}/{fedlimit} ints/strings, {sample} raw group names, {applied}
+# prebuilt applied line.
 
 [issued]
-body = "{user} has been warned ({count}/{limit}) - {reason}"
+title = "Warning Issued"
 
 [fed_fail]
 body = "{user} has been warned ({count}/{limit}) - {reason}. The federation-wide threshold check is unavailable right now; ban them manually with /tcban if needed."
@@ -65,10 +65,11 @@ body = "{user} has no warnings in this group."
 body = "{user} has no warnings to clear."
 
 [removed]
-body = "One warning removed from {user}. They're now at {new}/{limit}."
+title = "Warning Removed"
 
 [cleared]
-body = "All {removed} warning(s) cleared for {user}. Clean slate."
+title = "Warnings Cleared"
+label = "Warnings cleared"
 
 [list]
 header = "{user} has {count}/{limit} warnings:\n"
@@ -81,6 +82,7 @@ demoted = "{user} is a {role} and was demoted, but staff are not banned via warn
 failed = "{user} is a {role}, but the demote step failed; staff are not banned via warnings. See logs and retry manually if needed."
 
 [autoban]
+title = "Warning Threshold"
 db_fail = "{user} reached the warning threshold but the federation ban record could not be written to the database, so no groups were touched. Check the logs and ban them manually with /tcban once the database recovers."
 groups_fail = "{user} reached the warning threshold but the group list could not be loaded from the database, so no federation ban was filed. Check the logs and ban them manually with /tcban once the database recovers."
 empty = " No connected groups configured."
