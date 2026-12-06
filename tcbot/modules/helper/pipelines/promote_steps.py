@@ -12,7 +12,7 @@ from pyrogram import Client
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import decorators, identity, messages
+from tcbot.modules.helper import decorators, identity
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.guards import (
     action_owner_mismatch,
@@ -22,20 +22,21 @@ from tcbot.modules.helper.guards import (
     outranks,
 )
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
-from tcbot.modules.helper.messages import (
-    callback_args_optional,
-    cb_error_edit,
-    replies,
-    safe_edit_cb,
-    send_log,
-    send_text,
-)
+from tcbot.modules.helper.logs.roles import promoted
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.promote_request import (
     assign_admin,
     assign_subrole,
     request_admin,
 )
-from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    callback_args_optional,
+    cb_error_edit,
+    safe_edit_cb,
+    send_log,
+)
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
@@ -258,7 +259,7 @@ async def change_role_for_staff(
     notice = await asyncio.gather(
         send_log(
             bot,
-            messages.promoted(target_id, target_fname, role, admin_id, admin_fname),
+            promoted(target_id, target_fname, role, admin_id, admin_fname),
         ),
         send_text(
             bot,

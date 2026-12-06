@@ -13,13 +13,11 @@ from tcbot.modules.helper import identity
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.extraction import extract_target
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    ownership_transferred,
-    replies,
-    reply_rich,
-    send_log,
-)
+from tcbot.modules.helper.logs.roles import ownership_transferred
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
+from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger

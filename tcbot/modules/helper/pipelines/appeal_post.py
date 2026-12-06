@@ -11,22 +11,22 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import messages
 from tcbot.modules.helper.buttons import appeal_review_btn
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import ConversationHandler
-from tcbot.modules.helper.messages import (
-    forward_rich,
-    message_link,
-    reply_rich,
-    safe_edit_message,
-    send_log,
-    send_text,
+from tcbot.modules.helper.logs.appeals import (
+    appeal_received_log,
+    appeal_submitted_log,
 )
 from tcbot.modules.helper.pipelines.appeal_post_edit import (
     edit_instruction,
     report_delivery_failure,
 )
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
+from tcbot.modules.helper.rich.forward_msg import forward_rich
+from tcbot.modules.helper.rich.link import message_link
+from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
@@ -79,7 +79,7 @@ async def post_appeal(
     appeal_link = (
         message_link(appeal_chat, appeal_msg_id, appeal_thread) if appeal_msg_id else ""
     )
-    review_text = messages.appeal_received_log(
+    review_text = appeal_received_log(
         uid,
         display_name(user),
         ban_id,
@@ -108,9 +108,7 @@ async def post_appeal(
             ),
             send_log(
                 ctx.bot,
-                messages.appeal_submitted_log(
-                    uid, display_name(user), ban_id, appeal_link
-                ),
+                appeal_submitted_log(uid, display_name(user), ban_id, appeal_link),
             ),
             # * Attach the keyboard through the rich transport so the main
             # * card gets rich buttons like the APPEALS copy. A raw

@@ -18,14 +18,10 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.identity import can_manage_group
 from tcbot.modules.helper.locale import effective_locale
-from tcbot.modules.helper.messages import (
-    answer_ack,
-    answer_alert,
-    replies,
-    reply_rich,
-    safe_edit_cb,
-)
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, safe_edit_cb
 from tcbot.modules.helper.rich.formats import page_title, quote
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import (
     Safe,

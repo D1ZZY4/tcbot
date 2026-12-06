@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 
 from tcbot.modules.helper.buttons.flows import connect_verify_btn
-from tcbot.modules.helper.messages import panels
+from tcbot.modules.helper.menus import info as panels
 from tcbot.modules.helper.pipelines import connect_verify
 from tcbot.modules.helper.pipelines.connect_added import BuildConnection
 

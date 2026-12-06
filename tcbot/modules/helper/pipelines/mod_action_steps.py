@@ -22,19 +22,19 @@ from tcbot.modules.helper.handlers import (
     MessageHandler,
 )
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.proof import BuildProof
 from tcbot.modules.helper.menus.reason import BuildReason
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    answer_alert,
     clear_markup_cb,
-    replies,
-    reply_rich,
-    reply_rich_result,
     safe_edit_cb,
     safe_edit_message,
-    send_text,
 )
-from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER
-from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.scope import (
     callback_is_current,
     clear_flow_scope,

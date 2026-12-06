@@ -16,26 +16,26 @@ from tcbot.modules.helper import buttons, decorators, guards
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.menus.stats import (
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.menus.stats import Stats
+from tcbot.modules.helper.menus.stats.search import (
     CHAT_KEY,
     MSG_KEY,
     RESULTS_KEY,
     SEARCH_DEADLINE_KEY,
     SEARCH_KEY,
-    Stats,
+    SEARCH_QUERY_MAX,
 )
-from tcbot.modules.helper.menus.stats.search import SEARCH_QUERY_MAX
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.rich.edit_msg import (
     ack_and_render,
+    answer_ack,
     answer_alert,
     answer_and_edit,
     callback_numbers,
-    replies,
-    reply_rich,
     safe_edit_message,
-    send_text,
 )
-from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from tcbot.modules.helper.messages import safe_edit_message
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 

@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Informational panel renderers shared by the start menu and its own commands."""
+"""Informational panel renderers shared by the start menu and its commands."""
 
 from __future__ import annotations
 

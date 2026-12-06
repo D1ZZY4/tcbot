@@ -16,7 +16,6 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.guards import recheck_executor_rank
 from tcbot.modules.helper.handlers import ConversationHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import reply_rich, safe_edit_cb
 from tcbot.modules.helper.pipelines.ban_confirmation import stale_ban_callback
 from tcbot.modules.helper.pipelines.ban_executor import execute_ban
 from tcbot.modules.helper.pipelines.ban_session import (
@@ -29,7 +28,13 @@ from tcbot.modules.helper.pipelines.ban_session import (
     proof_sessions,
 )
 from tcbot.modules.helper.pipelines.proof_session import ProofSession
-from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, clear_markup
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    answer_alert,
+    clear_markup,
+    safe_edit_cb,
+)
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger

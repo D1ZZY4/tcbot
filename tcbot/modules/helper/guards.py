@@ -18,13 +18,9 @@ from tcbot import database as db
 from tcbot.modules.helper import identity
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.locale import effective_locale, locale_for_update
-from tcbot.modules.helper.messages import (
-    answer_ack,
-    answer_alert,
-    cb_error_edit,
-    replies,
-    reply_rich,
-)
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, cb_error_edit
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import esc, t
 from tcbot.utils.logger import get_logger

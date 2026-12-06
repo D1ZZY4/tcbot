@@ -25,16 +25,12 @@ from tcbot.modules.helper.handlers import (
 )
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus.appeals import instruction_text
-from tcbot.modules.helper.messages import (
-    message_link,
-    reply_rich,
-    reply_rich_result,
-    safe_edit_cb,
-)
 from tcbot.modules.helper.pipelines.appeal_post import clear_appeal_state, post_appeal
 from tcbot.modules.helper.pipelines.appeal_review import AppealReviewMixin
-from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.edit_msg import answer_ack, safe_edit_cb
 from tcbot.modules.helper.rich.link import display as display_community_link
+from tcbot.modules.helper.rich.link import message_link
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.i18n import Safe, link, t
 from tcbot.utils.logger import get_logger

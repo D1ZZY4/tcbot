@@ -16,19 +16,16 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.database.documents import GroupDoc
 from tcbot.database.types import as_int
-from tcbot.modules.helper import decorators, messages
+from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx, bot_identity, display_name
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    replies,
-    reply_rich,
-    reply_rich_result,
-    safe_edit,
-    send_log,
-)
+from tcbot.modules.helper.logs.groups import group_disconnected_log
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.errors.exceptions import API_REFUSAL_ERRORS
 from tcbot.modules.helper.rich.block import blocks
+from tcbot.modules.helper.rich.edit_msg import safe_edit, send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.utils.dispatch import (
     fan_out,
     gather_bounded,
@@ -145,7 +142,7 @@ async def _leave_telegram(
     try:
         await send_log(
             bot,
-            messages.group_disconnected_log(
+            group_disconnected_log(
                 chat_id,
                 title,
                 admin_id,

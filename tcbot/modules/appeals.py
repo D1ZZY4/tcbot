@@ -11,7 +11,7 @@ from pyrogram import filters
 from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
-from tcbot.modules.helper.messages import replies
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.appeal_review import LOCK_HOURS
 from tcbot.modules.helper.pipelines.appeal_submit import REF_PATTERN, appeal
 from tcbot.utils.i18n import Safe, bold, pre, t

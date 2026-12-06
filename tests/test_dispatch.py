@@ -18,7 +18,7 @@ from pyrogram.errors import (
 )
 from pyrogram.raw.types import RpcError
 
-from tcbot.modules.helper.messages.replies import applied_summary
+from tcbot.modules.helper.menus.replies import applied_summary
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     BadRequest,
     Forbidden,

@@ -18,12 +18,7 @@ from tcbot.modules.helper.buttons import ban_update_confirm_btn
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import ConversationHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    message_link,
-    replies,
-    reply_rich,
-    reply_rich_result,
-)
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.ban_conversation import ban_conversation
 from tcbot.modules.helper.pipelines.ban_proof_prompt import show_ban_proof
 from tcbot.modules.helper.pipelines.ban_session import (
@@ -35,6 +30,8 @@ from tcbot.modules.helper.pipelines.mod_action_steps import (
     parse_inline_reason,
     reason_too_long_text,
 )
+from tcbot.modules.helper.rich.link import message_link
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger

@@ -17,18 +17,16 @@ from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.menus.info import (
     about_msg,
     about_section_labels,
-    answer_and_edit,
     render_groups,
-    replies,
-    reply_rich,
-    safe_edit_cb,
 )
-from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_and_edit, safe_edit_cb
 from tcbot.modules.helper.rich.formats import highlight, page_title, quote
 from tcbot.modules.helper.rich.list import bullet_list
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, divider, esc, italic, t
 from tcbot.utils.logger import get_logger

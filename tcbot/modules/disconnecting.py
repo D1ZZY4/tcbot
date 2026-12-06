@@ -10,12 +10,15 @@ import asyncio
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import decorators, messages
+from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.identity import can_manage_group, is_anon_admin
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich, send_log
+from tcbot.modules.helper.logs.groups import group_disconnected_log
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
@@ -147,7 +150,7 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
     log_r, reply_r, leave_r = await asyncio.gather(
         send_log(
             ctx.bot,
-            messages.group_disconnected_log(
+            group_disconnected_log(
                 chat_id_of(chat),
                 chat.title or t("common.action.unknown_title", locale, plain=True),
                 user.id,
@@ -265,7 +268,7 @@ async def cmd_rmtc(ctx: Ctx) -> None:
         log_r, leave_r, reply_r = await asyncio.gather(
             send_log(
                 ctx.bot,
-                messages.group_disconnected_log(
+                group_disconnected_log(
                     chat_id,
                     chat_title,
                     admin.id,

@@ -22,8 +22,9 @@ if TYPE_CHECKING:
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import answer_alert
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.time_and_date import monotonic
 
 log = get_logger(__name__)

@@ -13,21 +13,19 @@ from pyrogram import Client
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, identity, messages
+from tcbot.modules.helper import buttons, guards, identity
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    replies,
-    reply_rich,
-    safe_edit_message,
-    send_log,
-    send_text,
-)
+from tcbot.modules.helper.logs.moderation import mute_log, unmute_log
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, t
@@ -355,7 +353,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         reason=replies.display_reason(reason_text, locale),
         applied=Safe(applied_line),
     )
-    log_text = messages.mute_log(
+    log_text = mute_log(
         target_id,
         target_fname,
         admin_id,
@@ -605,7 +603,7 @@ async def execute_unmute(
             user=Safe(identity.display_ref(target_id, target_name, locale=locale)),
             applied=Safe(applied_line),
         )
-    log_text = messages.unmute_log(
+    log_text = unmute_log(
         target_id,
         target_name,
         admin.id,

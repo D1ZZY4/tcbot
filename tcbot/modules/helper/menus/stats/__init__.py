@@ -9,14 +9,7 @@ from __future__ import annotations
 from tcbot.modules.helper.menus.stats.bans import BanViews
 from tcbot.modules.helper.menus.stats.chats import ChatViews
 from tcbot.modules.helper.menus.stats.overview import OverviewViews
-from tcbot.modules.helper.menus.stats.search import (
-    CHAT_KEY,
-    MSG_KEY,
-    RESULTS_KEY,
-    SEARCH_DEADLINE_KEY,
-    SEARCH_KEY,
-    SearchViews,
-)
+from tcbot.modules.helper.menus.stats.search import SearchViews
 from tcbot.modules.helper.menus.stats.users import PeopleViews
 
 
@@ -24,11 +17,4 @@ class Stats(OverviewViews, PeopleViews, ChatViews, BanViews, SearchViews):
     """All view builders for /tcstats."""
 
 
-__all__ = [
-    "CHAT_KEY",
-    "MSG_KEY",
-    "RESULTS_KEY",
-    "SEARCH_DEADLINE_KEY",
-    "SEARCH_KEY",
-    "Stats",
-]
+__all__ = ["Stats"]

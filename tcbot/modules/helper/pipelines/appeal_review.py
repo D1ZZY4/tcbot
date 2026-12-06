@@ -16,21 +16,26 @@ from pyrogram.types import CallbackQuery, User
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import guards, identity, messages
+from tcbot.modules.helper import guards, identity
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.logs.appeals import (
+    appeal_approved_edit,
+    appeal_rejected_edit,
+    appeal_unban_log,
+)
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
+from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
+    callback_text_of,
     cb_error_edit,
-    replies,
     safe_edit_cb,
     safe_edit_message,
     send_log,
-    send_text,
 )
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
-from tcbot.modules.helper.rich.edit_msg import callback_text_of
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, esc, t
 from tcbot.utils.logger import get_logger
@@ -417,7 +422,7 @@ class ApproveMixin:
                 bot,
                 lc,
                 int(ban.get("appeal_log_msg_id") or 0) or None,
-                messages.appeal_approved_edit(
+                appeal_approved_edit(
                     target_id,
                     target_fname,
                     admin.id,
@@ -429,7 +434,7 @@ class ApproveMixin:
             ),
             send_log(
                 bot,
-                messages.appeal_unban_log(
+                appeal_unban_log(
                     target_id,
                     target_fname,
                     admin.id,
@@ -605,7 +610,7 @@ class RejectMixin:
             bot,
             lc,
             int(ban.get("appeal_log_msg_id") or 0) or None,
-            messages.appeal_rejected_edit(
+            appeal_rejected_edit(
                 target_id,
                 target_fname,
                 admin.id,

@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import tcbot.database.redis_client as _redis_mod
 from tcbot import cfg
@@ -522,10 +522,11 @@ async def set_guarded(
         return False
     eval_script = getattr(rc, "eval", None)
     if callable(eval_script):
+        eval_fn = cast("Callable[..., Awaitable[int]]", eval_script)
         # * Atomic check-and-set via Lua: a revocation between EXISTS and
         # * SET cannot be overtaken by this payload.
         try:
-            written = await eval_script(
+            written = await eval_fn(
                 _SET_IF_NO_TOMBSTONE_LUA,
                 2,
                 rkey,

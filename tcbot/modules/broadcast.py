@@ -11,19 +11,16 @@ import asyncio
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.database.documents import GroupDoc
-from tcbot.modules.helper import decorators, guards, messages
+from tcbot.modules.helper import decorators, guards
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    forward_rich,
-    replies,
-    reply_rich,
-    reply_rich_result,
-    safe_edit,
-    send_log,
-    send_text,
-)
+from tcbot.modules.helper.logs.broadcast import broadcast_log
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.rich.edit_msg import safe_edit, send_log
+from tcbot.modules.helper.rich.forward_msg import forward_rich
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.dispatch import fan_out, throw_if_cancelled
@@ -183,7 +180,7 @@ async def cmd_broadcast(ctx: Ctx) -> None:
     # * send log and ctx status message in parallel
     log_coro = send_log(
         ctx.bot,
-        messages.broadcast_log(admin.id, display_name(admin), preview, success, failed),
+        broadcast_log(admin.id, display_name(admin), preview, success, failed),
     )
     if status is not None:
         edit_r, log_r = await asyncio.gather(

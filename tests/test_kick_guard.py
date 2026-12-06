@@ -14,7 +14,7 @@ import pytest
 from tcbot import database as db
 from tcbot.modules import kick as kicking
 from tcbot.modules.helper.handlers import ConversationHandler
-from tcbot.modules.helper.messages import replies
+from tcbot.modules.helper.menus import replies
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

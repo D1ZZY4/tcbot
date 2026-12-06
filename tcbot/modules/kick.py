@@ -9,7 +9,7 @@ from __future__ import annotations
 from tcbot.modules.helper import decorators, identity, targets
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import ConversationHandler
-from tcbot.modules.helper.messages import replies, reply_rich, reply_rich_result
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.kick_conversation import (
     kick_conversation,
     proof,
@@ -22,6 +22,7 @@ from tcbot.modules.helper.pipelines.mod_action_steps import (
     parse_inline_reason,
     reason_too_long_text,
 )
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger

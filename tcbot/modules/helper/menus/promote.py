@@ -10,8 +10,8 @@ from tcbot import database as db
 from tcbot.modules.helper import buttons, identity
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.guards import outranks
-from tcbot.modules.helper.messages import reply_rich
 from tcbot.modules.helper.pipelines.promote_steps import Promote
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 

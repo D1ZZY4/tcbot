@@ -15,7 +15,7 @@ from pyrogram.enums import ChatMemberStatus
 from tcbot import cfg
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import answer_ack, answer_alert, safe_edit_cb
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, safe_edit_cb
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT

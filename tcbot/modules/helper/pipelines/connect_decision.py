@@ -16,18 +16,18 @@ from pyrogram.types import ChatMember, InlineKeyboardMarkup
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import messages
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.logs.groups import group_connection_rejected_log
+from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
+from tcbot.modules.helper.pipelines.connect_verify import handle_verify_step
+from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
     cb_error_edit,
     safe_edit_cb,
     send_log,
 )
-from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
-from tcbot.modules.helper.pipelines.connect_verify import handle_verify_step
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -275,7 +275,7 @@ class ConnectionDecisionMixin:
                 safe_edit_cb(q, self.declined_message(locale), reply_markup=None),
                 send_log(
                     ctx.bot,
-                    messages.group_connection_rejected_log(
+                    group_connection_rejected_log(
                         chat_id_of(chat),
                         chat.title or "Unknown",
                         user.id,

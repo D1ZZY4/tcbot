@@ -12,21 +12,19 @@ from pyrogram.types import Message
 
 from tcbot import cfg, telegram_actions
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, identity, messages
+from tcbot.modules.helper import buttons, guards, identity
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    replies,
-    reply_rich,
-    safe_edit_message,
-    send_log,
-    send_text,
-)
+from tcbot.modules.helper.logs.moderation import kick_log
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,
@@ -332,7 +330,7 @@ async def execute_kick(
         proof_link: str | None = proof_upload.link if proof_upload else None
         proof_btn = buttons.action_proof_btn(target_id, proof_link, locale)
         chat_title = effective_chat.title or str(chat_id)
-        log_text = messages.kick_log(
+        log_text = kick_log(
             target_id,
             target_name,
             admin_id,

@@ -10,7 +10,7 @@ from pyrogram.enums import ButtonStyle as KeyboardButtonStyle
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from tcbot.modules.helper.buttons.common import back_button, back_row
-from tcbot.modules.helper.messages import appeal_deep_link
+from tcbot.modules.helper.rich.link import appeal_deep_link
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.i18n import Safe, t
 

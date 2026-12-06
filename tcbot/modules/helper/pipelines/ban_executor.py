@@ -14,18 +14,18 @@ from pyrogram.types import Message
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, extraction, guards, identity, messages
+from tcbot.modules.helper import buttons, extraction, guards, identity
 from tcbot.modules.helper.context import bot_identity
 from tcbot.modules.helper.locale import locale_for_user
-from tcbot.modules.helper.messages import (
-    appeal_deep_link,
-    message_link,
-    replies,
-    safe_edit_message,
-)
+from tcbot.modules.helper.logs.bans import ban_log, ban_update_log
+from tcbot.modules.helper.logs.proof import proof_caption_new, proof_caption_update
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.errors.exceptions import is_user_unreachable
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
+from tcbot.modules.helper.rich.link import appeal_deep_link, message_link
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
@@ -162,7 +162,7 @@ async def _execute_ban_record(
             canonical_ban_id,
         )
     if existing is not None:
-        log_text = messages.ban_update_log(
+        log_text = ban_update_log(
             target_id,
             target_fname,
             admin_id,
@@ -174,7 +174,7 @@ async def _execute_ban_record(
             to_utc(existing.get("timestamp", utc_now())),
         )
     else:
-        log_text = messages.ban_log(
+        log_text = ban_log(
             target_id,
             target_fname,
             admin_id,
@@ -195,7 +195,7 @@ async def _execute_ban_record(
         else None
     )
     try:
-        log_msg = await messages.send_log(bot, log_text, reply_markup=kb)
+        log_msg = await send_log(bot, log_text, reply_markup=kb)
     except Exception:
         log.exception("Ban log send failed for ban_id=%s", canonical_ban_id)
         return 0, True, canonical_ban_id, enforcement_run_id
@@ -291,7 +291,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 if prev_proof_msg_id
                 else None
             )
-            caption = messages.proof_caption_update(
+            caption = proof_caption_update(
                 target_id,
                 admin_id,
                 admin_fname,
@@ -300,7 +300,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             )
         else:
             prev_proof_link = None
-            caption = messages.proof_caption_new(target_id, admin_id, admin_fname, now)
+            caption = proof_caption_new(target_id, admin_id, admin_fname, now)
         upload = await upload_proof_media(bot, msgs, caption)
         proof_msg_id = upload.message_id
         proof_link = upload.link
@@ -622,16 +622,14 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 reply_markup=summary_btn,
             ),
             db.users_cache.upsert_user(target_id, None, target_fname),
-            messages.send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
+            send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
             return_exceptions=True,
         )
         throw_if_cancelled((edit_result, upsert_result, pm_result))
         if edit_result is False or isinstance(edit_result, BaseException):
             log.debug("Ban summary prompt edit failed: %s", edit_result)
             try:
-                await messages.send_text(
-                    bot, prompt_chat_id, summary, reply_markup=summary_btn
-                )
+                await send_text(bot, prompt_chat_id, summary, reply_markup=summary_btn)
             except Exception as exc:
                 log.debug("Ban summary fallback send failed: %s", exc)
         if isinstance(upsert_result, BaseException):
@@ -644,7 +642,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
     else:
         upsert_result, pm_result = await asyncio.gather(
             db.users_cache.upsert_user(target_id, None, target_fname),
-            messages.send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
+            send_text(bot, target_id, _pm_text, reply_markup=_pm_btn),
             return_exceptions=True,
         )
         throw_if_cancelled((upsert_result, pm_result))

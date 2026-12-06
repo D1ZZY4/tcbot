@@ -21,20 +21,20 @@ from tcbot.modules.helper.guards import (
 )
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.promote import role_change_prompt
-from tcbot.modules.helper.messages import (
-    callback_args_optional,
-    cb_error_edit,
-    replies,
-    reply_rich,
-    safe_edit_cb,
-)
 from tcbot.modules.helper.pipelines import promote_steps as role_change
 from tcbot.modules.helper.pipelines.demote_actions import Demote
 from tcbot.modules.helper.pipelines.promote_decision import execute_promo_decision
 from tcbot.modules.helper.pipelines.promote_steps import Promote
 from tcbot.modules.helper.pipelines.transfer_owner import execute_transfer
-from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.rich.edit_msg import (
+    answer_ack,
+    callback_args_optional,
+    cb_error_edit,
+    safe_edit_cb,
+)
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.targets import (
     classify_and_load_role,
     refuse_unverified_explicit_token,

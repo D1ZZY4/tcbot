@@ -11,11 +11,11 @@ from types import SimpleNamespace
 import pytest
 
 from tcbot.modules.helper.buttons import about_sections_btn, back_to_about_btn
-from tcbot.modules.helper.messages import (
+from tcbot.modules.helper.menus import info as panels
+from tcbot.modules.helper.menus.info import (
     about_msg,
     about_section_labels,
     about_section_msg,
-    panels,
 )
 
 

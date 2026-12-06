@@ -29,14 +29,10 @@ from tcbot.modules.helper.locale import (
     locale_for_update,
     locale_for_user,
 )
-from tcbot.modules.helper.messages import (
-    appeal_deep_link,
-    message_link,
-    reply_rich,
-    reply_rich_result,
-    send_text,
-)
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
+from tcbot.modules.helper.rich.link import appeal_deep_link, message_link
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,

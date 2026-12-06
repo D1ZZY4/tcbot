@@ -15,13 +15,14 @@ from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import answer_and_edit, reply_rich
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
+    answer_and_edit,
     callback_text_of,
 )
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.table import table, table_cell
 from tcbot.utils.i18n import Safe, bold, code, divider, esc, quote, t
 from tcbot.utils.logger import get_logger

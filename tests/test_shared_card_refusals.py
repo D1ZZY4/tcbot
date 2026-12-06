@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.messages import replies
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines import connect_added, promote_decision
 from tcbot.modules.helper.pipelines.connect_added import BuildConnection
 from tcbot.utils.i18n import t

@@ -250,6 +250,8 @@ Current stack:
 │   │   │   │   └── errors/   Error pipeline: classify, exceptions, redaction, report
 │   │   │   ├── menus/        Menu and panel surfaces, grouped by domain
 │   │   │   │   ├── check/    Profile, ban/appeal lists, and event histories
+│   │   │   │   ├── info.py   About index, section pages, and the group list
+│   │   │   │   ├── replies.py Shared reply and help-text strings, HelpEntry
 │   │   │   │   └── stats/    Overview, roster, member lists, and ban search
 │   │   │   ├── logs/         Audit log surfaces by domain (bans, appeals, proof, …)
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
@@ -262,9 +264,6 @@ Current stack:
 │   │   │   ├── extraction/   Target/user extraction helpers
 │   │   │   ├── identity.py   Self/bot/Telegram/Owner/staff classification
 │   │   │   ├── locale.py     Render-locale resolution (per-update locale)
-│   │   │   ├── messages/       Handler-facing replies, panels, and transport re-exports
-│   │   │   │   ├── panels.py        Shared information and profile panels
-│   │   │   │   └── replies.py       Localized reply functions and HelpEntry shape
 │   │   │   ├── rich/           Rich HTML blocks, links, buttons, and send/edit transports
 │   │   │   │   ├── block.py        Payload assembly and block conversion
 │   │   │   │   ├── button.py       Rich buttons and inline-markup conversion

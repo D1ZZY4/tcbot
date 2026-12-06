@@ -14,8 +14,8 @@ import pytest
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from tcbot import cfg
-from tcbot.modules.helper.messages import send_log
 from tcbot.modules.helper.rich import edit_msg as rich_edit
+from tcbot.modules.helper.rich.edit_msg import send_log
 
 
 class _FakeBot:

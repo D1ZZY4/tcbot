@@ -12,10 +12,13 @@ from pyrogram import Client
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, identity, messages
+from tcbot.modules.helper import buttons, identity
 from tcbot.modules.helper.guards import banned_target_refusal
 from tcbot.modules.helper.locale import locale_for_user
-from tcbot.modules.helper.messages import send_log, send_text
+from tcbot.modules.helper.logs.promotions import promote_request_log
+from tcbot.modules.helper.logs.roles import promoted
+from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
@@ -51,9 +54,7 @@ async def assign_admin(
     for result in cleanup_results:
         if isinstance(result, BaseException):
             log.warning("assign_admin cleanup failed for %d: %s", target_id, result)
-    log_text = messages.promoted(
-        target_id, target_fname, "admin", admin_id, admin_fname
-    )
+    log_text = promoted(target_id, target_fname, "admin", admin_id, admin_fname)
     target_locale = await locale_for_user(target_id)
     results = await asyncio.gather(
         send_log(bot, log_text),
@@ -111,7 +112,7 @@ async def assign_subrole(
     except Exception as exc:
         log.warning("assign_subrole upsert failed for %d: %s", target_id, exc)
     role_label = db.users_roles.role_label(role)
-    log_text = messages.promoted(target_id, target_fname, role, admin_id, admin_fname)
+    log_text = promoted(target_id, target_fname, role, admin_id, admin_fname)
     target_locale = await locale_for_user(target_id)
     results = await asyncio.gather(
         send_log(bot, log_text),
@@ -184,9 +185,7 @@ async def request_admin(
         return False, t("admins.promote.queue_fail", locale)
     if isinstance(owner_id, BaseException):
         owner_id = None
-    req_text = messages.promote_request_log(
-        target_id, target_fname, target_username, request_id
-    )
+    req_text = promote_request_log(target_id, target_fname, target_username, request_id)
     try:
         owner_locale = await locale_for_user(owner_id) if owner_id else None
     except Exception:

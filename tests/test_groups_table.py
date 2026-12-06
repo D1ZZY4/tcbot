@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from tcbot.database.documents import GroupDoc
 from tcbot.database.types import GroupId
-from tcbot.modules.helper.messages.panels import render_groups
+from tcbot.modules.helper.menus.info import render_groups
 
 
 def _groups(count: int = 2) -> list[GroupDoc]:

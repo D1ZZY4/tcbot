@@ -15,7 +15,7 @@ from tcbot.modules.helper.handlers import (
     MessageHandler,
 )
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich, reply_rich_result
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.mod_action_steps import (
     WAITING_PROOF,
     WAITING_REASON,
@@ -33,6 +33,7 @@ from tcbot.modules.helper.pipelines.warn_executor import (
     execute_unwarn,
     execute_warnlist,
 )
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger

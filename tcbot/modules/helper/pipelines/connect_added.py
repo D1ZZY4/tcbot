@@ -17,15 +17,16 @@ from pyrogram.types import ChatMember, InlineKeyboardMarkup
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import identity, messages
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.buttons import connect_join_btn, connect_verify_btn
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import safe_edit_message, send_text
+from tcbot.modules.helper.logs.groups import group_bot_removed_log
 from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
 from tcbot.modules.helper.pipelines.connect_decision import ConnectionDecisionMixin
 from tcbot.modules.helper.pipelines.connect_replay import ConnectionReplayMixin
 from tcbot.modules.helper.pipelines.connect_verify import VERIFY_STEPS
+from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
 from tcbot.modules.helper.rich.formats import (
     divider,
     footer,
@@ -34,6 +35,7 @@ from tcbot.modules.helper.rich.formats import (
     quote,
 )
 from tcbot.modules.helper.rich.list import details, ordered_list
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import bold, code, t
@@ -182,9 +184,9 @@ class ConnectionAddedMixin:
                     )
             if was_connected:
                 try:
-                    await messages.send_log(
+                    await send_log(
                         ctx.bot,
-                        messages.group_bot_removed_log(
+                        group_bot_removed_log(
                             chat_id_of(chat), chat.title or "Unknown"
                         ),
                     )
@@ -205,7 +207,7 @@ class ConnectionAddedMixin:
                     " admin rights are restored."
                 )
                 try:
-                    await messages.send_log(ctx.bot, warning_text)
+                    await send_log(ctx.bot, warning_text)
                 except Exception as exc:
                     log.warning(
                         "Failed to send admin-rights-lost warning for chat=%d: %s",

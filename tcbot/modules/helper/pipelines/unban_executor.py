@@ -11,11 +11,14 @@ import asyncio
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.database import documents as docs
-from tcbot.modules.helper import guards, identity, messages
+from tcbot.modules.helper import guards, identity
 from tcbot.modules.helper.context import Ctx, display_name
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import reply_rich, send_log
+from tcbot.modules.helper.logs.bans import unban_log
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
+from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
@@ -61,7 +64,7 @@ async def execute_unban(
         if msg is not None:
             await reply_rich(
                 msg,
-                messages.replies.refuse_anon_admin(locale, plain=True),
+                replies.refuse_anon_admin(locale, plain=True),
                 log_label="Unban anonymous-admin refusal",
             )
         return
@@ -390,7 +393,7 @@ async def execute_unban(
     else:
         unban_note = t("unbanning.note.full", locale, total=total)
 
-    log_text = messages.unban_log(
+    log_text = unban_log(
         target_id,
         target_fname,
         admin.id,
@@ -407,7 +410,7 @@ async def execute_unban(
             ),
             reply_rich(
                 msg,
-                messages.replies.outcome_card(
+                replies.outcome_card(
                     t("unbanning.summary.title", locale, plain=True),
                     [
                         (

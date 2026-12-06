@@ -16,13 +16,13 @@ from pyrogram.enums import ChatMembersFilter
 
 from tcbot import database as db
 from tcbot import telegram_actions
-from tcbot.modules.helper import messages
-from tcbot.modules.helper.messages import send_log
+from tcbot.modules.helper.logs.groups import group_connected_log
 from tcbot.modules.helper.pipelines.connect_common import (
     harvest_admin_identities,
     harvest_tasks,
 )
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
+from tcbot.modules.helper.rich.edit_msg import send_log
 from tcbot.utils.dispatch import (
     count_transient_errors,
     fan_out,
@@ -404,7 +404,7 @@ class ConnectionReplayMixin:
         try:
             await send_log(
                 bot,
-                messages.group_connected_log(
+                group_connected_log(
                     chat_id, chat_title, owner_id, owner_fname, chat_username
                 ),
             )

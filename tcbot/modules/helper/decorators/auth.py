@@ -20,7 +20,8 @@ from tcbot import database as db
 from tcbot.modules.helper.guards import required_rank
 from tcbot.modules.helper.identity import is_anon_admin
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.menus import replies
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 
 if TYPE_CHECKING:
     from tcbot.database.users_roles import RoleName

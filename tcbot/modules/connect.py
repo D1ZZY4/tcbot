@@ -22,14 +22,11 @@ from tcbot.modules.helper.handlers import (
 )
 from tcbot.modules.helper.identity import is_anon_admin
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import (
-    replies,
-    reply_rich,
-    reply_rich_result,
-    safe_edit,
-    send_text,
-)
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.connect_added import connection
+from tcbot.modules.helper.rich.edit_msg import safe_edit
+from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import fan_out, gather_bounded, throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger

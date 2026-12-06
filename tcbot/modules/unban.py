@@ -15,8 +15,9 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.guards import resolve_and_check
 from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.unban_executor import execute_unban
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.scope import retire_moderation_flows
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import identity
-from tcbot.modules.helper.messages import message_link
 from tcbot.modules.helper.rich.formats import (
     centered_text,
     divider,
@@ -21,6 +20,7 @@ from tcbot.modules.helper.rich.formats import (
     page_title,
     quote,
 )
+from tcbot.modules.helper.rich.link import message_link
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import bold, code, italic, t, user_ref

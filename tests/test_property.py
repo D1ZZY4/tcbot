@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tcbot import parse_list
-from tcbot.modules.helper.messages import chat_id_to_link_id, message_link
+from tcbot.modules.helper.rich.link import chat_id_to_link_id, message_link
 from tcbot.utils.i18n import esc
 
 # * Keep examples fast: the suite already covers behaviour with unit tests,

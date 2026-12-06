@@ -15,7 +15,7 @@ import pytest
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules import disconnecting as disc
-from tcbot.modules.helper.messages import replies
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.button import ANONYMOUS_BOT_ID
 from tcbot.utils.i18n import t
 

@@ -12,15 +12,22 @@ from pyrogram.types import Message
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, guards, identity, messages
+from tcbot.modules.helper import buttons, guards, identity
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich, send_log
+from tcbot.modules.helper.logs.moderation import (
+    resetwarns_log,
+    unwarn_log,
+    warn_log,
+)
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,
 )
+from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
@@ -139,7 +146,7 @@ async def execute_warn(
     proof_link: str | None = proof_upload.link if proof_upload else None
     warn_proof_id: int | None = proof_upload.message_id if proof_upload else None
     proof_btn = buttons.action_proof_btn(target_id, proof_link, locale)
-    log_text = messages.warn_log(
+    log_text = warn_log(
         target_id,
         target_name,
         admin_id,
@@ -692,7 +699,7 @@ async def execute_unwarn(
             chat_id,
         )
         new_count = max(count - 1, 0)
-    log_text = messages.unwarn_log(
+    log_text = unwarn_log(
         target_id,
         target_name,
         admin.id,
@@ -868,7 +875,7 @@ async def execute_resetwarns(
             log_label="execute_resetwarns no-warns",
         )
         return
-    log_text = messages.resetwarns_log(
+    log_text = resetwarns_log(
         target_id,
         target_name,
         admin.id,
