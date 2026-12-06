@@ -52,7 +52,12 @@ Priority list:
 4. **Text-mention entity, then `@mention` entity**, in `_entity_target()`.
 
 With `prefer_explicit=True`, any resolving arg wins over the reply; if it
-resolves to nobody, the reply still stands. `extract_mod_target()` wraps
+resolves to nobody, the reply still stands. Single-action commands
+(unban, unmute, unwarn, reset-warns, warn list) and the grant-style
+commands (promote, demote, transfer) instead refuse on a target-shaped
+token (including a negative, zero, or overlong numeric one) that does not
+verify, rather than silently acting on the quoted user.
+`extract_mod_target()` wraps
 `extract_target()` and also reports whether `args[0]` was consumed as the
 target, so entries split reason text without reimplementing the override rule.
 Only users resolve: a negative token is a chat id and is rejected before any
@@ -176,8 +181,8 @@ itself stays instant.
 ## Mention formatting
 
 User mentions are owned by `modules/helper/rich/button.py::mention_button`,
-reached through `utils.i18n.user_ref(user_id, name, username=None)` and its
-`user_ref(..., mention_url=False)` form. A shape-valid username becomes a
+imported directly by callers (often aliased as `user_ref`):
+`mention_button(user_id, name, *, username=None, mention_url=True)`. A shape-valid username becomes a
 `https://t.me/{username}` URL button; any other addressable user id becomes the
 documented `tg://user?id=` mention URL, which Telegram renders as the native
 profile button. The numeric id is the identity, so a mention never depends on
@@ -205,14 +210,14 @@ The numeric ID remains the identity key; a username is only the durable link
 when available.
 
 `code()` renders ids inside literal code spans, and `bold()` wraps static
-labels. Do not combine `user_ref(x)` and `code(x)` for the same value. The test
+labels. Do not combine a mention button and `code(x)` for the same value. The test
 file `tests/test_formatter.py` pins these shapes.
 
 ## Erasure and username validation
 
 | Item | Definition |
 |---|---|
-| `safe_username(username)` | Returns the value only when it matches `^[A-Za-z0-9_]{5,32}$`, otherwise `None`. |
+| `is_valid_username(username)` (`rich/button.py`) | True only when the value matches `^[A-Za-z0-9_]{5,32}$`. |
 | `get_by_username(username)` | Exact case-folded username lookup in `telegram_users`, used by the cached-username fallback. |
 | `is_placeholder_name(name)` | True for empty, `User <id>`, or bare numeric names. |
 | `erasure_db.request_erasure(user_id, reason, source=...)` | Queues an account erasure by calling the SQL function `request_user_erasure(:user_id, :reason, :source)`. The source is `operator` by default; the deleted-account sweep passes `sweep`. |

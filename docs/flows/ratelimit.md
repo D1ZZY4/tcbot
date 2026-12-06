@@ -179,7 +179,9 @@ that would time out, and the unused coroutine is closed. Successes call
 and `OSError` call `record_failure()`. A `BadRequest` is an API refusal,
 not congestion, so it
 calls `release_probe(reached_service=True)` and does not count against the
-breaker. `CancelledError` always propagates so shutdown is never coerced into
+breaker; a raw-free local peer miss or pagination error is not a refusal
+(no request reached Telegram), so it releases the probe without proving
+the service answered. `CancelledError` always propagates so shutdown is never coerced into
 per-group failure data. The breaker's `admission_headroom` property reports how
 many calls a closed circuit can still admit; the enforcement worker sizes its
 claims with it.

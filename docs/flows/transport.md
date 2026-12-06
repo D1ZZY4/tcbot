@@ -246,8 +246,8 @@ lists with attributes and bare media are recognized as blocks too.
 
 | Helper | Behavior |
 |---|---|
-| `answer_ack(q)` | `q.answer()` with no text; never raises. |
-| `answer_alert(q, text)` | `q.answer(text, show_alert=True)`; never raises. |
+| `answer_ack(q)` | `q.answer()` with no text; ordinary failures are logged, cancellation propagates. |
+| `answer_alert(q, text)` | `q.answer(text, show_alert=True)`; ordinary failures are logged, cancellation propagates. |
 | `answer_and_edit(q, text, **kwargs)` | `q.answer()` and `safe_edit_cb()` in one `asyncio.gather(..., return_exceptions=True)`. |
 | `ack_and_render(q, data_coro)` | `q.answer()` parallel to a data coroutine returning `(text, markup)`, then `safe_edit_cb()`. |
 | `cb_error_edit(q, text, *, log_label, ...)` | Catch-all replacement of the message with a notice; the existing keyboard is always cleared. |
@@ -271,8 +271,11 @@ keyboard, as traced in [Appeals](appeals.md#durable-card-edits).
 There is no application-level default parse-mode setting in `__main__.py`.
 
 User-facing wording comes from `t()` in `utils/i18n.py`, which owns the `Safe`
-marker and the shared markup helpers `esc`, `bold`, `italic`, `underline`,
-`strike`, `code`, `pre`, `link`, `user_ref`, and `safe_username`. Catalogs use
+marker, the catalog, and locale resolution only. Markup helpers are imported
+directly from their rich owners: `esc`, `bold`, `italic`, `underline`,
+`strike` from `rich/style.py`; `code`, `pre` from `rich/formats.py`; `link`
+from `rich/link.py`; and user mentions as `mention_button` from
+`rich/button.py`. Catalogs use
 one style convention: `` `code` `` for commands and IDs, `*bold*` for field
 labels, and `~italic~` for short secondary qualifiers. Stats and check panels
 open with `page_title(title, community=...)`, a centered bold
@@ -298,9 +301,9 @@ rich helpers; a direct Kurigram send leaves the HTML tags visible to users.
 
 `modules/helper/logs/common.py` owns `LogBuilder`, a fluent builder with
 `detail_field`, `field`, `code_field`, `mention_field`, `link_field`, `raw`,
-`section`, `date`, and `build`. Field entries render as compact two-column
+`block`, `section`, `date`, and `build`. Field entries render as compact two-column
 rich tables; `raw` keeps free-form prose and `section` inserts a divider between
-tables. `send_log(bot, text, **kwargs)` in `rich/edit_msg.py` always posts to
+tables. `send_log(bot, text, *, reply_markup=None)` in `rich/edit_msg.py` always posts to
 `cfg.logs` (chat and thread) through `send_rich`. Error reports take the separate
 `cfg.logs_errors` path and do not use `LogBuilder`.
 
@@ -319,7 +322,7 @@ tables. `send_log(bot, text, **kwargs)` in `rich/edit_msg.py` always posts to
 | `chat_id_to_link_id(chat_id)` | Strip the `-100` supergroup prefix for a `t.me/c/` URL. |
 | `message_link(chat_id, message_id, thread_id=None)` | `https://t.me/c/<id>/<message_id>` plus `?thread=<id>` when provided. |
 | `appeal_deep_link(bot_username, ban_id)` | `https://t.me/<username>?start=appeal_<ban_id>`, or empty when the username is unknown. |
-| `resolve(bot, chat_id)` | Public username or invite link, cached for 300 s (3600 s for an exported primary invite link) with the shared 3 s lookup timeout (`TELEGRAM_LOOKUP_TIMEOUT`). |
+| `resolve(bot, chat_id)` | Public username or invite link, cached for 300 s (3600 s for an exported primary invite link), with a private 10 s budget (`rich/link.py` `_LOOKUP_TIMEOUT_S`, deliberately wider than the 3 s hot-path budget). |
 | `display(bot, chat_id)` | `resolve()` result, falling back to the numeric chat id. |
 | `forget(chat_id)`, `clear()` | Drop one cached link or every cached link. |
 
@@ -350,4 +353,5 @@ client's internal retry budget. `TELEGRAM_LOOKUP_TIMEOUT` bounds a hot-path
 lookup; `TELEGRAM_STARTUP_LOOKUP_TIMEOUT` bounds the primary-group readiness
 check, whose `get_chat` also resolves and stores the peer through PostgreSQL.
 The Kurigram client owns its HTTP timeouts and connection pool. The notification
-worker wraps its card edit in the same deadline.
+worker's card edits rely on the edit transport's own per-attempt deadline
+instead of an additional outer timeout.

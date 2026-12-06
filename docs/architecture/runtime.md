@@ -80,7 +80,7 @@ caplog and the Telegram error handler see records. Use a module logger rather
 than `print()`. `log_execution` binds `update_id`, `user_id`, and `chat_id` to
 each line until the handler returns.
 
-`errors/classify.py` classifies exceptions and suppresses benign and transient
+`utils/errors/classify.py` classifies exceptions and suppresses benign and transient
 ones. `errors/report.py` owns dedupe, throttling, and delivery: it scrubs
 credential-shaped text and exact configured secrets, fingerprints and
 deduplicates incidents, and ships reports as rich payloads to the configured
@@ -162,8 +162,11 @@ invalidation cannot republish an old value. `peek()` and `peek_many()` are
 display hints only.
 
 `invalidate(key)` removes L1, advances the generation, and enqueues a Redis
-delete. For revocation prefixes it first writes a short-lived tombstone that
-other processes check before trusting an L2 hit. `clear_all()` sweeps the prefix
+delete. For revocation prefixes it first writes a token tombstone that other
+processes check (existence only) before trusting an L2 hit; a delete that
+lands without its marker rewrites the marker and re-deletes, and a marker
+written before its delete is shortened token-bound to a grace window.
+`clear_all()` sweeps the prefix
 with `SCAN` and `UNLINK`, bumping the epoch on both sides.
 
 Redis mutations are chained FIFO per `(prefix, event loop)` with a shielded
