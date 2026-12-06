@@ -51,8 +51,9 @@ commands live in [`docs/operations/ci-cd.md`](../../docs/operations/ci-cd.md).
 
 ## Compatibility
 
-- Preserve backward compatibility for production moderation, role, and database
-  behavior.
+- Preserve backward compatibility for externally observable production moderation, role, and database behavior unless an approved breaking change is required.
+- Compatibility applies to documented behavior, persisted data, and intentionally public interfaces. It does not require preserving obsolete internal Python import paths after a source-module move.
+- When an internal symbol moves, update callers to import directly from its defining source module. Do not add re-imports, re-exports, forwarding modules, or compatibility aliases solely to keep the old internal path working; follow `code-style.md`.
 - Do not remove meaningful behavior merely to silence a warning.
 - Treat every moderation flow change as potentially high impact: verify success
   and failure paths, alternate entry points, and state transitions.

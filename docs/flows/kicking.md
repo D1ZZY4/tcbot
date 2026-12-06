@@ -145,7 +145,7 @@ banned.
 
 ## Logging and edge cases
 
-`messages.kick_log()` builds the federation log posted to `cfg.logs` with a proof
+`kick_log()` in `tcbot/modules/helper/logs/moderation.py` builds the federation log posted to `cfg.logs` with a proof
 button when evidence landed. Reason and proof prompts use the rich transport
 with no parse mode. Module and flow failures log through the module logger with
 the target and action identifiers.

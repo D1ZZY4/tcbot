@@ -35,7 +35,7 @@ These rules apply to asynchronous handlers, application services, domain pipelin
 **Related project documentation:**
 
 - Handler authorization and permission boundaries: [`security-rules.md`](security-rules.md).
-- Python conventions, typing, and module boundaries: [`code-style.md`](code-style.md).
+- Python conventions, typing, module boundaries, and direct-source imports without re-export layers: [`code-style.md`](code-style.md).
 - CI/CD and validation requirements: [`docs/operations/ci-cd.md`](../../docs/operations/ci-cd.md).
 
 ---

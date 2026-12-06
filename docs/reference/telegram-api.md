@@ -235,6 +235,19 @@ check uses that lightweight read with the wider budget, and the generated TL
 layer is still 234 (`pyrogram/raw/all.py`). No live Telegram RPC was sent for
 this re-check.
 
+Re-checked on 2026-12-06 against the installed 2.2.28 source and the official
+Telegram method pages. Context7 still has no indexed 2.2.28 release for
+`/kurigram-org/kurigram`; it served v2.2.27 with a version note for the raw
+invoke and moderation-method queries. The `/websites/core_telegram_bots_api`
+query again returned changelog fragments, so the official method pages remain
+the source for rights and errors. The installed `channels.EditBanned`
+generated function (layer 234, `raw/functions/channels/edit_banned.py`) still
+takes exactly one complete `ChatBannedRights` object, and the official
+`channels.editBanned` page still marks the method as callable by both users
+and bots while listing `CHAT_ADMIN_REQUIRED` and `USER_ADMIN_INVALID`: method
+eligibility and chat-level authorization remain separate checks. No live
+Telegram RPC was sent for this re-check.
+
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed
 server response.

@@ -165,8 +165,9 @@ proof both commit, or neither does.
 | `demote_before_enforcement` | `demote_actions.py` | Runs after proof before enforcement. |
 | `archive_proof` | `moderation_db.py` | Durable evidence rows. |
 
-The proof metadata is built by `messages.proof_caption_new()` for new decisions
-and `messages.proof_caption_update()` for re-bans, where it carries the previous
+The proof metadata is built by `proof_caption_new()` in
+`tcbot/modules/helper/logs/proof.py` for new decisions and
+`proof_caption_update()` there for re-bans, where it carries the previous
 proof link. Both return a compact label/value rich table; it follows the
 slideshow as a separate block in the same message, because a Telegram caption
 only accepts inline text and cannot hold a table. See [Transport](transport.md)

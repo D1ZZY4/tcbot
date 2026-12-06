@@ -54,17 +54,21 @@ direct, not overly formal.
 Good documentation should:
 
 - describe current behavior, not planned behavior unless clearly marked,
+- verify technical claims, APIs, configuration names, and file paths against the current source tree,
+- use the implementation source as the authority for code behavior; treat older documentation and summaries as secondary references,
+- show imports from the module that actually defines or owns a symbol, never from a convenience re-export layer,
 - link to related docs using relative paths,
-- avoid real tokens, database URIs, private credentials, or sensitive chat
-  IDs,
-- use code blocks for commands, env examples, and file-layout examples,
+- avoid real tokens, database URIs, private credentials, or sensitive chat IDs,
+- use code blocks for commands, environment examples, and file-layout examples,
 - keep user-facing setup steps separate from agent-only rules,
 - mention validation commands when they matter,
 - avoid stale references to files that do not exist.
 
 ## Project Facts To Keep Current
 
-As of 2026-11-10, TCF Bot uses:
+The following project baseline was recorded on 2026-11-10. Treat it as a verification starting point, not proof of the current repository state. Before relying on any item or updating documentation that mentions it, inspect the current source, `pyproject.toml`, lockfile, and relevant configuration. Update this recorded date only after verifying the complete list.
+
+TCF Bot baseline recorded on 2026-11-10:
 
 - Python 3.14 project target
 - `kurigram[fast]>=2.2.28,<3`, the sole Telegram framework, including native
@@ -128,8 +132,8 @@ uv run python -m tcbot
 
 1. Inventory the requested Markdown files.
 2. Check current repository structure before documenting paths.
-3. Inspect relevant code or config templates only as needed.
-4. Update docs with minimal but complete edits.
+3. Inspect the actual source modules and configuration that own every technical fact being documented. Do not infer implementation behavior from filenames, summaries, stale docs, or import aliases.
+4. Update docs with minimal but complete edits, using direct source-module paths in code examples.
 5. Update indexes when adding a new documentation file.
 6. Search for stale links or old filenames.
 7. Run lightweight validation.

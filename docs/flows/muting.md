@@ -185,7 +185,7 @@ statuses and up to three attempts. See [Persistence](persistence.md).
 
 ## Logging and edge cases
 
-`messages.mute_log()`, `messages.unmute_log()`, and the proof caption builders
+`mute_log()` and `unmute_log()` in `tcbot/modules/helper/logs/moderation.py`, and the proof caption builders
 produce federation log posts. The moderator prompt is edited with a delivery
 summary. Duration display uses `fmt_duration()` from `time_and_date.py`; a
 partial unit keeps its remainder so the displayed value never understates the

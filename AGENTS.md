@@ -252,9 +252,15 @@ Current stack:
 │   │   │   │   ├── check/    Profile, ban/appeal lists, and event histories
 │   │   │   │   ├── info.py   About index, section pages, and the group list
 │   │   │   │   ├── replies.py Shared reply and help-text strings, HelpEntry
-│   │   │   │   └── stats/    Overview, roster, member lists, and ban search
+│   │   │   │   ├── stats/    Overview, roster, member lists, and ban search
+│   │   │   │   ├── appeals.py Appeal instruction panel
+│   │   │   │   ├── promote.py Role-change picker prompt
+│   │   │   │   ├── proof.py  Proof prompt builder and content
+│   │   │   │   └── reason.py Reason prompt builder
 │   │   │   ├── logs/         Audit log surfaces by domain (bans, appeals, proof, …)
 │   │   │   ├── buttons/      Inline button builders (rendered as rich buttons)
+│   │   │   │   ├── admin.py, appeal.py, ban.py, check.py, common.py
+│   │   │   │   ├── drills.py, flows.py, language.py, menus.py, stats.py, topics.py
 │   │   │   │   └── nav.py     Previous/next row for paged views
 │   │   │   ├── decorators/    Rate limiter, tier guards, execution logging
 │   │   │   ├── guards.py      Permission gates: may the executor act, and on whom

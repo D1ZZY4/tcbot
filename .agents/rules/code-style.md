@@ -17,8 +17,8 @@ This file owns code and architecture conventions. Referenced documents own their
 - Use two blank lines between top-level functions and classes after formatting.
 - Prefer focused functions, explicit responsibilities, and early returns over deeply nested conditionals.
 - Keep every runtime Python module under `tcbot/` at or below 1,000 lines. Treat this as a hard limit, not a target to fill. Test modules may exceed it when splitting would obscure one scenario, but keep them cohesive and split by behavior when they grow unwieldy.
-- When a module exceeds the file budget, split it into a same-named package containing focused submodules.
-- When a split moves a public symbol, update every caller to import from the focused submodule. Do not keep old dotted import paths alive with a forwarding re-export layer.
+- When a module exceeds the file budget, split it into a same-named package containing focused source submodules. Keep the package initializer minimal and free of symbol-forwarding exports.
+- After a split, update every caller and test to import moved symbols directly from the focused submodule that defines or owns them. Do not preserve the old dotted path through a forwarding import, alias, wrapper, or re-export.
 - Keep source compatible with the Ruff configuration in `pyproject.toml`.
 
 Example module header:
@@ -39,13 +39,50 @@ from __future__ import annotations
 - Keep related functionality close to the domain that owns it.
 - Prefer extending an existing module or helper over introducing a parallel abstraction.
 - Split oversized modules by responsibility, not merely to reduce line counts.
-- Avoid circular imports, unnecessary compatibility wrappers, and excessive re-export layers.
-- Keep package initialization lightweight and predictable.
-- Preserve established public interfaces unless a deliberate change is required.
+- Avoid circular imports, compatibility wrappers, forwarding modules, and re-export layers.
+- Keep package initialization lightweight and limited to genuine initialization, registration, or discovery responsibilities.
+- Never use `__init__.py` as a barrel that re-exports symbols defined in other modules.
+- Treat internal Python import paths as implementation details unless the project explicitly documents them as stable public APIs.
+- Preserve established public interfaces unless a deliberate change is required and approved.
+
+---
+
+## Source-First Changes
+
+The repository's actual source files are the authority for implementation work.
+
+Before changing existing code:
+
+- Open and read the complete target source file, not only a search excerpt, copied snippet, generated summary, or remembered version.
+- Inspect the relevant definitions, direct callers, related tests, configuration, and ownership boundaries needed to understand the change.
+- Confirm which existing source module owns the behavior before deciding where to edit or add code.
+- Modify the actual owning source file. Do not create a shadow copy, duplicate implementation, replacement module, or temporary source file as a substitute for updating the real implementation.
+- Extend or correct an existing implementation when it already owns the required behavior. Do not create a second helper or parallel abstraction for the same responsibility.
+- After moving or renaming a definition, update every affected caller to its new direct source path and remove obsolete paths in the same change.
+
+Never reconstruct an existing implementation from partial context when the repository source is available. Read the source first, make the smallest correct change at its owner, and verify the actual resulting file and its callers.
 
 ---
 
 ## Imports
+
+### Direct Source Imports and No Re-Exports
+
+Import symbols from the source module that actually defines or owns their implementation. The import path must identify the real implementation module, not an intermediate package or convenience module that only forwards the name.
+
+Rules:
+
+- Import a function, class, constant, or type directly from the module where it is defined or canonically implemented.
+- Do not import a symbol through a package `__init__.py`, barrel module, aggregator, unrelated feature module, or facade when that file only re-exports the symbol.
+- Do not add re-imports that pull a symbol into an intermediate module solely to expose it again from another path.
+- Do not add re-exports, `__all__` forwarding entries, module-level `__getattr__` exports, compatibility aliases, forwarding modules, or wrapper functions solely to preserve an old internal import path.
+- When a symbol moves, update every production caller, test, and internal reference to the new defining module in the same change. Remove obsolete imports and paths instead of keeping two routes to the same implementation.
+- Do not copy or re-implement existing functionality in a second source file to avoid correcting imports. Extend or change the actual owning source module, then import it directly.
+- Keep `__init__.py` free of symbol forwarding. It may contain only initialization, registration, or discovery logic that genuinely belongs to that package.
+- Keep established canonical project entry points such as `from tcbot import cfg` and `from tcbot import database as db` when they are the repository's intended interfaces. These explicit conventions do not authorize adding new package-level export barrels.
+- Preserve an import path only when it is an explicitly documented stable public API and the task requires compatibility. Do not assume an internal module path is public merely because existing callers use it.
+
+The goal is one authoritative definition and one direct route to it. A moved implementation must not leave behind a second import surface that obscures where the code actually lives.
 
 Order imports as follows:
 
@@ -63,7 +100,7 @@ Rules:
 - Prefer `from tcbot import cfg` for configuration.
 - Prefer `from tcbot import database as db` in feature modules.
 - Do not import raw environment variables outside `tcbot/__init__.py`.
-- Avoid importing implementation details from unrelated feature modules when a shared owning module already exposes the required interface.
+- Import from the module that owns the required interface; do not route imports through unrelated feature modules or convenience re-export modules.
 - Remove unused and redundant imports.
 
 ---
@@ -150,7 +187,7 @@ Detailed failure propagation, concurrency, cancellation, and timeout behavior fo
 ### Message Formatting
 
 - Bot messages render in the viewer's locale, with `en-US` as the default locale.
-- User-facing messages are sent as rich messages through the `messages/` helpers; no parse mode is selected.
+- User-facing messages are sent as rich messages through the transports in `tcbot/modules/helper/rich/` (`send_msg`, `reply_msg`, `edit_msg`, `forward_msg`); no parse mode is selected.
 - Never use HTML parse mode.
 - Never hardcode user-facing wording in Python. Follow the [Internationalization](#internationalization-i18n) rules.
 - Escape user-provided text with `esc()`.
@@ -270,7 +307,7 @@ The translator contract lives in [`i18n/README.md`](../../i18n/README.md). The u
 - Conversation files use domain names without `flow` in the filename (`*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_actions.py`, `*_panels.py`, or a plain domain name). Moderation flows use the flat `<mod>_executor.py` and `<mod>_conversation.py` pair.
 - Keep flow files within the file budget.
 - Split an oversized conversation module into a same-named package with focused submodules.
-- A package's own public surface may re-export its focused submodules. Do not add a forwarding layer solely to keep a pre-split dotted path alive; update callers of a moved symbol to import from the focused submodule.
+- Keep the package initializer free of symbol re-exports. Update every caller to import each moved symbol directly from the focused submodule that defines or owns it. Do not add a forwarding layer, compatibility import, or alternate path to preserve the pre-split dotted path.
 - Never create `*_conv.py` files.
 - Kick, mute, and warn use `mod_action_steps.build_modaction_conv()`.
 - Ban uses `ban_conversation.ban_conversation()` from the flat `ban_*` pipeline modules.
@@ -355,6 +392,9 @@ The following patterns are forbidden:
 - Using HTML parse mode.
 - Duplicating reason or proof workflow state handlers.
 - Calling raw `col()` from feature modules.
+- Adding symbol re-exports, barrel imports, forwarding modules, or compatibility aliases for internal source paths.
+- Importing a symbol through an intermediate module when its defining source module is available.
+- Duplicating an existing implementation in another source file instead of using the actual owning module.
 - Leaving dead or commented-out code.
 - Swallowing exceptions silently.
 - Adding dependencies without updating `pyproject.toml` and `uv.lock` through `uv`.

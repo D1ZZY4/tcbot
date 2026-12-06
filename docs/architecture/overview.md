@@ -112,8 +112,8 @@ Handlers are small orchestration functions. A typical handler guards
 `effective_message`, `effective_user`, and `effective_chat`; resolves the locale
 once with `locale_for_update`; delegates authorization to decorators and guards;
 delegates persistence to `*_db.py` helpers; delegates multi-step work to a
-domain-named pipeline module; and sends replies through the `messages` helpers
-(`reply_rich`, defined in `rich/reply_msg.py`).
+domain-named pipeline module; and sends replies through the rich transports in
+`tcbot/modules/helper/rich/` (`reply_rich` in `rich/reply_msg.py`).
 
 Decorator order is fixed: `ratelimiter()` outermost, the required authorization
 guard second, and `log_execution` innermost. Message-event handlers are exempt

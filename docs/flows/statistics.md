@@ -252,12 +252,12 @@ All panels are assembled as localized rich text and delivered through
 
 | Helper | Responsibility |
 |---|---|
-| `rich/formats.py::page_title` | Centered bold `Title · Community` header shared by every stats and check pane. |
+| `rich/formats.py::panel_header` | Centered bold `Title · Community` header plus divider, shared by every stats and check pane. |
 | `rich/formats.py::centered_text` | Centered borderless line for a staff count, a banned badge, or a group name. |
 | `ban_info.build_ban_detail` | Full ban detail card plus proof link, used by `/check` and `/checkme`. Stats ban rows show the key fields inline instead. |
 | `ban_info.build_ban_summary` | `/checkme` ban summary card and back navigation. |
-| `messages/panels.py::about_msg` | About section index rendered from `about.index.*` catalog keys; each of the three section pages uses `about.section.*`. |
-| `messages/panels.py::render_groups` | Group list as a compact rich table: one Group column in the simple view and Group plus ID in Details. Truncated at `_MAX_RENDER_CHARS = 3800` to keep the menu scannable. |
+| `menus/info.py::about_msg` | About section index rendered from `about.index.*` catalog keys; each of the three section pages uses `about.section.*`. |
+| `menus/info.py::render_groups` | Group list as a compact rich table: one Group column in the simple view and Group plus ID in Details. Truncated at `_MAX_RENDER_CHARS = 3800` to keep the menu scannable. |
 
 Dynamic values are wrapped with `Safe()` only after passing through `code()`,
 `bold()`, `italic()`, `user_ref()`, `fmt_date()`, or `fmt_time()`. The `t()` call
