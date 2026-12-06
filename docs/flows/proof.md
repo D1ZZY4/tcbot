@@ -154,7 +154,7 @@ proof both commit, or neither does.
 | Helper | Owner | Role |
 |---|---|---|
 | `PROOF_MEDIA_FILTER` | `proof_steps.py` | Accepted media shapes. |
-| `BuildProof` | `proof_steps.py` | Keyboard and prompts. |
+| `BuildProof` | `menus/proof.py` | Keyboard and prompts. |
 | `proof_step_btn` | `buttons/flows.py` | Skip, Done, Cancel callbacks. |
 | `upload_proof_media` | `proof_post.py` | Upload owner and `ProofUpload`. |
 | `upload_proof_items` | `proof_post.py` | Rich slideshow chunking and embedded media. |

@@ -16,10 +16,10 @@ from tcbot.modules.help import _help_index_text, _module_text
 from tcbot.modules.helper import buttons, guards
 from tcbot.modules.helper.ban_info import build_ban_detail
 from tcbot.modules.helper.buttons import nav_row
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.messages import replies
 from tcbot.modules.helper.pipelines.connect_added import BuildConnection
-from tcbot.modules.helper.pipelines.mod_action_steps import BuildReason
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
 from tcbot.utils.i18n import esc
 
 

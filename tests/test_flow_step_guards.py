@@ -14,12 +14,13 @@ import pytest
 from pyrogram import ContinuePropagation
 from pyrogram.types import InlineKeyboardMarkup
 
+from tcbot.modules.helper.menus.proof import BuildProof, _display_reason
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.pipelines import (
     ban_proof_handlers,
     ban_session,
     mod_action_steps,
 )
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof, _display_reason
 from tcbot.modules.helper.scope import retire_moderation_flows
 
 
@@ -88,7 +89,7 @@ def test_idle_moderation_media_is_not_buffered() -> None:
     """A stray photo is not held as proof for a later action."""
     flow = mod_action_steps._ModActionFlow(
         "kick",
-        mod_action_steps.BuildReason("kick"),
+        BuildReason("kick"),
         BuildProof("kick"),
         lambda *args, **kwargs: None,
         "moderator",
@@ -115,7 +116,7 @@ def test_a_replied_prompt_becomes_the_live_prompt() -> None:
     """A fallback reply rebinds the prompt its own buttons are checked against."""
     flow = mod_action_steps._ModActionFlow(
         "kick",
-        mod_action_steps.BuildReason("kick"),
+        BuildReason("kick"),
         BuildProof("kick"),
         lambda *args, **kwargs: None,
         "moderator",
@@ -135,7 +136,7 @@ def test_a_gone_prompt_sends_to_its_recorded_chat(
     """A failed edit sends the step to the prompt chat, then rebinds it."""
     flow = mod_action_steps._ModActionFlow(
         "kick",
-        mod_action_steps.BuildReason("kick"),
+        BuildReason("kick"),
         BuildProof("kick"),
         lambda *args, **kwargs: None,
         "moderator",

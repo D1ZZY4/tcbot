@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pyrogram import ContinuePropagation, filters
@@ -15,7 +14,6 @@ from pyrogram.filters import Filter as BaseFilter
 from pyrogram.types import InlineKeyboardMarkup, Message
 
 from tcbot.modules.helper import guards, identity
-from tcbot.modules.helper.buttons import reason_step_btn
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.extraction import parse_user_id_token
 from tcbot.modules.helper.handlers import (
@@ -24,6 +22,8 @@ from tcbot.modules.helper.handlers import (
     MessageHandler,
 )
 from tcbot.modules.helper.locale import locale_for_update
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.messages import (
     clear_markup_cb,
     replies,
@@ -33,7 +33,7 @@ from tcbot.modules.helper.messages import (
     safe_edit_message,
     send_text,
 )
-from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER, BuildProof
+from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER
 from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert
 from tcbot.modules.helper.scope import (
     callback_is_current,
@@ -41,7 +41,7 @@ from tcbot.modules.helper.scope import (
     flow_scope,
 )
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, esc, t
+from tcbot.utils.i18n import esc, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import (
     ALL_PREFIXES_CMD_FILTER,
@@ -105,52 +105,6 @@ def reason_too_long_text(actual_len: int, locale: str | None = None) -> str:
         actual=actual_len,
         plain=True,
     )
-
-
-# ───────────────────────── Reason builder ───────────────────────── #
-
-
-@dataclass(frozen=True)
-class BuildReason:
-    """Configurable reason-step keyboard and prompt builder."""
-
-    action: str
-    skip_allowed: bool = field(default=True, kw_only=True)
-
-    def keyboard(self, locale: str | None = None) -> InlineKeyboardMarkup:
-        """Return the reason-step keyboard (Skip only when allowed)."""
-        return reason_step_btn(
-            self.action, skip_allowed=self.skip_allowed, locale=locale
-        )
-
-    def prompt(
-        self,
-        target_mention: str,
-        action_label: str,
-        extra_info: str = "",
-        locale: str | None = None,
-    ) -> str:
-        """Prompt asking the moderator to type a reason."""
-        suffix = Safe(f" {extra_info}") if extra_info else Safe("")
-        skip_hint = (
-            Safe("")
-            if not self.skip_allowed
-            else Safe(
-                t(
-                    "reason.hint.skip",
-                    locale,
-                    label=Safe(bold(t("button.skip", locale, plain=True))),
-                )
-            )
-        )
-        return t(
-            "reason.prompt.body",
-            locale,
-            verb=Safe(t(f"proof.action.{action_label}.verb", locale)),
-            target=Safe(target_mention),
-            suffix=suffix,
-            skip_hint=skip_hint,
-        )
 
 
 # ──────────────────────── Shared conversation state ─────────────────────── #

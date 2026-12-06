@@ -12,13 +12,13 @@ from typing import Any
 from pyrogram import Client
 
 from tcbot import cfg
+from tcbot.modules.helper.menus.proof import BuildProof
 from tcbot.modules.helper.pipelines.ban_executor import execute_ban
 from tcbot.modules.helper.pipelines.proof_session import (
     ProofSession,
     proof_sessions,
     replace_live_session,
 )
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import monotonic
 

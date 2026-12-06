@@ -14,13 +14,14 @@ import pytest
 from pyrogram import ContinuePropagation
 
 from tcbot.modules.helper.handlers import ConversationHandler
+from tcbot.modules.helper.menus.proof import BuildProof, proof_prompt_content
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.pipelines import (
     appeal_submit,
     ban_proof_prompt,
     ban_session,
     mod_action_steps,
     proof_session,
-    proof_steps,
 )
 from tcbot.utils.prefixes import build_prefixed_filters
 
@@ -112,8 +113,8 @@ def test_a_reason_without_a_live_flow_passes_through() -> None:
     """Kick, mute, and warn text handlers must not capture stray messages."""
     flow = mod_action_steps._ModActionFlow(
         "kick",
-        mod_action_steps.BuildReason("kick"),
-        mod_action_steps.BuildProof("kick"),
+        BuildReason("kick"),
+        BuildProof("kick"),
         _noop,
         "moderator",
     )
@@ -138,7 +139,7 @@ def test_a_reason_without_a_live_flow_passes_through() -> None:
 def test_the_proof_prompt_builder_rejects_a_zero_target() -> None:
     """Even a direct caller cannot synthesize a 'Banning 0' prompt."""
     with pytest.raises(ValueError, match="positive target"):
-        proof_steps.proof_prompt_content(0, "", "reason", "en-US")
+        proof_prompt_content(0, "", "reason", "en-US")
 
 
 def test_a_cancelled_flush_is_awaited_before_the_scope_is_reused() -> None:

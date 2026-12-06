@@ -12,13 +12,11 @@ from typing import Any
 
 from pyrogram.handlers import MessageHandler
 
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.pipelines.appeal_submit import build_handler
 from tcbot.modules.helper.pipelines.ban_conversation import ban_conversation
-from tcbot.modules.helper.pipelines.mod_action_steps import (
-    BuildReason,
-    build_modaction_conv,
-)
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
+from tcbot.modules.helper.pipelines.mod_action_steps import build_modaction_conv
 from tcbot.utils.prefixes import build_prefixed_filters
 
 

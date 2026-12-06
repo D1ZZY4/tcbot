@@ -1,5 +1,5 @@
 # Proof-step strings shared by ban/kick/mute/warn flows.
-# Structure lives in proof_steps.py and proof_post.py; only prose lives here.
+# Structure lives in menus/proof.py and pipelines/proof_post.py; only prose lives here.
 # [empty]/[unexpected] are plain notices: plain=True at call sites.
 # [prompt] entries render as rich HTML.
 # Placeholders: {gerund}/{Doing} localized verb forms, {target} rich

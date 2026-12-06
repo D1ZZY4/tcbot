@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.handlers import ConversationHandler
+from tcbot.modules.helper.menus.proof import proof_prompt_content
 from tcbot.modules.helper.messages import reply_rich_result, safe_edit_cb
 from tcbot.modules.helper.pipelines.ban_session import BAN_USER_DATA_KEYS, WAITING_PROOF
-from tcbot.modules.helper.pipelines.proof_steps import proof_prompt_content
 from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.logger import get_logger
 

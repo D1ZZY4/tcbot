@@ -14,12 +14,10 @@ import pytest
 from pyrogram import ContinuePropagation
 
 from tcbot import __main__ as main_mod
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.pipelines import appeal_submit, ban_proof_handlers
-from tcbot.modules.helper.pipelines.mod_action_steps import (
-    BuildReason,
-    _ModActionFlow,
-)
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
+from tcbot.modules.helper.pipelines.mod_action_steps import _ModActionFlow
 from tcbot.modules.helper.scope import callback_is_current, flow_scope
 
 _CHAT = -100

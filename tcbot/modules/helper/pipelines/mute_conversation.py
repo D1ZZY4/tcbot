@@ -8,12 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from tcbot.modules.helper.pipelines.mod_action_steps import (
-    BuildReason,
-    build_modaction_conv,
-)
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
+from tcbot.modules.helper.pipelines.mod_action_steps import build_modaction_conv
 from tcbot.modules.helper.pipelines.mute_executor import _exec_mute
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
 
 if TYPE_CHECKING:
     from collections.abc import Callable

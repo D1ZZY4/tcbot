@@ -131,7 +131,8 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
 | `context.py`, `handlers.py` | Kurigram update context, per-conversation state, and handler construction. |
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
-| `pipelines/` | Domain-named modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, and focused shared modules such as `check_common.py` and `check_events.py`), plus the shared error pipeline (`errors/`). |
+| `pipelines/` | Domain-named backend and flow modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, and focused shared modules such as `check_common.py`), plus the shared error pipeline (`errors/`). |
+| `menus/` | Presentation surfaces grouped by domain: `stats/` (overview, roster, lists, search), `check/` (profile, ban/appeal lists, event histories), and the shared reason/proof prompt builders. |
 | `buttons/` | Every inline keyboard builder. |
 | `messages/` | Handler-facing replies, panels, audit-log builders, and transport re-exports; import each helper from its defining module. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |

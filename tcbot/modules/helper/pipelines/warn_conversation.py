@@ -8,11 +8,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tcbot.modules.helper.pipelines.mod_action_steps import (
-    BuildReason,
-    build_modaction_conv,
-)
-from tcbot.modules.helper.pipelines.proof_steps import BuildProof
+from tcbot.modules.helper.menus.proof import BuildProof
+from tcbot.modules.helper.menus.reason import BuildReason
+from tcbot.modules.helper.pipelines.mod_action_steps import build_modaction_conv
 from tcbot.modules.helper.pipelines.warn_executor import _exec_warn
 
 if TYPE_CHECKING:

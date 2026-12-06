@@ -19,7 +19,7 @@ Ownership: the command entry lives in `bans.py`; the flat modules
 `ban_executor.py`, `ban_conversation.py`, `ban_proof_handlers.py`, and
 `ban_session.py` own execution, the conversation factory, proof handlers, and
 the proof-session registry. `ban_confirmation.py` owns the re-ban freshness
-guard; `proof_steps.py` owns the shared proof prompt. Durable delivery lives in
+guard; `menus/proof.py` owns the shared proof prompt. Durable delivery lives in
 `tcbot/workers/enforcement.py`; persistence lives in `bans_db/` and
 `moderation_db.py`.
 
