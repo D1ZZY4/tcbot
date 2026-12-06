@@ -46,15 +46,20 @@ def upgrade() -> None:
         "DELETE FROM retention_policies WHERE target_table IN "
         "('broadcast_attempts', 'broadcast_campaigns', 'broadcast_targets')"
     )
+    # * Tables first: their triggers depend on the guard functions, so a
+    # * function drop before the table failed with DependentObjectsStillExist
+    # * on any database that still carried the triggers. CASCADE removes the
+    # * triggers (and any table-bound helper) with the table it belongs to;
+    # * the standalone function drops below then clean up the rest.
+    op.execute("DROP TABLE IF EXISTS broadcast_attempts CASCADE")
+    op.execute("DROP TABLE IF EXISTS broadcast_targets CASCADE")
+    op.execute("DROP TABLE IF EXISTS broadcast_campaigns CASCADE")
     op.execute("DROP FUNCTION IF EXISTS guard_broadcast_attempt()")
     op.execute("DROP FUNCTION IF EXISTS guard_broadcast_campaign()")
     op.execute("DROP FUNCTION IF EXISTS prepare_broadcast_target()")
     op.execute("DROP FUNCTION IF EXISTS queue_broadcast_campaign(bigint)")
     op.execute("DROP FUNCTION IF EXISTS refresh_broadcast_campaign()")
     op.execute("DROP FUNCTION IF EXISTS validate_broadcast_audience_filter(jsonb)")
-    op.execute("DROP TABLE IF EXISTS broadcast_attempts CASCADE")
-    op.execute("DROP TABLE IF EXISTS broadcast_targets CASCADE")
-    op.execute("DROP TABLE IF EXISTS broadcast_campaigns CASCADE")
     apply_schema(op.get_bind())
 
 
