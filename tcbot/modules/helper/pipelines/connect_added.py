@@ -258,7 +258,9 @@ class ConnectionAddedMixin:
                 # * case is a failed pending cleanup followed by a re-promote.
                 and not is_already_connected
                 and new_status == ChatMemberStatus.ADMINISTRATOR
-                and pending.get("owner_id")
+                # * No owner_id conjunct: an anonymous-admin add stores no
+                # * owner, and the live owner proof below is the authority.
+                # * Requiring the stored owner wedged those groups forever.
             ):
                 # * An owner's re-promotion is the documented fast path: the
                 # * actor must prove they are the group owner, because

@@ -170,13 +170,21 @@ class ConnectionReplayMixin:
 
     @staticmethod
     async def _replay_mutes(
-        bot: Client, chat_id: int, mute_docs: list[ActiveMuteDoc], deadline: float
+        bot: Client,
+        chat_id: int,
+        mute_docs: list[ActiveMuteDoc],
+        deadline: float,
+        started_at: float | None = None,
     ) -> tuple[int, list[ActiveMuteDoc]]:
         """Fan out every active federation mute into the new group."""
         pending = list(mute_docs)
         applied = 0
         failed: list[ActiveMuteDoc] = []
-        started_at = monotonic()
+        # * The caller anchors elapsed time at the decision read, so the
+        # * ban replay and activation work between read and mute apply are
+        # * counted against each mute's remaining lifetime.
+        if started_at is None:
+            started_at = monotonic()
         while pending and monotonic() < deadline:
             chunk = pending[:_REPLAY_ROUND]
             # * The server clock was captured with the decision read; advance
@@ -247,6 +255,9 @@ class ConnectionReplayMixin:
         bot: Client,
     ) -> bool:
         """Connect the group and replay active bans and mutes. Returns blind flag."""
+        # * Anchor for the mute-lifetime advance: the decision read below
+        # * captures the server clock, so elapsed time counts from here.
+        read_at = monotonic()
         chat_result, ban_uids, mute_docs, admins_result = await asyncio.gather(
             asyncio.wait_for(bot.get_chat(chat_id), timeout=TELEGRAM_LOOKUP_TIMEOUT),
             db.bans_db.active_ban_user_ids(),
@@ -359,7 +370,7 @@ class ConnectionReplayMixin:
             bot, chat_id, ban_uids, deadline
         )
         applied_mutes, unapplied_mutes = await self._replay_mutes(
-            bot, chat_id, mute_docs, deadline
+            bot, chat_id, mute_docs, deadline, started_at=read_at
         )
         pending_ban_uids.extend(unapplied_bans)
         pending_mute_docs.extend(unapplied_mutes)
