@@ -43,7 +43,7 @@ from tcbot.utils.prefixes import ALL_PREFIXES_CMD_FILTER, build_prefixed_filters
 from tcbot.utils.time_and_date import monotonic
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable
 
     from tcbot.database.users_roles import RoleName
 
@@ -93,30 +93,45 @@ async def _ack_stats(
 # ────────────────────────── Command entry ────────────────────────── #
 
 
-async def _pane_access(
+async def _gated_locale(
     q: CallbackQuery,
+    ctx: Ctx,
     user_id: int | None,
-    locale: str,
     *,
     min_role: RoleName,
-    denial: str,
-) -> bool:
-    """Return True when the tapper may open a gated stats pane.
+    denial: Callable[[str | None], str],
+) -> str | None:
+    """Return the render locale when the tapper may open a gated stats pane.
 
     ``min_role`` names the lowest rank that passes; the shared gate owns
     the comparison so the rank table stays the single source of truth.
-
-    A lookup outage fails closed with a retry alert; cancellation
+    The locale and the access reads are independent, so they run together
+    and the tapper waits one round trip. The single callback answer stays
+    reserved for the denial alert or the render acknowledgement, never
+    both. A lookup outage fails closed with a retry alert; cancellation
     propagates.
     """
-    access = await guards.staff_access(user_id, min_role=min_role)
-    if access is guards.StaffAccess.LOOKUP_FAILED:
+    locale_r, access_r = await asyncio.gather(
+        locale_for_update(ctx),
+        guards.staff_access(user_id, min_role=min_role),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, access_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if (
+        isinstance(access_r, BaseException)
+        or access_r is guards.StaffAccess.LOOKUP_FAILED
+    ):
+        if isinstance(access_r, BaseException):
+            log.warning("stats pane access check failed: %s", access_r)
         await answer_alert(q, t("stats.error.access_retry", locale, plain=True))
-        return False
-    if access is not guards.StaffAccess.ALLOWED:
-        await answer_alert(q, denial)
-        return False
-    return True
+        return None
+    if access_r is not guards.StaffAccess.ALLOWED:
+        await answer_alert(q, denial(locale))
+        return None
+    return locale
 
 
 async def _require_owner_list(
@@ -128,15 +143,13 @@ async def _require_owner_list(
     tapper gets the Owner-only alert and ``None``. Lookup outages fail
     closed with a retry alert; cancellation propagates.
     """
-    locale = await locale_for_update(ctx)
-    allowed = await _pane_access(
+    return await _gated_locale(
         q,
+        ctx,
         user_id,
-        locale,
         min_role="owner",
-        denial=replies.perm_owner_only(locale, plain=True),
+        denial=lambda loc: replies.perm_owner_only(loc, plain=True),
     )
-    return locale if allowed else None
 
 
 async def _require_staff_pane(q: CallbackQuery, ctx: Ctx) -> str | None:
@@ -148,15 +161,13 @@ async def _require_staff_pane(q: CallbackQuery, ctx: Ctx) -> str | None:
     staff-only alert and ``None``.
     """
     tapper = ctx.effective_user
-    locale = await locale_for_update(ctx)
-    allowed = await _pane_access(
+    return await _gated_locale(
         q,
+        ctx,
         tapper.id if tapper is not None else None,
-        locale,
         min_role="moderator",
-        denial=t("stats.error.staff_only", locale, plain=True),
+        denial=lambda loc: t("stats.error.staff_only", loc, plain=True),
     )
-    return locale if allowed else None
 
 
 async def _require_staff_input(msg: Message, ctx: Ctx) -> str | None:

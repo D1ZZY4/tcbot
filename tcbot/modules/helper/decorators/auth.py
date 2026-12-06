@@ -22,6 +22,7 @@ from tcbot.modules.helper.identity import is_anon_admin
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.utils.dispatch import throw_if_cancelled
 
 if TYPE_CHECKING:
     from tcbot.database.users_roles import RoleName
@@ -56,21 +57,21 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
         @functools.wraps(func)
         async def _wrapper(ctx: Ctx) -> None:
             """Allow the call only when the invoking user passes the tier check."""
-            locale = await locale_for_update(ctx)
             if is_anon_admin(ctx.effective_user):
                 if ctx.effective_message:
                     await reply_rich(
                         ctx.effective_message,
-                        replies.refuse_anon_admin(locale, plain=True),
+                        replies.refuse_anon_admin(
+                            await locale_for_update(ctx), plain=True
+                        ),
                         log_label=f"{label} anon-admin",
                     )
                 return None
             uid = ctx.effective_user.id if ctx.effective_user else None
+            locale: str
             if uid:
-                # * Fail closed with a retry reply on DB outage instead of
-                # * letting the lookup failure propagate with no user feedback.
-                # * Cancellation still propagates.
-                try:
+
+                async def _authorized() -> bool:
                     if min_role is None:
                         # * Fresh read: a transfer in another process must
                         # * not stay hidden for the 300 s owner TTL.
@@ -85,19 +86,29 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                             # * previous Owner still had, and an ownership
                             # * transfer would refuse its own target.
                             db.users_roles.cache_effective_role(uid, "owner")
-                    else:
-                        # * Fresh read: a demotion in another process must
-                        # * not stay hidden for the 60 s role TTL.
-                        authorized = (
-                            db.users_roles.role_rank(
-                                await db.users_roles.get_effective_role(uid, fresh=True)
-                            )
-                            >= threshold
+                        return authorized
+                    # * Fresh read: a demotion in another process must
+                    # * not stay hidden for the 60 s role TTL.
+                    return (
+                        db.users_roles.role_rank(
+                            await db.users_roles.get_effective_role(uid, fresh=True)
                         )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    log.warning("%s role lookup failed for %s: %s", label, uid, exc)
+                        >= threshold
+                    )
+
+                # * Locale and the fresh role read are independent; gather
+                # * them so every authorized command pays one round trip.
+                # * A failed role read fails closed with a retry reply;
+                # * cancellation still propagates.
+                locale_r, auth_r = await asyncio.gather(
+                    locale_for_update(ctx), _authorized(), return_exceptions=True
+                )
+                throw_if_cancelled((locale_r, auth_r))
+                if isinstance(locale_r, BaseException):
+                    raise locale_r
+                locale = locale_r
+                if isinstance(auth_r, BaseException):
+                    log.warning("%s role lookup failed for %s: %s", label, uid, auth_r)
                     if ctx.effective_message:
                         await reply_rich(
                             ctx.effective_message,
@@ -105,8 +116,10 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                             log_label=f"{label} lookup-fail",
                         )
                     return None
-                if authorized:
+                if auth_r:
                     return await func(ctx)
+            else:
+                locale = await locale_for_update(ctx)
             if ctx.effective_message:
                 await reply_rich(
                     ctx.effective_message,

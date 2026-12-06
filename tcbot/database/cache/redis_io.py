@@ -16,7 +16,7 @@ from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import monotonic
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
 log = get_logger(__name__)
 
@@ -399,6 +399,28 @@ async def tombstoned(rc: Any, tombstone_key: str) -> bool:
         return True
     _redis_mod.mark_op(ok=True)
     return bool(exists)
+
+
+async def tombstone_flags(rc: Any, tombstone_keys: Sequence[str]) -> list[bool]:
+    """Return one revocation flag per tombstone key in a single round trip.
+
+    The batch form of :func:`tombstoned` with the same fail-closed policy:
+    an unreadable marker batch reports every key as tombstoned, so a batch
+    read never promotes a value another process may have revoked.
+    """
+    if not tombstone_keys:
+        return []
+    try:
+        raws = await rc.mget(*tombstone_keys)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # ! CRITICAL: fail closed, a revoked value must never authorize.
+        _redis_mod.mark_op(ok=False)
+        log.debug("Redis tombstone batch check failed: %s", exc)
+        return [True] * len(tombstone_keys)
+    _redis_mod.mark_op(ok=True)
+    return [raw is not None for raw in raws]
 
 
 async def write_tombstone(tomb_key: str, *, ttl_s: int) -> bool:

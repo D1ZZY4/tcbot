@@ -275,11 +275,11 @@ warns-by-group list caps shown groups at 20.
 |---|---|---|
 | `/check`, `/checkme`, overview counts | Any user | No authorization decorator; only `THROTTLE_READ` and `log_execution`. |
 | `/checkme` detail and back callbacks | The ban must belong to the tapping user | `on_checkme_detail` and `on_checkme_back` compare `ban["target_user_id"]` with `q.from_user.id`. |
-| Stats staff panes (`stats_admins`, `stats_chats`, `stats_bans`, search callbacks) | Moderator or higher | `_require_staff_pane` calls `guards.staff_access(user_id, min_role="moderator")`. |
+| Stats staff panes (`stats_admins`, `stats_chats`, `stats_bans`, search callbacks) | Moderator or higher | `_require_staff_pane` delegates to `_gated_locale`, which gathers the locale and `guards.staff_access(user_id, min_role="moderator")` together. |
 | Stats free-text ban search | Moderator or higher | `_require_staff_input` calls the same gate and replies with a plain notice. |
-| Stats users pane (`stats_users:<page>`) | Owner only | `_require_owner_list` calls `guards.staff_access(user_id, min_role="owner")`. |
+| Stats users pane (`stats_users:<page>`) | Owner only | `_require_owner_list` delegates to `_gated_locale` with `guards.staff_access(user_id, min_role="owner")`. |
 
-`_pane_access()` treats `guards.StaffAccess.LOOKUP_FAILED` as a retry alert and
+`_gated_locale()` treats `guards.StaffAccess.LOOKUP_FAILED` as a retry alert and
 fails closed; `guards.StaffAccess.DENIED` gets a staff-only or owner-only alert.
 `OverviewViews.main()` computes `show_staff` and `show_users` from the viewer's
 fresh role. Buttons are a convenience, not the gate: every `stats_*` callback

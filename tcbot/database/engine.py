@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import weakref
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select, text
@@ -51,6 +53,29 @@ _POOL_TIMEOUT_S: float = 10.0
 # * Recycle connections before a proxy or a load balancer drops them.
 _POOL_RECYCLE_S: float = 1800.0
 _CONNECT_TIMEOUT_S: float = 10.0
+
+# * Process-wide admission mirroring the connection pool, one gate per
+# * event loop (a semaphore binds to the loop that first waits on it).
+# * Burst traffic keeps its smaller gather_bounded budget; this gate bounds
+# * the interactive reads (handler-level gathers of fresh role, locale, and
+# * profile lookups) that previously queued invisibly inside pool checkout.
+# * A nested call inside an admitted operation bypasses the gate through
+# * the depth counter, so a future nesting shape cannot circular-wait.
+_db_gates: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+_db_call_depth: ContextVar[int] = ContextVar("tcbot_db_call_depth", default=0)
+
+
+def _db_gate() -> asyncio.Semaphore:
+    """Return the process-wide database admission gate for this loop."""
+    loop = asyncio.get_running_loop()
+    gate = _db_gates.get(loop)
+    if gate is None:
+        gate = asyncio.Semaphore(max(1, cfg.db_pool_size + cfg.db_max_overflow))
+        _db_gates[loop] = gate
+    return gate
+
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
@@ -310,12 +335,14 @@ async def db_call[T](
     *,
     timeout: float | None = _DB_CALL_TIMEOUT_S,
 ) -> T:
-    """Run one database operation through the circuit breaker and a timeout.
+    """Run one database operation through admission, the circuit breaker, and a timeout.
 
     Every database read and write goes through this boundary so a dead
     database fails fast for every caller instead of each helper inventing
-    its own timeout. The circuit opens after repeated transient failures
-    and rejects further calls without touching the server.
+    its own timeout. Admission mirrors the connection pool, so concurrent
+    handlers queue at one observable gate instead of inside pool checkout.
+    The circuit opens after repeated transient failures and rejects further
+    calls without touching the server.
     """
 
     async def _run() -> T:
@@ -324,7 +351,37 @@ async def db_call[T](
         async with asyncio.timeout(timeout):
             return await op()
 
-    return await _cb.postgres.call(_run(), count_failure=_counts_toward_circuit)
+    # * Nested calls (an operation awaiting a helper that calls db_call)
+    # * skip admission: they already hold the caller's slot, and waiting
+    # * for another could circular-wait. Sibling gathers at handler level
+    # * run at depth zero and acquire independently.
+    if _db_call_depth.get() > 0:
+        return await _cb.postgres.call(_run(), count_failure=_counts_toward_circuit)
+    gate = _db_gate()
+    loop = asyncio.get_running_loop()
+    # * One absolute deadline covers queueing and execution when a timeout
+    # * is set, so admission waiting cannot extend the caller's budget.
+    # * Without one, only the acquisition is bounded, by the pool timeout.
+    if timeout is not None:
+        deadline = loop.time() + timeout
+        async with asyncio.timeout_at(deadline):
+            await gate.acquire()
+            token = _db_call_depth.set(1)
+            try:
+                return await _cb.postgres.call(
+                    _run(), count_failure=_counts_toward_circuit
+                )
+            finally:
+                _db_call_depth.reset(token)
+                gate.release()
+    async with asyncio.timeout(_POOL_TIMEOUT_S):
+        await gate.acquire()
+    token = _db_call_depth.set(1)
+    try:
+        return await _cb.postgres.call(_run(), count_failure=_counts_toward_circuit)
+    finally:
+        _db_call_depth.reset(token)
+        gate.release()
 
 
 async def run_transaction[T](

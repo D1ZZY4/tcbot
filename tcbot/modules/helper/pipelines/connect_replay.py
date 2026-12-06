@@ -68,6 +68,10 @@ _REPLAY_QUEUE_BACKOFF: float = 0.2
 # * The durable write is one run per decision, so it is committed in bounded
 # * chunks instead of thousands of statements inside one 20-second call.
 _REPLAY_QUEUE_CHUNK: int = 100
+# * Concurrent connects each spawn one admin harvest; cap the in-flight
+# * count like the member-cache and identity-refresh spawns do, so a burst
+# * of connects cannot turn into unbounded background Telegram work.
+_HARVEST_MAX_CONCURRENT: int = 20
 
 
 async def _protected_user_ids(user_ids: list[int]) -> set[int]:
@@ -321,7 +325,14 @@ class ConnectionReplayMixin:
             mute_docs = mute_docs[:_REPLAY_CAP]
             replay_blind = True
         if not isinstance(admins_result, BaseException) and admins_result:
-            harvest_tasks.spawn(harvest_admin_identities(chat_id, admins_list))
+            if harvest_tasks.pending >= _HARVEST_MAX_CONCURRENT:
+                log.warning(
+                    "Admin harvest skipped for chat %d: %d already in flight.",
+                    chat_id,
+                    harvest_tasks.pending,
+                )
+            else:
+                harvest_tasks.spawn(harvest_admin_identities(chat_id, admins_list))
         applied_bans, unapplied_bans = await self._replay_bans(
             bot, chat_id, ban_uids, deadline
         )

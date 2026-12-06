@@ -498,9 +498,15 @@ class TwoLevelCache[T]:
             for start in range(0, len(still_missing), _MGET_CHUNK_SIZE):
                 chunk = still_missing[start : start + _MGET_CHUNK_SIZE]
                 if self._critical_delete:
+                    # * One MGET over the chunk's tombstone keys replaces one
+                    # * EXISTS round trip per key; the flags keep the same
+                    # * fail-closed meaning as the single-key check.
+                    flags = await redis_io.tombstone_flags(
+                        rc, [self._tombstone_key(key) for key in chunk]
+                    )
                     live_chunk: list[Any] = []
-                    for key in chunk:
-                        if await redis_io.tombstoned(rc, self._tombstone_key(key)):
+                    for key, dead in zip(chunk, flags, strict=True):
+                        if dead:
                             metrics.record_miss()
                         else:
                             live_chunk.append(key)

@@ -23,7 +23,7 @@ from tcbot.modules.helper.menus.info import (
     about_section_labels,
     render_groups,
 )
-from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_and_edit, safe_edit_cb
+from tcbot.modules.helper.rich.edit_msg import ack_and_render, answer_ack, safe_edit_cb
 from tcbot.modules.helper.rich.formats import highlight, page_title, quote
 from tcbot.modules.helper.rich.list import bullet_list
 from tcbot.modules.helper.rich.reply_msg import reply_rich
@@ -164,33 +164,37 @@ async def on_back_to_start(ctx: Ctx) -> None:
     if q is None:
         return
 
-    # * The cached own identity and the reader's locale are independent; one
-    # * cold locale lookup used to sit entirely in front of the first reply.
-    identity_r, locale_r = await asyncio.gather(
-        ctx.bot_identity(), locale_for_update(ctx), return_exceptions=True
-    )
-    throw_if_cancelled((identity_r, locale_r))
-    if isinstance(locale_r, BaseException):
-        raise locale_r
-    if isinstance(identity_r, BaseException):
-        raise identity_r
-    identity, locale = identity_r, locale_r
-    botname = identity.first_name or ""
-    await answer_and_edit(
-        q,
-        _private_start_text(botname, locale),
-        reply_markup=buttons.main_menu_btn(locale),
-    )
+    async def _load() -> tuple[str, Any]:
+        # * The cached own identity and the reader's locale are independent.
+        identity_r, locale_r = await asyncio.gather(
+            ctx.bot_identity(), locale_for_update(ctx), return_exceptions=True
+        )
+        throw_if_cancelled((identity_r, locale_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        if isinstance(identity_r, BaseException):
+            raise identity_r
+        identity, locale = identity_r, locale_r
+        botname = identity.first_name or ""
+        return _private_start_text(botname, locale), buttons.main_menu_btn(locale)
+
+    await ack_and_render(q, _load())
 
 
 async def _show_groups(q: CallbackQuery, ctx: Ctx, *, detailed: bool) -> None:
     """Shared renderer for all group-menu callbacks."""
-    locale = await locale_for_update(ctx)
-    # * The acknowledgement and active_groups() are independent; run in parallel.
-    answer_r, groups_r = await asyncio.gather(
-        answer_ack(q), db.groups_db.active_groups(), return_exceptions=True
+    # * The acknowledgement, the locale, and active_groups() are independent;
+    # * the tap is answered while the reads run.
+    answer_r, locale_r, groups_r = await asyncio.gather(
+        answer_ack(q),
+        locale_for_update(ctx),
+        db.groups_db.active_groups(),
+        return_exceptions=True,
     )
-    throw_if_cancelled((answer_r, groups_r))
+    throw_if_cancelled((answer_r, locale_r, groups_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
     if isinstance(groups_r, BaseException):
         # * Never render an empty list from a failed read: during an outage
         # * that would claim no groups are connected. Keep the back keyboard

@@ -209,6 +209,58 @@ def test_an_async_database_url_is_left_alone() -> None:
         engine_module.cfg = original
 
 
+def test_db_call_admission_bounds_concurrent_operations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Interactive gathers queue at the pool-sized gate, not in the pool."""
+    monkeypatch.setattr(
+        engine_module,
+        "cfg",
+        dataclasses.replace(engine_module.cfg, db_pool_size=2, db_max_overflow=0),
+    )
+    state = {"inflight": 0, "peak": 0}
+    release = asyncio.Event()
+
+    async def _op() -> int:
+        state["inflight"] += 1
+        state["peak"] = max(state["peak"], state["inflight"])
+        await release.wait()
+        state["inflight"] -= 1
+        return 1
+
+    async def _scenario() -> None:
+        tasks = [asyncio.create_task(engine_module.db_call(_op)) for _ in range(5)]
+        await asyncio.sleep(0.1)
+        assert state["peak"] == 2
+        release.set()
+        assert await asyncio.gather(*tasks) == [1, 1, 1, 1, 1]
+        assert state["peak"] == 2
+
+    asyncio.run(_scenario())
+
+
+def test_a_nested_db_call_bypasses_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An operation awaiting a nested db_call cannot circular-wait."""
+    monkeypatch.setattr(
+        engine_module,
+        "cfg",
+        dataclasses.replace(engine_module.cfg, db_pool_size=1, db_max_overflow=0),
+    )
+
+    async def _inner() -> str:
+        return "inner"
+
+    async def _outer() -> str:
+        return await engine_module.db_call(_inner)
+
+    async def _scenario() -> str:
+        return await engine_module.db_call(_outer, timeout=5.0)
+
+    asyncio.run(asyncio.wait_for(_scenario(), timeout=10.0))
+
+
 def test_a_heroku_style_database_url_gets_the_async_driver() -> None:
     """The scheduler and the engine must agree on a ``postgres://`` URL."""
     original = engine_module.cfg
