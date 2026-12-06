@@ -19,7 +19,6 @@ from pyrogram import Client
 from tcbot.modules.helper.rich.button import is_valid_username
 from tcbot.modules.helper.rich.style import esc
 from tcbot.utils.logger import get_logger
-from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 log = get_logger(__name__)
 
@@ -29,8 +28,12 @@ _CACHE_TTL_S: float = 300.0
 # * every five minutes would revoke links members already received.
 _EXPORTED_LINK_TTL_S: float = 3600.0
 # * One lookup budget for every Telegram get_chat call made while rendering
-# * a community menu link.
-_LOOKUP_TIMEOUT_S: float = TELEGRAM_LOOKUP_TIMEOUT
+# * a community menu link. Menu renders are user-initiated and the four
+# * lookups run in parallel, so this budget is deliberately wider than the
+# * 3-second hot-path lookup budget: a cold get_chat through the
+# * PostgreSQL-backed peer store can exceed it, and losing the whole
+# * button to that budget is the failure this menu exists to avoid.
+_LOOKUP_TIMEOUT_S: float = 10.0
 
 _cache: dict[int, tuple[str, float]] = {}
 _locks: dict[int, asyncio.Lock] = {}
@@ -98,23 +101,29 @@ async def resolve(bot: Client, chat_id: int) -> str | None:
         cached = _cached(chat_id)
         if cached is not None:
             return cached
+        chat: object = None
+        lookup_error: Exception | None = None
         try:
             async with asyncio.timeout(_LOOKUP_TIMEOUT_S):
                 chat = await bot.get_chat(chat_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.debug("Community link lookup failed for %d: %s", chat_id, exc)
-            return None
-        username = getattr(chat, "username", None)
-        # * The single username validator owns this URL too. A malformed
-        # * lookup response must fall through to an invite link, not produce
-        # * a broken or attacker-shaped href.
-        value = (
-            f"https://t.me/{username}"
-            if is_valid_username(username)
-            else getattr(chat, "invite_link", None)
-        )
+            # * A failed get_chat does not end the resolution: exporting an
+            # * invite resolves the peer by id on its own and often succeeds
+            # * where the chat lookup timed out or missed its peer cache.
+            lookup_error = exc
+        value: object = None
+        if chat is not None:
+            username = getattr(chat, "username", None)
+            # * The single username validator owns this URL too. A malformed
+            # * lookup response must fall through to an invite link, not produce
+            # * a broken or attacker-shaped href.
+            value = (
+                f"https://t.me/{username}"
+                if is_valid_username(username)
+                else getattr(chat, "invite_link", None)
+            )
         ttl = _CACHE_TTL_S
         if not isinstance(value, str) or not value:
             # * A bot cannot use an invite link created by another admin, and a
@@ -128,7 +137,15 @@ async def resolve(bot: Client, chat_id: int) -> str | None:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.debug("Invite-link export failed for %d: %s", chat_id, exc)
+                # * Both routes failed: surface it above debug level. A
+                # * silently missing menu button reads as a config mistake
+                # * to the operator, and this line is the only evidence.
+                log.warning(
+                    "Community link unresolved for chat %d: get_chat=%s export=%s",
+                    chat_id,
+                    lookup_error,
+                    exc,
+                )
                 return None
             ttl = _EXPORTED_LINK_TTL_S
         if not isinstance(value, str) or not value:

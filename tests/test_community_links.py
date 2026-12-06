@@ -73,6 +73,16 @@ def test_a_failed_lookup_omits_the_button_without_raising() -> None:
     assert asyncio.run(community_links.resolve(cast("Any", bot), -400)) is None
 
 
+def test_a_failed_lookup_falls_through_to_invite_export() -> None:
+    """A timed-out get_chat must not discard the button when export works."""
+    bot = _bot(None, fail=True, invite="https://t.me/+generated")
+
+    assert asyncio.run(community_links.resolve(cast("Any", bot), -401)) == (
+        "https://t.me/+generated"
+    )
+    assert bot.exports == [-401]  # type: ignore[attr-defined]
+
+
 def test_a_private_chat_gets_the_bots_own_invite_link() -> None:
     """A bot cannot use another admin's link, so it generates its own."""
     bot = _bot(
