@@ -132,8 +132,9 @@ reads fail closed on an outage.
 Telegram stores a participant's ban and mute as one `ChatBannedRights` object.
 The application therefore refuses a mute while a ban is active, refuses an
 unmute while a ban is active, and makes a mute revoke yield to an active ban. A
-ban that is lifted still clears a mute at Telegram; the mute row is left for its
-own expiry/revoke path and remains a known cross-state limitation.
+new ban revokes the active community mute in the same transaction, because the
+ban replaces the whole restriction object; a ban that is lifted still clears a
+mute at Telegram, and the mute row is left for its own expiry/revoke path.
 
 ## Role cache freshness
 

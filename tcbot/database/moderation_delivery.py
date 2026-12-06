@@ -198,6 +198,25 @@ async def queue_run(
     return int(run_id)
 
 
+async def run_id_by_idempotency_key(idempotency_key: str) -> int | None:
+    """Return the run queued under *idempotency_key*, or None when absent.
+
+    The insert-race loser of a ban needs the winner's run id so its
+    summary and delivery report describe the canonical delivery instead
+    of a phantom pending scope.
+    """
+
+    async def _work(sess: AsyncSession) -> int | None:
+        row = (
+            (await sess.execute(_RUN_BY_KEY, {"idempotency_key": idempotency_key}))
+            .mappings()
+            .first()
+        )
+        return int(row["id"]) if row is not None else None
+
+    return await run_transaction(_work)
+
+
 async def queue_join_enforcement(
     action_id: int,
     chat_id: int,
@@ -845,5 +864,6 @@ __all__ = [
     "report_settled",
     "report_targets",
     "requeue_stale_runs",
+    "run_id_by_idempotency_key",
     "run_report",
 ]

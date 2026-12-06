@@ -6,10 +6,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import msgspec
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot import cfg
@@ -109,7 +110,50 @@ async def _reuse_existing(
         target_id,
         existing.get("ban_id", ""),
     )
+    # * Attach the winner's apply run id: without it the losing executor
+    # * reports a phantom pending scope and never delivers or reports
+    # * the canonical run.
+    winner_action_id = int(existing.get("id") or 0)
+    if winner_action_id:
+        try:
+            existing[
+                "enforcement_run_id"
+            ] = await moderation_delivery.run_id_by_idempotency_key(
+                f"moderation:{winner_action_id}:apply:v1"
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning(
+                "Winner run lookup failed for ban %s; loser reports no run",
+                existing.get("ban_id", ""),
+            )
+            existing["enforcement_run_id"] = None
     return cast("BanDoc", existing)
+
+
+async def _supersede_active_mute(
+    sess: AsyncSession, target_id: int, now: datetime
+) -> None:
+    """Revoke the active community mute a new ban replaces.
+
+    Telegram holds one complete restriction object per participant, so
+    the ban apply overwrites the mute there. The mute decision must not
+    stay active in the database: after a later unban, connect replay
+    would otherwise resurrect a phantom mute for a user staff freed.
+    No unmute run is queued: the ban (and its eventual unban) replaces
+    and lifts the whole restriction object.
+    """
+    await sess.execute(
+        update(moderation_actions)
+        .where(
+            moderation_actions.c.target_user_id == target_id,
+            moderation_actions.c.action_type == "mute",
+            moderation_actions.c.scope_type == "community",
+            moderation_actions.c.status == "active",
+        )
+        .values(status="revoked", revoked_at=now)
+    )
 
 
 async def create_ban(
@@ -206,6 +250,7 @@ async def create_ban(
         if row is None:
             return None
         row = dict(row)
+        await _supersede_active_mute(sess, target_id, now)
         if enforcement_chat_ids is not None:
             row["enforcement_run_id"] = await moderation_delivery.queue_run(
                 sess,
@@ -431,6 +476,7 @@ async def update_ban(
         if row is None:
             return None
         row = dict(row)
+        await _supersede_active_mute(sess, target_id, now)
         if enforcement_chat_ids is not None:
             row["enforcement_run_id"] = await moderation_delivery.queue_run(
                 sess,
