@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from tcbot.modules.helper import messages
 from tcbot.modules.helper.logs import appeals as appeal_logs
 from tcbot.modules.helper.logs import bans as ban_logs
 from tcbot.modules.helper.logs import proof as proof_logs
-from tcbot.modules.helper.messages import audit_logs, replies
+from tcbot.modules.helper.messages import replies
 from tcbot.utils.time_and_date import utc_now
 
 
@@ -23,12 +24,12 @@ def _samples() -> dict[str, str]:
         "ban_update": ban_logs.ban_update_log(
             1, "Ann", 2, "Bob", 3, "Cid", "spam", "ban-1", ts
         ),
-        "mute": audit_logs.mute_log(1, "Ann", 2, "Bob", "spam", "1h"),
-        "unmute": audit_logs.unmute_log(1, "Ann", 2, "Bob"),
-        "kick": audit_logs.kick_log(1, "Ann", 2, "Bob", "spam", -100, "Group"),
-        "resetwarns": audit_logs.resetwarns_log(1, "Ann", 2, "Bob", 3, -100, "Group"),
-        "warn": audit_logs.warn_log(1, "Ann", 2, "Bob", "spam", 2, 3, -100, "Group"),
-        "unwarn": audit_logs.unwarn_log(1, "Ann", 2, "Bob", 1, 3, -100, "Group"),
+        "mute": messages.mute_log(1, "Ann", 2, "Bob", "spam", "1h"),
+        "unmute": messages.unmute_log(1, "Ann", 2, "Bob"),
+        "kick": messages.kick_log(1, "Ann", 2, "Bob", "spam", -100, "Group"),
+        "resetwarns": messages.resetwarns_log(1, "Ann", 2, "Bob", 3, -100, "Group"),
+        "warn": messages.warn_log(1, "Ann", 2, "Bob", "spam", 2, 3, -100, "Group"),
+        "unwarn": messages.unwarn_log(1, "Ann", 2, "Bob", 1, 3, -100, "Group"),
         "unban": ban_logs.unban_log(1, "Ann", 2, "Bob", "ban-1", "appeal"),
         "appeal_received": appeal_logs.appeal_received_log(
             1, "Ann", "ban-1", "https://t.me/c/1/2"
@@ -43,27 +44,21 @@ def _samples() -> dict[str, str]:
             1, "Ann", 2, "Bob", "ban-1", "", ts
         ),
         "appeal_unban": appeal_logs.appeal_unban_log(1, "Ann", 2, "Bob", "ban-1"),
-        "promoted": audit_logs.promoted(1, "Ann", "moderator", 2, "Bob"),
-        "demoted": audit_logs.demoted(1, "Ann", "moderator", 2, "Bob"),
-        "ownership": audit_logs.ownership_transferred(1, "Ann", 2, "Bob"),
-        "promote_request": audit_logs.promote_request_log(1, "Ann", "ann", "req-1"),
-        "promote_approved": audit_logs.promote_approved_log(
-            1, "Ann", 2, "Bob", "req-1"
-        ),
-        "promote_rejected": audit_logs.promote_rejected_log(
-            1, "Ann", 2, "Bob", "req-1"
-        ),
-        "group_connected": audit_logs.group_connected_log(
+        "promoted": messages.promoted(1, "Ann", "moderator", 2, "Bob"),
+        "demoted": messages.demoted(1, "Ann", "moderator", 2, "Bob"),
+        "ownership": messages.ownership_transferred(1, "Ann", 2, "Bob"),
+        "promote_request": messages.promote_request_log(1, "Ann", "ann", "req-1"),
+        "promote_approved": messages.promote_approved_log(1, "Ann", 2, "Bob", "req-1"),
+        "promote_rejected": messages.promote_rejected_log(1, "Ann", 2, "Bob", "req-1"),
+        "group_connected": messages.group_connected_log(
             -100, "Group", 2, "Bob", "group"
         ),
-        "group_rejected": audit_logs.group_connection_rejected_log(
+        "group_rejected": messages.group_connection_rejected_log(
             -100, "Group", 2, "Bob"
         ),
-        "group_disconnected": audit_logs.group_disconnected_log(
-            -100, "Group", 2, "Bob"
-        ),
-        "group_bot_removed": audit_logs.group_bot_removed_log(-100, "Group"),
-        "broadcast": audit_logs.broadcast_log(2, "Bob", "hello", 10, 1),
+        "group_disconnected": messages.group_disconnected_log(-100, "Group", 2, "Bob"),
+        "group_bot_removed": messages.group_bot_removed_log(-100, "Group"),
+        "broadcast": messages.broadcast_log(2, "Bob", "hello", 10, 1),
     }
 
 
@@ -78,7 +73,7 @@ def test_every_audit_log_groups_fields_into_one_headerless_table_per_section() -
 
 def test_promoted_log_keeps_inline_markup_inside_the_table() -> None:
     """Mentions, code IDs, and the date stay usable inside table cells."""
-    text = audit_logs.promoted(42, "tompearlgaming123", "moderator", 7, "Dizzy")
+    text = messages.promoted(42, "tompearlgaming123", "moderator", 7, "Dizzy")
 
     assert (
         '<td><b>User</b></td><td><tg-button type="url" url="tg://user?id=42">' in text
@@ -111,7 +106,7 @@ def test_an_unknown_name_never_becomes_the_nickname() -> None:
 
 def test_an_actor_row_keeps_the_numeric_identity() -> None:
     """A placeholder actor name must not lose the moderator's ID."""
-    text = audit_logs.mute_log(1, "Ann", 77, "77", "spam", "1h")
+    text = messages.mute_log(1, "Ann", 77, "77", "spam", "1h")
 
     assert ">Unknown user</tg-button>" in text
     assert "<td><b>Admin ID</b></td><td><code>77</code></td>" in text

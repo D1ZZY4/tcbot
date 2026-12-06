@@ -14,26 +14,28 @@ from tcbot.modules.helper.logs.appeals import (
     appeal_unban_log,
 )
 from tcbot.modules.helper.logs.bans import ban_log, ban_update_log, unban_log
-from tcbot.modules.helper.logs.proof import proof_caption_new, proof_caption_update
-from tcbot.modules.helper.messages.audit_logs import (
-    broadcast_log,
-    demoted,
+from tcbot.modules.helper.logs.broadcast import broadcast_log
+from tcbot.modules.helper.logs.groups import (
     group_bot_removed_log,
     group_connected_log,
     group_connection_rejected_log,
     group_disconnected_log,
+)
+from tcbot.modules.helper.logs.moderation import (
     kick_log,
     mute_log,
-    ownership_transferred,
-    promote_approved_log,
-    promote_rejected_log,
-    promote_request_log,
-    promoted,
     resetwarns_log,
     unmute_log,
     unwarn_log,
     warn_log,
 )
+from tcbot.modules.helper.logs.promotions import (
+    promote_approved_log,
+    promote_rejected_log,
+    promote_request_log,
+)
+from tcbot.modules.helper.logs.proof import proof_caption_new, proof_caption_update
+from tcbot.modules.helper.logs.roles import demoted, ownership_transferred, promoted
 from tcbot.modules.helper.messages.panels import (
     about_msg,
     about_section_labels,

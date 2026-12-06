@@ -262,8 +262,7 @@ Current stack:
 │   │   │   ├── extraction/   Target/user extraction helpers
 │   │   │   ├── identity.py   Self/bot/Telegram/Owner/staff classification
 │   │   │   ├── locale.py     Render-locale resolution (per-update locale)
-│   │   │   ├── messages/       Handler-facing replies, panels, audit builders, and transport re-exports
-│   │   │   │   ├── audit_logs.py    Audit-log builders
+│   │   │   ├── messages/       Handler-facing replies, panels, and transport re-exports
 │   │   │   │   ├── panels.py        Shared information and profile panels
 │   │   │   │   └── replies.py       Localized reply functions and HelpEntry shape
 │   │   │   ├── rich/           Rich HTML blocks, links, buttons, and send/edit transports

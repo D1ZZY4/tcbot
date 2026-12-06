@@ -16,14 +16,14 @@ import pytest
 from tcbot import database as db
 from tcbot.database.documents import BanDoc
 from tcbot.modules import bans
-from tcbot.modules.helper import ban_info
+from tcbot.modules.helper import ban_info, messages
 from tcbot.modules.helper.ban_info import build_ban_detail
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.identity import display_label, display_ref
-from tcbot.modules.helper.messages import audit_logs, replies
 from tcbot.modules.helper.menus.check import Check
 from tcbot.modules.helper.menus.check import profile as check_profile
 from tcbot.modules.helper.menus.check.common import reason_markup
+from tcbot.modules.helper.messages import replies
 from tcbot.modules.helper.rich.block import degrade_mention_buttons
 from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.table import table, table_cell
@@ -160,11 +160,11 @@ def test_an_empty_button_label_drops_the_keyboard() -> None:
 
 def test_promotion_decision_card_is_rebuilt_and_escaped() -> None:
     """The decided card keeps its structure and escapes the reviewer's name."""
-    base = audit_logs.promote_request_log(7, "Target", "target", "req-1")
+    base = messages.promote_request_log(7, "Target", "target", "req-1")
     assert "<code>req-1</code>" in base
     assert "Approved" not in base
 
-    decided = audit_logs.promote_request_log(
+    decided = messages.promote_request_log(
         7,
         "Target",
         "target",
@@ -183,7 +183,7 @@ def test_promotion_decision_card_is_rebuilt_and_escaped() -> None:
 
 def test_a_promotion_decision_never_uses_a_numeric_placeholder_as_a_name() -> None:
     """A stored numeric fallback is an ID, not the reviewer's nickname."""
-    decided = audit_logs.promote_request_log(
+    decided = messages.promote_request_log(
         7,
         "Target",
         "target",
