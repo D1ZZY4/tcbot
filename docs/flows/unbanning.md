@@ -39,7 +39,8 @@ flowchart TD
 
 A staff target is never federation-bannable, so "nothing to undo" is normally
 the right reply. The exception is a target re-promoted while banned: the active
-ban prevents the join-time enforcement in `greeting.py` from ever running, so
+ban prevents the join-time enforcement in `greeting.py` (repair queueing in
+`helper/join_enforcement.py`) from ever running, so
 the rank would survive the unban. `cmd_unban` reconciles the two independent
 fresh reads inline: a staff role seen by either the classification or the rank
 check marks the target as staff, and the refusal is reconstructed when only one

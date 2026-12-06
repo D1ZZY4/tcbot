@@ -18,6 +18,7 @@ from pyrogram.types import Chat, Message, User
 from tcbot import database as db
 from tcbot.database.types import BanId
 from tcbot.modules import greeting
+from tcbot.modules.helper import join_enforcement
 from tcbot.modules.helper.buttons import join_ban_btn
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def test_join_ban_keyboard_drops_a_missing_link() -> None:
 def test_the_group_notice_and_the_dm_are_different(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(greeting, "cfg", _cfg())
+    monkeypatch.setattr(join_enforcement, "cfg", _cfg())
     bot = _FakeBot()
     message = _FakeMessage()
 
@@ -155,8 +156,8 @@ def test_the_dm_follows_the_banned_users_locale(
     async def _id(_uid: int) -> str:
         return "id-ID"
 
-    monkeypatch.setattr(greeting, "locale_for_user", _id)
-    monkeypatch.setattr(greeting, "cfg", _cfg())
+    monkeypatch.setattr(join_enforcement, "locale_for_user", _id)
+    monkeypatch.setattr(join_enforcement, "cfg", _cfg())
     bot = _FakeBot()
 
     asyncio.run(
@@ -217,10 +218,14 @@ def test_a_secondary_group_still_gets_the_ban_notice(
     async def _demote(*args: object, **kwargs: object) -> None:
         return None
 
+    async def _owner_id(*args: object, **kwargs: object) -> int:
+        return 999
+
     monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _mute)
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id)
     bot = _FakeBot()
     message = _FakeMessage()
 

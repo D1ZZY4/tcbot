@@ -110,10 +110,14 @@ async def test_join_enforcement_uses_the_mute_retry_helper(
         ) -> None:
             self.restricted.append(user_id)
 
+    async def _owner_id(*_args: Any, **_kwargs: Any) -> int:
+        return 999
+
     monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
     monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
     monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id)
 
     bot = _Bot()
     member = SimpleNamespace(
@@ -353,7 +357,12 @@ async def test_a_failed_join_restriction_queues_a_repair(
     monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
     monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
     monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
+
+    async def _owner_id(*_args: Any, **_kwargs: Any) -> int:
+        return 999
+
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id)
     monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
 
     member = SimpleNamespace(
@@ -444,10 +453,14 @@ async def test_a_failed_mute_reapply_does_not_welcome(
         ) -> None:
             raise RuntimeError("Telegram refused")
 
+    async def _owner_id(*_args: Any, **_kwargs: Any) -> int:
+        return 999
+
     monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
     monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
     monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
     monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id)
     monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
     monkeypatch.setattr(greeting, "reply_rich", _reply)
 
@@ -491,3 +504,63 @@ async def test_the_active_mute_projection_carries_the_decision_id(
 
     assert mute is not None
     assert mute["id"] == 17
+
+
+@pytest.mark.asyncio
+async def test_an_unverifiable_owner_is_never_banned_on_join(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A None demote verdict plus a failed Owner read must not ban immediately.
+
+    The demote helper returns None for both a roleless target and a failed
+    role read. When the fresh Owner check also fails, the join path queues
+    the durable repair (the worker re-checks before delivery) instead of
+    banning a possibly protected Owner.
+    """
+    queued: list[tuple[int, int, int | None]] = []
+
+    async def _harvest(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _ban(_user_id: int) -> dict[str, Any]:
+        return {"id": 31, "ban_id": "BAN-0031"}
+
+    async def _mute(_user_id: int) -> None:
+        return None
+
+    async def _demote(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _owner_down(*_args: Any, **_kwargs: Any) -> int:
+        raise RuntimeError("owner store unavailable")
+
+    async def _queue(
+        action_id: int, chat_id: int, requested_by_user_id: int | None = None
+    ) -> int:
+        queued.append((action_id, chat_id, requested_by_user_id))
+        return 13
+
+    monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
+    monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
+    monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
+    monkeypatch.setattr(greeting, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_down)
+    monkeypatch.setattr(db.moderation_delivery, "queue_join_enforcement", _queue)
+
+    bot = _Bot(None, [])
+    member = SimpleNamespace(
+        id=42, is_bot=False, first_name="M", username=None, last_name=None
+    )
+    chat = SimpleNamespace(id=-100, title="Group")
+
+    await greeting._handle_member(
+        member,
+        SimpleNamespace(chat=chat),
+        chat,
+        bot,
+        "en-US",
+        greet=False,  # type: ignore[arg-type]
+    )
+
+    assert bot.bans == []
+    assert queued == [(31, -100, None)]

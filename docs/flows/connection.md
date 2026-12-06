@@ -181,7 +181,9 @@ the new chat and a later reconnect starts a fresh repair episode.
 ## Join-time enforcement in `greeting.py`
 
 Connection is not the only enforcement point. `greeting.py` re-checks active
-decisions whenever someone joins a connected group.
+decisions whenever someone joins a connected group. The handlers stay in
+`greeting.py`; the join-ban notices and the durable repair queueing live in
+`tcbot/modules/helper/join_enforcement.py`.
 
 | Handler | Trigger | Behavior |
 |---|---|---|
@@ -190,9 +192,11 @@ decisions whenever someone joins a connected group.
 | `on_join_request_approved` | `CHAT_MEMBER` via join request | Re-apply a ban or mute, since approval produces no new-member service message. |
 
 `_handle_member()` harvests identity and reads the active ban and mute in
-parallel under a global semaphore of 10. A cancelled read propagates, never
-degrades into a clean greet. A failed enforcement read suppresses the welcome,
-because greeting an unverified user as safe is worse than staying silent.
+parallel under a per-event-loop join gate of 10; batch joins are admitted in
+chunks of 10 so a raid-sized batch never creates one pending coroutine per
+member up front. A cancelled read propagates, never degrades into a clean
+greet. A failed enforcement read suppresses the welcome, because greeting an
+unverified user as safe is worse than staying silent.
 
 ```mermaid
 flowchart TD
@@ -214,7 +218,11 @@ flowchart TD
 role, which cannot be demoted. Owners are never banned or muted on join, even
 when they carry an active decision from before a transfer. The demote itself is
 best effort: a role-lookup failure is logged loudly and enforcement still runs,
-so a transient database outage cannot block the moderation action.
+so a transient database outage cannot block the moderation action. One
+exception: an empty verdict cannot separate a roleless target from a failed
+role read, so when the fresh Owner-id check proves the Owner or also fails,
+immediate ban and mute are skipped and the durable join repair (which
+re-checks through the worker) owns the enforcement instead.
 
 ## Disconnect, force-remove, and listing
 

@@ -263,6 +263,7 @@ Current stack:
 │   │   │   ├── handlers.py    Kurigram handler construction and update dispatch
 │   │   │   ├── extraction/   Target/user extraction helpers
 │   │   │   ├── identity.py   Self/bot/Telegram/Owner/staff classification
+│   │   │   ├── join_enforcement.py Join notices and durable repair queueing
 │   │   │   ├── locale.py     Render-locale resolution (per-update locale)
 │   │   │   ├── rich/           Rich HTML blocks, links, buttons, and send/edit transports
 │   │   │   │   ├── block.py        Payload assembly and block conversion

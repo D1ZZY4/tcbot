@@ -27,7 +27,7 @@ def _update(member_count: int) -> SimpleNamespace:
     )
 
 
-def test_join_sem_is_module_global_singleton(monkeypatch: Any) -> None:
+def test_join_gate_is_one_per_loop_singleton(monkeypatch: Any) -> None:
     made: list[object] = []
     real_sem = asyncio.Semaphore
 
@@ -43,15 +43,21 @@ def test_join_sem_is_module_global_singleton(monkeypatch: Any) -> None:
     monkeypatch.setattr(greeting_mod, "_handle_member", _noop)
     monkeypatch.setattr(greeting_mod, "cfg", dataclasses.replace(cfg, main_group=-100))
 
-    asyncio.run(
-        greeting_mod.on_new_member(
+    async def _run() -> asyncio.Semaphore:
+        await greeting_mod.on_new_member(
             _update(2),  # type: ignore[arg-type]
             SimpleNamespace(bot=object()),
         )
-    )
+        return greeting_mod._join_gate()
 
-    assert isinstance(greeting_mod._join_sem, real_sem)
-    assert made == []
+    gate = asyncio.run(_run())
+
+    assert not hasattr(greeting_mod, "_join_sem")
+    # * One gate per running loop, shared by every member of the batch.
+    # * Other subsystems (the database admission gate) also construct
+    # * semaphores on this loop, so count only the join gate itself.
+    assert made.count(gate) == 1
+    assert isinstance(gate, real_sem)
 
 
 def test_join_batch_still_bounded(monkeypatch: Any) -> None:
