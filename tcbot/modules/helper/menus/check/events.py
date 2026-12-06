@@ -122,6 +122,7 @@ class CheckEventsMixin:
                         target_id,
                         display_name
                         or t("common.action.unknown_user", locale, plain=True),
+                        mention_url=False,
                     )
                 ),
             )
@@ -269,7 +270,9 @@ class CheckEventsMixin:
                     ),
                     _event_field(
                         "checking.warns.admin_label",
-                        user_ref(admin_id, admin_name or admin_fallback),
+                        user_ref(
+                            admin_id, admin_name or admin_fallback, mention_url=False
+                        ),
                         locale,
                     ),
                 )
@@ -355,6 +358,7 @@ async def _event_list(
                 user_ref(
                     target_id,
                     display_name or t("common.action.unknown_user", locale, plain=True),
+                    mention_url=False,
                 )
             ),
         )
@@ -404,7 +408,7 @@ async def _event_list(
                 ),
                 _event_field(
                     "checking.events.admin_label",
-                    user_ref(admin_id, admin_name or admin_fallback),
+                    user_ref(admin_id, admin_name or admin_fallback, mention_url=False),
                     locale,
                 ),
                 _event_field("checking.events.duration_label", code(requested), locale),
@@ -435,7 +439,7 @@ async def _event_list(
             ),
             _event_field(
                 "checking.events.admin_label",
-                user_ref(admin_id, admin_name or admin_fallback),
+                user_ref(admin_id, admin_name or admin_fallback, mention_url=False),
                 locale,
             ),
             _event_field("checking.events.status_label", status, locale),

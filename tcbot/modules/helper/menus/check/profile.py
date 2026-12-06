@@ -180,7 +180,7 @@ class CheckProfileMixin:
             [group_header("checking.profile.identity")],
             [
                 label("name"),
-                Safe(user_ref(target_id, fname or unknown, uname)),
+                Safe(user_ref(target_id, fname or unknown, uname, mention_url=False)),
             ],
             [label("id"), Safe(code(str(target_id)))],
             [label("username"), Safe(uname_value)],
@@ -199,7 +199,9 @@ class CheckProfileMixin:
         assignment_fallback = t(assignment_key, locale)
         if role and role != "owner" and role_by_id:
             by_name = await db.users_cache.get_first_name(role_by_id, "")
-            assigned_by = Safe(user_ref(role_by_id, by_name or unknown))
+            assigned_by = Safe(
+                user_ref(role_by_id, by_name or unknown, mention_url=False)
+            )
         else:
             assigned_by = Safe(assignment_fallback)
         identity_rows.append([label("assigned_by"), assigned_by])

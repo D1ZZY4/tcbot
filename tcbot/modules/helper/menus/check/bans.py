@@ -162,6 +162,7 @@ async def _ban_list_render(
                 user_ref(
                     target_id,
                     display_name or t("common.action.unknown_user", locale, plain=True),
+                    mention_url=False,
                 )
             ),
         )

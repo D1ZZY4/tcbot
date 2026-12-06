@@ -116,9 +116,12 @@ async def build_ban_detail(
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     identity_rows = [
-        [label("user"), user_ref(uid, target_label, target_uname)],
+        [label("user"), user_ref(uid, target_label, target_uname, mention_url=False)],
         [label("user_id"), code(str(uid))],
-        [label("banned_by"), user_ref(aid, admin_label, admin_uname)],
+        [
+            label("banned_by"),
+            user_ref(aid, admin_label, admin_uname, mention_url=False),
+        ],
         [label("admin_id"), code(str(aid))],
     ]
     reason = ban.get("reason", None)
@@ -211,9 +214,12 @@ async def build_ban_summary(
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     rows = [
-        [label("user"), user_ref(user_id, user_label, user_uname)],
+        [label("user"), user_ref(user_id, user_label, user_uname, mention_url=False)],
         [label("user_id"), code(str(user_id))],
-        [label("banned_by"), user_ref(aid, admin_label, admin_uname)],
+        [
+            label("banned_by"),
+            user_ref(aid, admin_label, admin_uname, mention_url=False),
+        ],
         [label("ban_id"), code(ban.get("ban_id", ""))],
         [label("date"), date_str],
         [label("time"), time_str],
