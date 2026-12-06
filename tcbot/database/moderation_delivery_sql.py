@@ -487,16 +487,16 @@ _RUN_ACTION = text(
                            t.status = 'failed'
                            AND t.next_retry_at IS NOT NULL
                            AND t.next_retry_at <= now()
-                           AND EXISTS (
-                               SELECT 1
-                                 FROM connected_chats AS cc
-                                WHERE cc.chat_id = t.chat_id
-                                  AND (
-                                       cc.is_active
-                                       OR cc.chat_id = :primary_chat_id
-                                  )
-                           )
                        )
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                        FROM connected_chats AS cc
+                       WHERE cc.chat_id = t.chat_id
+                         AND (
+                              cc.is_active
+                              OR cc.chat_id = :primary_chat_id
+                         )
                   )
            ) AS has_claimable_target
       FROM moderation_enforcement_runs AS r
