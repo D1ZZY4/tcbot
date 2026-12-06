@@ -15,7 +15,7 @@ import pytest
 
 from tcbot import database as db
 from tcbot.database import queues_db
-from tcbot.modules import admins
+from tcbot.modules import promote_requests
 from tcbot.utils.i18n import t
 from tests.postgres_support import reset_community, seed_users
 
@@ -120,19 +120,19 @@ def _set_up(
     async def _safe_reply(_msg: Any, text: str, **kwargs: Any) -> None:
         captured.append(text)
 
-    monkeypatch.setattr(admins, "locale_for_update", _locale)
+    monkeypatch.setattr(promote_requests, "locale_for_update", _locale)
     monkeypatch.setattr(db.queues_db, "all_pending", _all_pending)
     monkeypatch.setattr(db.queues_db, "pending_count", _pending_count)
     monkeypatch.setattr(db.users_roles, "get_owner_id", _owner)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
-    monkeypatch.setattr(admins, "reply_rich", _safe_reply)
+    monkeypatch.setattr(promote_requests, "reply_rich", _safe_reply)
 
     update = SimpleNamespace(
         effective_message=SimpleNamespace(),
         effective_user=SimpleNamespace(id=1),
     )
     asyncio.run(
-        admins.cmd_promote_list(  # type: ignore[arg-type]
+        promote_requests.cmd_promote_list(  # type: ignore[arg-type]
             update,
             SimpleNamespace(),  # type: ignore[arg-type]
         )
@@ -149,11 +149,11 @@ def test_promote_list_appends_cap_notice_when_backlog_exceeds_cap(
     notice = t(
         "admins.list.cap_notice",
         "en-US",
-        shown=admins._PROMOTE_LIST_RENDER_CAP,
+        shown=promote_requests._PROMOTE_LIST_RENDER_CAP,
         total=234,
     )
     assert notice in captured[0]
-    assert captured[0].count("- ") <= admins._PROMOTE_LIST_RENDER_CAP
+    assert captured[0].count("- ") <= promote_requests._PROMOTE_LIST_RENDER_CAP
 
 
 def test_promote_list_header_shows_true_total_when_truncated(

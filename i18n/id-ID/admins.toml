@@ -97,6 +97,7 @@ dm = "Peranmu di {community} sekarang {role}."
 anon_admin = "Perintah ini harus dikirim dari akun pribadimu, bukan sebagai grup. Perintah mode admin anonim tidak diterima di sini."
 already_role = "Kamu sudah {role}, tidak perlu minta."
 existing = "Kamu sudah punya permintaan tertunda (ID: {id})."
+unknown_id = "tidak diketahui"
 
 # Shared admin error strings. All render as plain notices: plain=True
 # at call sites.

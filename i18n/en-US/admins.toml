@@ -97,6 +97,7 @@ dm = "Your role in {community} is now {role}."
 anon_admin = "This command must be sent from your personal account, not as the group. Anonymous-admin commands are not accepted here."
 already_role = "You're already a {role} - no request needed."
 existing = "You already have a pending request (ID: {id})."
+unknown_id = "unknown"
 
 # Shared admin error strings. All render as plain notices: plain=True
 # at call sites.
