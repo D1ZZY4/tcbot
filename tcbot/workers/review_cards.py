@@ -17,9 +17,11 @@ from tcbot.database.types import as_int
 from tcbot.modules.helper.pipelines.errors.exceptions import (
     TRANSPORT_TIMEOUT_ERRORS,
     flood_wait_delay,
+    is_api_refusal,
     is_bad_request,
     is_forbidden,
     is_invalid_button_user,
+    is_rate_limit,
 )
 from tcbot.modules.helper.rich.block import text_message
 from tcbot.modules.helper.rich.edit_msg import edit_rich
@@ -33,7 +35,6 @@ from tcbot.utils.dispatch import (
 )
 from tcbot.utils.i18n import resolve_locale, t
 from tcbot.utils.logger import get_logger
-from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
 log = get_logger(__name__)
 
@@ -77,19 +78,19 @@ async def run_once(bot: Client) -> None:
     # * HALF_OPEN admits one probe. When CLOSED, claim no more edits than the
     # * breaker can still admit: a mid-batch opening would skip the remaining
     # * tasks after their attempt counters were already consumed at claim time.
-    probe_reserved = False
+    probe_token = 0
     if state is CircuitState.HALF_OPEN:
         # * Claiming increments the retry counter. Reserve the single probe
         # * before that write: a later rejection would otherwise spend an
         # * attempt without any Telegram call and can terminalize a decided
         # * card after a few ticks of probe contention.
-        if not _cb.telegram.try_acquire():
+        admitted, probe_token = _cb.telegram.try_acquire_owned()
+        if not admitted:
             log.warning(
                 "Notification worker paused: Telegram recovery probe is in flight; "
                 "queued card edits keep their retry budget."
             )
             return
-        probe_reserved = True
         limit = 1
     else:
         limit = min(_MAX_TASKS_PER_TICK, max(1, _cb.telegram.admission_headroom))
@@ -101,7 +102,7 @@ async def run_once(bot: Client) -> None:
         for task in tasks:
             unprocessed.pop(0)
             try:
-                await _process_task(bot, task, probe_reserved=probe_reserved)
+                await _process_task(bot, task, probe_token=probe_token)
             except asyncio.CancelledError:
                 # * _process_task returns its own in-flight claim. The rest were
                 # * charged by the batch claim but never reached Telegram, so
@@ -137,8 +138,8 @@ async def run_once(bot: Client) -> None:
     finally:
         # * An empty claim, a skipped card, or a worker error must not strand
         # * the reserved probe for every other circuit participant.
-        if probe_reserved:
-            _cb.telegram.release_probe()
+        if probe_token:
+            _cb.telegram.release_probe(probe_token=probe_token)
 
 
 async def _release_unprocessed(tasks: list[dict[str, object]]) -> None:
@@ -209,7 +210,7 @@ async def _group_locale(chat_id: int) -> str:
 
 
 async def _process_task(
-    bot: Client, task: dict[str, object], *, probe_reserved: bool = False
+    bot: Client, task: dict[str, object], *, probe_token: int = 0
 ) -> None:
     """Edit one card, or record why the retry cannot succeed."""
     task_id = as_int(task.get("id"))
@@ -246,6 +247,7 @@ async def _process_task(
     # * The claim is charged before this function starts. Every exit, including
     # * cancellation during either database read below, must settle or return it.
     probe_acquired = False
+    outcome_token = probe_token
     edit_confirmed = False
     try:
         if action_id <= 0 or chat_id == 0 or message_id <= 0:
@@ -268,36 +270,37 @@ async def _process_task(
         # * the claim itself already consumes a retry attempt. A reserved slot must
         # * not reject itself here. In CLOSED a second worker could otherwise issue
         # * a concurrent probe, so the call site still admits each edit.
-        state = _cb.telegram.state
-        if not probe_reserved and not _cb.telegram.try_acquire():
-            log.warning(
-                "Review-card edit for action=%d skipped: Telegram circuit is not "
-                "admitting calls.",
-                action_id,
-            )
-            # * The claim already charged an attempt. Without releasing it, a
-            # * card skipped during an outage reaches the attempt ceiling and is
-            # * recorded as failed even though Telegram never saw an edit.
-            await _release_claim()
-            return
-        # * A CLOSED admission reserves no probe. Only a HALF_OPEN acquisition
-        # * (or the caller's delegated probe) belongs to this edit.
-        probe_acquired = not probe_reserved and state is CircuitState.HALF_OPEN
-        # * The task carries the outcome of a delegated probe too, so it is the
-        # * only party that can settle the circuit from that outcome. The
-        # * caller's finally releases the probe only when no outcome arrived.
-        outcome_owns_probe = probe_acquired or probe_reserved
-        try:
-            async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
-                await edit_rich(
-                    bot,
-                    chat_id,
-                    message_id,
-                    text_message(text),
-                    # * An explicit empty keyboard is required to strip the
-                    # * Approve/Reject buttons from a decided card.
-                    clear_markup=True,
+        # * Ownership is the token minted at acquisition. A delegated token
+        # * settles through this task's outcome; a self-acquired one does
+        # * the same. A CLOSED admission owns nothing (token 0).
+        outcome_token = probe_token
+        if not probe_token:
+            admitted, outcome_token = _cb.telegram.try_acquire_owned()
+            if not admitted:
+                log.warning(
+                    "Review-card edit for action=%d skipped: Telegram circuit is not "
+                    "admitting calls.",
+                    action_id,
                 )
+                # * The claim already charged an attempt. Without releasing it, a
+                # * card skipped during an outage reaches the attempt ceiling and is
+                # * recorded as failed even though Telegram never saw an edit.
+                await _release_claim()
+                return
+        probe_acquired = outcome_token != 0 and probe_token == 0
+        try:
+            # * No outer timeout here: edit_rich's transport owns the
+            # * per-attempt deadline, and a duplicated outer budget would
+            # * cancel the mention-degrade retry mid-flight.
+            await edit_rich(
+                bot,
+                chat_id,
+                message_id,
+                text_message(text),
+                # * An explicit empty keyboard is required to strip the
+                # * Approve/Reject buttons from a decided card.
+                clear_markup=True,
+            )
         except Exception as exc:
             # * Match fan_out: only a transport failure trips the breaker. A
             # * service answer, including RetryAfter and BadRequest, does not;
@@ -305,10 +308,11 @@ async def _process_task(
             if isinstance(exc, TRANSPORT_TIMEOUT_ERRORS) or (
                 isinstance(exc, OSError) and not is_bad_request(exc)
             ):
-                _cb.telegram.record_failure(owns_probe=outcome_owns_probe)
+                _cb.telegram.record_failure(exc, probe_token=outcome_token)
             else:
                 _cb.telegram.release_probe(
-                    reached_service=True, owns_probe=outcome_owns_probe
+                    reached_service=is_api_refusal(exc) and not is_rate_limit(exc),
+                    probe_token=outcome_token,
                 )
             if is_permanent_telegram_error(exc):
                 # * Missing rights or lost membership cannot recover on retry.
@@ -370,7 +374,7 @@ async def _process_task(
                 expected_attempts=attempts,
             )
             return
-        _cb.telegram.record_success(owns_probe=outcome_owns_probe)
+        _cb.telegram.record_success(probe_token=outcome_token)
         # * The Telegram edit has landed. From here on, cancellation belongs to
         # * the settlement write, not to the claim: releasing it would grant a
         # * sixth attempt and re-edit an already-closed card.
@@ -402,7 +406,7 @@ async def _process_task(
                 await asyncio.shield(_release_claim())
             finally:
                 if probe_acquired:
-                    _cb.telegram.release_probe()
+                    _cb.telegram.release_probe(probe_token=outcome_token)
         raise
 
 

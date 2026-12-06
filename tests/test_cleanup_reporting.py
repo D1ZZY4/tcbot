@@ -81,7 +81,7 @@ async def test_a_gone_chat_api_refusal_prunes_the_group(
 
     monkeypatch.setattr(maintenance, "bot_identity", _identity)
 
-    assert await maintenance._should_remove(_Bot(), {"chat_id": -101}) is True
+    assert await maintenance._should_remove(_Bot(), {"chat_id": -101}, 42) is True
 
 
 @pytest.mark.asyncio
@@ -99,4 +99,4 @@ async def test_an_unrelated_api_refusal_keeps_the_group(
 
     monkeypatch.setattr(maintenance, "bot_identity", _identity)
 
-    assert await maintenance._should_remove(_Bot(), {"chat_id": -101}) is False
+    assert await maintenance._should_remove(_Bot(), {"chat_id": -101}, 42) is False

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import logging
 
 import pytest
 from pyrogram.errors import (
@@ -35,7 +34,6 @@ from tcbot.utils.dispatch import (
     is_benign_telegram_error,
     is_edit_target_gone_error,
     is_permanent_telegram_error,
-    summarize_fanout,
 )
 
 
@@ -124,32 +122,6 @@ def test_a_marker_in_unrelated_prose_is_not_an_expected_refusal() -> None:
     )
 
 
-def test_every_server_peer_refusal_is_a_real_failure() -> None:
-    """The 18/18 false-applied symptom cannot return."""
-    server = PeerIdInvalid(
-        raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
-    )
-    results = [server] * 18
-    groups = [{"chat_id": -100 - i, "title": str(i)} for i in range(18)]
-    outcome = summarize_fanout(groups, results, action="Ban", target_id=42)
-
-    assert outcome.applied == 0
-    assert outcome.failed == 18
-    assert len(outcome.transient) == 18
-
-
-def test_a_chat_write_refusal_does_not_ship_an_error(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    refused = BadRequest("Telegram says: [400 CHAT_WRITE_FORBIDDEN] - no rights")
-    groups = [{"chat_id": -100}, {"chat_id": -200}]
-    with caplog.at_level(logging.WARNING, logger="tcbot.utils.dispatch"):
-        outcome = summarize_fanout(groups, [None, refused], action="Ban", target_id=42)
-    assert outcome.applied == 1
-    assert outcome.failed == 1
-    assert all(record.levelno < logging.ERROR for record in caplog.records)
-
-
 def test_a_server_peer_refusal_is_a_terminal_failure() -> None:
     """Telegram cannot address the target, so the action did not land."""
     server = PeerIdInvalid(
@@ -197,52 +169,6 @@ def test_count_transient_errors_excludes_benign_refusals() -> None:
         TimeoutError("t"),
     ]
     assert count_transient_errors(results) == 2
-
-
-def test_summarize_fanout_counts_a_benign_refusal_as_applied() -> None:
-    """A group the user was never in counts as applied, not failed.
-
-    There was nothing to enforce there, so the action landed as far as it
-    could. Only a real failure counts against the action.
-    """
-    groups = [
-        {"chat_id": -1, "title": "One"},
-        {"chat_id": -2, "title": "Two"},
-        {"chat_id": -3, "title": "Three"},
-    ]
-    results = [True, BadRequest("USER_NOT_PARTICIPANT"), TimeoutError("slow")]
-
-    outcome = summarize_fanout(groups, results, action="Ban", target_id=42)
-
-    assert outcome.total == 3
-    assert outcome.applied == 2
-    assert outcome.failed == 1
-    assert [grp["chat_id"] for grp, _exc in outcome.transient] == [-3]
-
-
-def test_summarize_fanout_reports_no_failures_when_all_applied() -> None:
-    groups = [{"chat_id": -1, "title": "One"}]
-    outcome = summarize_fanout(groups, [True], action="Unban", target_id=42)
-
-    assert outcome.applied == 1
-    assert outcome.failed == 0
-    assert outcome.transient == ()
-
-
-def test_summarize_fanout_logs_the_failing_group(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The operator sees which group failed, not only how many."""
-    groups = [{"chat_id": -2, "title": "Broken"}]
-
-    with caplog.at_level(logging.WARNING, logger="tcbot.utils.dispatch"):
-        summarize_fanout(groups, [TimeoutError("slow")], action="Ban", target_id=42)
-
-    assert any(
-        "Ban enforcement failed for user=42" in record.getMessage()
-        and "Broken" in record.getMessage()
-        for record in caplog.records
-    )
 
 
 def test_fan_out_returns_regular_errors_as_data() -> None:
@@ -523,3 +449,42 @@ def test_fan_out_shares_one_process_wide_gate_across_calls() -> None:
 
     asyncio.run(_main())
     assert peak == 10
+
+
+def test_gather_bounded_shares_one_process_wide_gate_across_calls() -> None:
+    """Two concurrent bursts must not each admit the full database budget."""
+    in_flight = 0
+    peak = 0
+    expected = database_burst_limit()
+
+    async def _work() -> int:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.02)
+        in_flight -= 1
+        return 1
+
+    async def _main() -> None:
+        await asyncio.gather(
+            gather_bounded([_work() for _ in range(20)]),
+            gather_bounded([_work() for _ in range(20)]),
+        )
+
+    asyncio.run(_main())
+    assert peak == expected
+
+
+def test_fan_out_rejects_multi_slot_probe_delegation() -> None:
+    """A delegated probe may be settled by exactly one slot, and only one."""
+
+    async def _work() -> int:
+        return 1
+
+    coros = [_work(), _work()]
+    try:
+        with pytest.raises(ValueError, match="exactly one coroutine"):
+            asyncio.run(fan_out(coros, probe_reserved=True))
+    finally:
+        for coro in coros:
+            coro.close()

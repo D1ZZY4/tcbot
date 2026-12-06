@@ -147,6 +147,26 @@ def test_a_stored_missing_right_gets_the_same_label() -> None:
     assert classify._classify(exc) == "[!] Telegram Permission Denied"
 
 
+def test_a_target_admin_refusal_keeps_its_own_label() -> None:
+    """An unrestrictable administrator is not a missing bot right."""
+    live = BadRequest(
+        "Telegram says: [400 USER_ADMIN_INVALID] - The target is an administrator"
+    )
+    stored = RuntimeError(
+        "Telegram says: [400 USER_ADMIN_INVALID] - The target is an administrator"
+    )
+
+    for exc in (live, stored):
+        label = classify._classify(exc)
+        assert label == "[!] Telegram Target Admin Refusal"
+        hint = classify._action_hint(label).lower()
+        assert "administrator" in hint
+        assert "re-promote" not in hint
+
+    assert exceptions.is_permission_denial(live) is False
+    assert exceptions.is_expected_telegram_refusal(live) is True
+
+
 @pytest.mark.parametrize(
     "exc",
     [

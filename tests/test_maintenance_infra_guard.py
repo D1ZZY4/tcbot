@@ -36,6 +36,7 @@ async def test_cleanup_keeps_a_configured_log_destination(
         await maintenance._should_remove(
             _NoCallBot(),  # type: ignore[arg-type]
             {"chat_id": log_chat, "title": "log"},
+            1,
         )
         is False
     )
@@ -60,6 +61,7 @@ async def test_cleanup_treats_a_banned_bot_as_removed(
         await maintenance._should_remove(
             _BannedBot(),  # type: ignore[arg-type]
             {"chat_id": -1007000001, "title": "gone"},
+            1,
         )
         is True
     )

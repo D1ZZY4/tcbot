@@ -20,8 +20,20 @@ def _open_breaker(cb: CircuitBreaker) -> CircuitBreaker:
     return cb
 
 
-def test_peek_state_does_not_transition_open() -> None:
+def test_peek_state_reports_elapsed_open_without_transitioning() -> None:
+    """Peek reports the effective HALF_OPEN but never mutates the stored one.
+
+    An uptime poll must not consume the single recovery probe, yet an idle
+    process must not freeze its health verdict at OPEN forever either.
+    """
     cb = _open_breaker(CircuitBreaker("x", failure_threshold=1, recovery_timeout=0.01))
+    assert cb.peek_state() is CircuitState.HALF_OPEN
+    assert cb._state is CircuitState.OPEN
+
+
+def test_peek_state_within_the_recovery_window_is_open() -> None:
+    cb = CircuitBreaker("x", failure_threshold=1, recovery_timeout=60.0)
+    cb.record_failure()
     assert cb.peek_state() is CircuitState.OPEN
     assert cb._state is CircuitState.OPEN
 
@@ -35,6 +47,27 @@ def test_peek_state_closed() -> None:
     cb = CircuitBreaker("x", failure_threshold=1, recovery_timeout=0.01)
     assert cb.peek_state() is CircuitState.CLOSED
     assert cb._state is CircuitState.CLOSED
+
+
+def test_a_stale_probe_token_cannot_clear_a_successor_probe() -> None:
+    """Only the owning token settles the probe; a stale release is a no-op."""
+    cb = _open_breaker(CircuitBreaker("x", failure_threshold=1, recovery_timeout=0.01))
+    assert cb.state is CircuitState.HALF_OPEN
+    admitted, first = cb.try_acquire_owned()
+    assert admitted and first != 0
+    assert cb.try_acquire() is False
+
+    cb.release_probe(probe_token=first)
+    admitted, second = cb.try_acquire_owned()
+    assert admitted and second != first
+
+    # * The first owner's late release must not clear the successor's probe.
+    cb.release_probe(probe_token=first)
+    assert cb._half_open_probe_in_flight is True
+    assert cb.try_acquire() is False
+
+    cb.release_probe(probe_token=second)
+    assert cb._half_open_probe_in_flight is False
 
 
 def test_a_reached_service_probe_closes_a_half_open_circuit() -> None:

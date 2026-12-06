@@ -13,7 +13,7 @@ import pytest
 
 from tcbot import database as db
 from tcbot.utils import circuit_breaker as _cb
-from tcbot.utils.dispatch import count_transient_errors, summarize_fanout
+from tcbot.utils.dispatch import count_transient_errors
 from tcbot.workers import enforcement
 
 
@@ -86,17 +86,6 @@ async def _no_demote(*_args: Any, **_kwargs: Any) -> str | None:
     return None
 
 
-def test_circuit_skips_are_neither_applied_nor_failed_groups() -> None:
+def test_circuit_skips_are_not_counted_as_failed_groups() -> None:
     skipped = [_cb.CircuitOpenError("skipped")]
     assert count_transient_errors(skipped) == 0
-
-    outcome = summarize_fanout(
-        [{"chat_id": -100, "title": "A"}],
-        skipped,
-        action="ban",
-        target_id=9,
-    )
-    assert outcome.total == 1
-    assert outcome.applied == 0
-    assert outcome.failed == 1
-    assert outcome.transient == ()

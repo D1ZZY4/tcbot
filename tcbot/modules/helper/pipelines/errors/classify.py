@@ -24,6 +24,7 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
     is_permission_denial,
     is_rate_limit,
     is_rpc_error,
+    is_target_admin_refusal,
     is_telegram_timeout,
     is_unauthorized,
 )
@@ -44,6 +45,7 @@ _BENIGN_PATTERNS: tuple[str, ...] = (
     "message_id_invalid",
     "message to delete not found",
     "query is too old",
+    "query_id_invalid",  # Kurigram's code for a stale callback answer
     "message is too old",
     "message can't be edited",
 )
@@ -129,6 +131,12 @@ _ACTION_HINTS: tuple[tuple[str, str], ...] = (
         "restriction state instead of re-promoting it.",
     ),
     (
+        "Target Admin Refusal",
+        "The target is a Telegram administrator, so the bot cannot restrict "
+        "them. Remove their admin status or choose another target; "
+        "re-promoting the bot cannot fix this.",
+    ),
+    (
         "Permission Denied",
         "The bot lacks the admin right this action needs; you must re-promote "
         "the bot in the target chat. Retrying the same call cannot fix it.",
@@ -178,6 +186,8 @@ def _stored_telegram_label(exc: BaseException) -> str | None:
     # * re-promoting it would not fix the condition.
     if code in (400, 403) and "CHATWRITEFORBIDDEN" in normalized:
         return "[!] Telegram Chat Write Forbidden"
+    if "USERADMININVALID" in normalized:
+        return "[!] Telegram Target Admin Refusal"
     if code == 403:
         if permission:
             return "[!] Telegram Permission Denied"
@@ -192,6 +202,8 @@ def _stored_telegram_label(exc: BaseException) -> str | None:
         if permission:
             return "[!] Telegram Permission Denied"
         return "[!] Telegram Bad Request"
+    if code in (500, 503) and ("TIMEOUT" in normalized or "TIMEDOUT" in normalized):
+        return "[~] Telegram Timed Out"
     return "[!] Telegram API Error"
 
 
@@ -232,6 +244,8 @@ def _classify(exc: BaseException | None) -> str:
     # * Missing rights arrive as either 400 BadRequest or 403 Forbidden in
     # * Kurigram. Classify by the condition, so an operator restores the right
     # * instead of checking call arguments.
+    if is_target_admin_refusal(exc):
+        return "[!] Telegram Target Admin Refusal"
     if is_permission_denial(exc):
         return "[!] Telegram Permission Denied"
     stored_label = _stored_telegram_label(exc)

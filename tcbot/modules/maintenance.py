@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pyrogram import Client
 from pyrogram.types import Message
@@ -33,7 +33,7 @@ from tcbot.utils.dispatch import (
     fan_out,
     gather_bounded,
     is_circuit_skip,
-    throw_if_cancelled,
+    with_telegram_deadline,
 )
 from tcbot.utils.i18n import Safe, bold, code, t
 from tcbot.utils.logger import get_logger
@@ -90,7 +90,7 @@ __help__: replies.HelpEntry = get_help()
 
 @dataclass(frozen=True)
 class _LeaveResult:
-    """Result of a single ``_leave_one`` operation, one field per side-effect.
+    """Result of one leave, one field per side-effect across both phases.
 
     The structured fields let ``cmd_leaveall`` count success and failure
     per side-effect instead of inspecting a raw ``gather`` tuple. The DB
@@ -111,19 +111,18 @@ class _LeaveResult:
         return self.left and self.deactivated
 
 
-async def _leave_one(
+async def _leave_telegram(
     bot: Client,
     grp: GroupDoc,
     admin_id: int,
     admin_name: str,
 ) -> _LeaveResult:
-    """Leave one group, deactivate it in DB, and post a disconnection log.
+    """Telegram side of one leave: exit the group and post the log.
 
-    The three operations fire in parallel; the result is wrapped in a
-    structured :class:`_LeaveResult` so the caller can count each
-    side-effect independently. ``deactivate_group`` is the authoritative
-    state write -- a "ghost" group (bot left, DB still active) is
-    counted as failed.
+    Runs inside ``fan_out`` so only Telegram work spends the federation
+    dispatch budget. The database deactivation is a separate bounded
+    phase in ``cmd_leaveall``; ``deactivated`` stays False here until
+    that phase fills it in.
     """
     chat_id = grp.get("chat_id")
     title = grp.get("title", "Unknown")
@@ -133,10 +132,20 @@ async def _leave_one(
         # * fan_out (which would surface as a bare BaseException entry).
         log.warning("leaveall: skipping group record without chat_id: %s", title)
         return _LeaveResult(chat_id=0, left=False, deactivated=False, log_sent=False)
-    leave_result, deactivate_result, log_result = await asyncio.gather(
-        bot.leave_chat(chat_id),
-        db.groups_db.deactivate_group(chat_id),
-        send_log(
+    # * One Telegram call at a time inside the slot: the process gate counts
+    # * slots, and a parallel pair would double the real in-flight RPCs. The
+    # * leave carries the shared action deadline so a stalled RPC cannot
+    # * hold the slot until the client's internal retries exhaust.
+    leave_result: object = None
+    try:
+        await with_telegram_deadline(bot.leave_chat, chat_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        leave_result = exc
+    log_result: object = None
+    try:
+        await send_log(
             bot,
             messages.group_disconnected_log(
                 chat_id,
@@ -144,36 +153,13 @@ async def _leave_one(
                 admin_id,
                 admin_name,
             ),
-        ),
-        return_exceptions=True,
-    )
-    # ! Cancellation must propagate instead of counting as a ghost failure.
-    throw_if_cancelled((leave_result, deactivate_result, log_result))
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log_result = exc
     if isinstance(leave_result, BaseException):
         log.debug("leave_chat failed for chat %d: %s", chat_id, leave_result)
-    if isinstance(deactivate_result, BaseException):
-        log.warning(
-            "deactivate_group failed for chat %d during leaveall: %s",
-            chat_id,
-            deactivate_result,
-        )
-        if not isinstance(leave_result, BaseException):
-            # ! CRITICAL: the bot has already left, so the database is the
-            # ! only remaining source of truth. Retry the authoritative
-            # ! write once; a surviving failure is a ghost group and must
-            # ! reach the operator error channel with its chat id.
-            try:
-                await db.groups_db.deactivate_group(chat_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception(
-                    "leaveall ghost group %d: bot left but deactivation "
-                    "failed after retry",
-                    chat_id,
-                )
-            else:
-                deactivate_result = None
     if isinstance(log_result, BaseException):
         log.warning(
             "group_disconnected log send failed for %d: %s", chat_id, log_result
@@ -181,9 +167,47 @@ async def _leave_one(
     return _LeaveResult(
         chat_id=chat_id,
         left=not isinstance(leave_result, BaseException),
-        deactivated=not isinstance(deactivate_result, BaseException),
+        deactivated=False,
         log_sent=not isinstance(log_result, BaseException),
     )
+
+
+async def _deactivate_after_leave(chat_id: int, *, left: bool) -> bool:
+    """Deactivate one left group in the database, retrying a ghost once.
+
+    The database write is the authoritative state: a bot that left while
+    the row stays active is a ghost group. When the Telegram leave
+    already succeeded, a failed deactivation is retried once and a
+    surviving failure is logged at error level with the chat id.
+    """
+    try:
+        await db.groups_db.deactivate_group(chat_id)
+        return True
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning(
+            "deactivate_group failed for chat %d during leaveall: %s",
+            chat_id,
+            exc,
+        )
+    if not left:
+        return False
+    # ! CRITICAL: the bot has already left, so the database is the only
+    # ! remaining source of truth. Retry the authoritative write once; a
+    # ! surviving failure is a ghost group and must reach the operator
+    # ! error channel with its chat id.
+    try:
+        await db.groups_db.deactivate_group(chat_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception(
+            "leaveall ghost group %d: bot left but deactivation failed after retry",
+            chat_id,
+        )
+        return False
+    return True
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CRITICAL)
@@ -193,9 +217,9 @@ async def cmd_leaveall(ctx: Ctx) -> None:
     """Leave all active connected groups and deactivate their DB records.
 
     Fetches active groups (excluding the primary groups, which are required
-    enforcement destinations), fans out individual leave-and-deactivate
-    coroutines concurrently (``_leave_one``), then edits the status
-    message with the final success/failure counts. A leave counts as
+    enforcement destinations), fans out the Telegram leaves concurrently,
+    deactivates the database rows in a bounded second phase, then edits
+    the status message with the final success/failure counts. A leave counts as
     successful only when both ``leave_chat`` and ``deactivate_group``
     succeed; a partial success (one succeeded, the other failed) is
     counted as a failure so the operator can investigate the ghost.
@@ -247,17 +271,35 @@ async def cmd_leaveall(ctx: Ctx) -> None:
         except Exception as exc:
             log.debug("leaveall status reply failed: %s", exc)
 
-    # * Semaphore-bounded to respect Telegram rate limits on large federations.
-    all_results = await fan_out(
-        [_leave_one(ctx.bot, g, admin.id, display_name(admin)) for g in groups]
+    # * Two bounded phases: Telegram leaves through fan_out, then the pure
+    # * database deactivations through gather_bounded, so DB writes never
+    # * spend the Telegram dispatch budget (same split as /cleanup).
+    telegram_results = await fan_out(
+        [_leave_telegram(ctx.bot, g, admin.id, display_name(admin)) for g in groups]
     )
 
     # * ``fan_out`` returns ``T | BaseException`` so a transport error raised
     # * before the gather starts still shows up as an entry.
-    # * ``_leave_one`` itself never raises (a malformed row yields a failed
-    # * result), but filter defensively before unpacking structured fields,
-    # * then count each side-effect independently.
-    ok_results = [r for r in all_results if isinstance(r, _LeaveResult)]
+    # * ``_leave_telegram`` itself never raises (a malformed row yields a
+    # * failed result), but filter defensively before unpacking.
+    raw_results = [r for r in telegram_results if isinstance(r, _LeaveResult)]
+    deactivatable = [r for r in raw_results if r.chat_id != 0]
+    deactivate_results = await gather_bounded(
+        [
+            _deactivate_after_leave(result.chat_id, left=result.left)
+            for result in deactivatable
+        ]
+    )
+    deactivated_by_chat = {
+        result.chat_id: outcome is True
+        for result, outcome in zip(deactivatable, deactivate_results, strict=True)
+    }
+    ok_results = [
+        replace(result, deactivated=deactivated_by_chat.get(result.chat_id, False))
+        if result.chat_id != 0
+        else result
+        for result in raw_results
+    ]
 
     # * Count success per side-effect. A leave is "fully successful" only
     # * when BOTH ``leave_chat`` and ``deactivate_group`` succeed. A
@@ -292,7 +334,7 @@ async def cmd_leaveall(ctx: Ctx) -> None:
 # ─────────────────── Command CleanUp </cleanup> ─────────────────── #
 
 
-async def _should_remove(bot: Client, grp: GroupDoc) -> bool:
+async def _should_remove(bot: Client, grp: GroupDoc, bot_id: int) -> bool:
     """Return True if the bot has left or been kicked from the group.
 
     Primary groups are never "removable" -- they are managed separately
@@ -307,7 +349,7 @@ async def _should_remove(bot: Client, grp: GroupDoc) -> bool:
         return False
     try:
         member = await asyncio.wait_for(
-            bot.get_chat_member(chat_id, (await bot_identity(bot)).id),
+            bot.get_chat_member(chat_id, bot_id),
             timeout=_MEMBERSHIP_CHECK_TIMEOUT,
         )
         status = getattr(member.status, "value", member.status)
@@ -377,8 +419,24 @@ async def cmd_cleanup(ctx: Ctx) -> None:
         )
         return
 
+    # * Resolve the bot identity once, inside the membership budget, instead
+    # * of evaluating it inside each probe's wait_for argument.
+    try:
+        async with asyncio.timeout(_MEMBERSHIP_CHECK_TIMEOUT):
+            bot_id = (await bot_identity(ctx.bot)).id
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("bot identity failed during cleanup")
+        await reply_rich(
+            reply_msg,
+            replies.err_groups_load_failed(locale, plain=False),
+            log_label="cleanup identity-failed",
+        )
+        return
+
     # * Semaphore-bounded to respect Telegram rate limits on large federations.
-    checks = await fan_out([_should_remove(ctx.bot, g) for g in groups])
+    checks = await fan_out([_should_remove(ctx.bot, g, bot_id) for g in groups])
 
     to_remove = [g for g, remove in zip(groups, checks, strict=True) if remove is True]
     # * A failed or skipped probe is not a verified "keep": it must be named in

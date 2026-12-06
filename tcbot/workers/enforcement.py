@@ -60,8 +60,15 @@ _MAX_ATTEMPTS: int = moderation_delivery.MAX_ATTEMPTS
 _RETRY_DELAY = timedelta(minutes=5)
 
 
+# * Strong references to shielded claim releases. A second cancellation
+# * detaches the shielded task from its caller; the registry keeps it owned
+# * (and observable) until it finishes instead of relying on the caller.
+_claim_release_tasks: set[asyncio.Task[None]] = set()
+
+
 def _observe_release(task: asyncio.Task[None]) -> None:
     """Observe a compensating release that outlives a cancelled caller."""
+    _claim_release_tasks.discard(task)
     if task.cancelled():
         return
     exc = task.exception()
@@ -82,7 +89,10 @@ def _start_claim_release(
     claims: Sequence[Claim], run_ids: Sequence[int]
 ) -> asyncio.Task[None]:
     """Own a shielded release so a second cancellation cannot strand it."""
-    task = asyncio.create_task(_release_and_defer(claims, run_ids))
+    task = asyncio.create_task(
+        _release_and_defer(claims, run_ids), name="tcbot-enforcement-claim-release"
+    )
+    _claim_release_tasks.add(task)
     task.add_done_callback(_observe_release)
     return task
 
@@ -133,13 +143,16 @@ async def run_once(bot: Client) -> None:
     # * federation during recovery. Deliver the probe; the other targets stay
     # * queued for the next tick once the probe closes the circuit.
     probe_only = state is CircuitState.HALF_OPEN
+    probe_token = 0
     # * Reserve before claiming: an immediate delivery and the scheduled tick
     # * can interleave at the database awaits. Without this reservation both
     # * would claim a target, and the loser would record a skipped slot as a
     # * failed attempt even though no Telegram call was made.
-    if probe_only and not _cb.telegram.try_acquire():
-        log.debug("Enforcement worker deferred: the recovery probe is in use.")
-        return
+    if probe_only:
+        admitted, probe_token = _cb.telegram.try_acquire_owned()
+        if not admitted:
+            log.debug("Enforcement worker deferred: the recovery probe is in use.")
+            return
     claimed_ids: list[int] = []
     in_flight: dict[int, Claim] = {}
     try:
@@ -153,7 +166,7 @@ async def run_once(bot: Client) -> None:
                     bot,
                     run,
                     max_targets=1 if probe_only else _MAX_TARGETS_PER_RUN,
-                    probe_reserved=probe_only,
+                    probe_token=probe_token,
                     in_flight=in_flight,
                 )
             except asyncio.CancelledError:
@@ -164,10 +177,11 @@ async def run_once(bot: Client) -> None:
                     run.get("id"),
                 )
     finally:
-        if probe_only:
+        if probe_token:
             # * Idempotent when a delivery already settled the probe; releases
-            # * it when the run was cancelled or never reached Telegram.
-            _cb.telegram.release_probe()
+            # * it when the run was cancelled or never reached Telegram. The
+            # * token keeps a late release from clearing a successor's probe.
+            _cb.telegram.release_probe(probe_token=probe_token)
         if claimed_ids:
             # * Cancellation after a target claim used to leave it in_progress
             # * until the stale sweep, delaying a federation ban by half an
@@ -203,15 +217,18 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
         )
         return False
     probe_reserved = state is CircuitState.HALF_OPEN
+    probe_token = 0
     # * The scheduled tick can hold the recovery probe at the same moment.
     # * Leaving the run queued is safe; claiming its target and recording a
     # * skipped slot as a failed attempt is not.
-    if probe_reserved and not _cb.telegram.try_acquire():
-        log.debug(
-            "Enforcement run %s delivered later: the recovery probe is in use.",
-            run_id,
-        )
-        return False
+    if probe_reserved:
+        admitted, probe_token = _cb.telegram.try_acquire_owned()
+        if not admitted:
+            log.debug(
+                "Enforcement run %s delivered later: the recovery probe is in use.",
+                run_id,
+            )
+            return False
     claimed_id: int | None = None
     in_flight: dict[int, Claim] = {}
     try:
@@ -223,13 +240,13 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
             bot,
             run,
             max_targets=1 if probe_reserved else _MAX_TARGETS_PER_RUN,
-            probe_reserved=probe_reserved,
+            probe_token=probe_token,
             in_flight=in_flight,
         )
         return True
     finally:
-        if probe_reserved:
-            _cb.telegram.release_probe()
+        if probe_token:
+            _cb.telegram.release_probe(probe_token=probe_token)
         if claimed_id is not None:
             # * The same release covers an OPEN-circuit stop before the first
             # * claim and a cancellation after targets were claimed.
@@ -325,12 +342,13 @@ async def _process_run(
     run: dict[str, object],
     *,
     max_targets: int = _MAX_TARGETS_PER_RUN,
-    probe_reserved: bool = False,
+    probe_token: int = 0,
     in_flight: dict[int, Claim] | None = None,
 ) -> None:
     """Process one claimed run, up to *max_targets* targets at a time."""
     if in_flight is None:
         in_flight = {}
+    probe_reserved = probe_token != 0
     run_id = as_int(run.get("id"))
     if run_id <= 0:
         return
@@ -552,6 +570,7 @@ async def _process_run(
         chunk_results = await fan_out(
             coros,
             probe_reserved=probe_reserved,
+            probe_token=probe_token,
             admission_reserved=admitted,
         )
         throw_if_cancelled(chunk_results)
@@ -604,6 +623,35 @@ async def _process_run(
                 )
                 await _queue_stale_apply_revoke(
                     run_id, as_int(action.get("action_id")), landed
+                )
+                await moderation_delivery.cancel_run(
+                    run_id, error_detail=reason, expected=expected
+                )
+                break
+        # * A revoke or reconcile chunk must not keep lifting restrictions
+        # * after a superseding decision lands: the next chunk would clear
+        # * rights a newer ban or mute just set. Stop before it instead.
+        if operation in ("revoke", "reconcile") and landed:
+            current = await moderation_delivery.load_run_action(run_id)
+            if current is None:
+                log.error(
+                    "Enforcement run=%d lost its action after lifting %d chat(s)",
+                    run_id,
+                    len(landed),
+                )
+                await moderation_delivery.cancel_run(
+                    run_id,
+                    error_detail="the action disappeared after a delivery chunk",
+                )
+                break
+            changed = _delivery_refusal(current, operation)
+            if changed is not None:
+                reason, expected = changed
+                log.warning(
+                    "Enforcement run=%d stopped after %d chat(s): %s",
+                    run_id,
+                    len(landed),
+                    reason,
                 )
                 await moderation_delivery.cancel_run(
                     run_id, error_detail=reason, expected=expected

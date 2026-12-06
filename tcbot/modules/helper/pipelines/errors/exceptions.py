@@ -14,12 +14,14 @@ from pyrogram.errors import (
     AuthKeyUnregistered,
     BadRequest,
     BotMethodInvalid,
+    BotResponseTimeout,
     ButtonUserInvalid,
     ButtonUserPrivacyRestricted,
     ChatAdminRequired,
     ChatWriteForbidden,
     Flood,
     Forbidden,
+    MsgWaitTimeout,
     RPCError,
     SessionRevoked,
     Timedout,
@@ -47,7 +49,12 @@ class UnresolvableTarget(RuntimeError):
 # * All code-420 RPCs share the Flood base; only matching FloodWait missed the
 # * premium, slowmode, and other flood-family errors Kurigram can surface.
 RATE_LIMIT_ERRORS: tuple[type[BaseException], ...] = (Flood,)
-TELEGRAM_TIMEOUT_ERRORS: tuple[type[BaseException], ...] = (Timedout, RPCTimeout)
+TELEGRAM_TIMEOUT_ERRORS: tuple[type[BaseException], ...] = (
+    Timedout,
+    RPCTimeout,
+    MsgWaitTimeout,
+    BotResponseTimeout,
+)
 TRANSPORT_TIMEOUT_ERRORS: tuple[type[BaseException], ...] = (
     TimeoutError,
     Timedout,
@@ -135,6 +142,7 @@ _PERMISSION_DENIAL_MARKERS: tuple[str, ...] = (
     "NOTENOUGHRIGHTS",
     "RIGHTFORBIDDEN",
 )
+_TARGET_ADMIN_MARKER: str = "USERADMININVALID"
 
 
 def is_permission_denial(exc: object) -> bool:
@@ -143,6 +151,19 @@ def is_permission_denial(exc: object) -> bool:
         return False
     text = "".join(ch for ch in str(exc).upper() if ch.isalnum())
     return any(marker in text for marker in _PERMISSION_DENIAL_MARKERS)
+
+
+def is_target_admin_refusal(exc: object) -> bool:
+    """Return True when Telegram refuses because the target is an admin.
+
+    This is a target-state refusal, not a missing bot right: re-promoting the
+    bot cannot make an administrator restrictable. It stays an expected
+    operational refusal, but it must not borrow the permission-denial label.
+    """
+    if not is_api_refusal(exc):
+        return False
+    text = "".join(ch for ch in str(exc).upper() if ch.isalnum())
+    return _TARGET_ADMIN_MARKER in text
 
 
 # * One owner for "is this an expected operational refusal" so the error
@@ -160,6 +181,9 @@ _EXPECTED_REFUSAL_MARKERS: tuple[str, ...] = (
     "CHATWRITEFORBIDDEN",
     "RIGHTFORBIDDEN",
     "NOTENOUGHRIGHTS",
+    "USERADMININVALID",
+    "CHANNELPRIVATE",
+    "CHANNELINVALID",
     "BOTWASKICKED",
     "BOTISNOTAMEMBER",
     "PEERIDINVALID",
@@ -171,6 +195,9 @@ _EXPECTED_REFUSAL_MARKERS: tuple[str, ...] = (
     "INPUTUSERDEACTIVATED",
     "USERISBOT",
     "USERISANONYMOUS",
+    # * A stale or already-answered callback query has no live answer slot.
+    # * That is a benign lifecycle outcome, not a code incident.
+    "QUERYIDINVALID",
 )
 
 
@@ -257,15 +284,16 @@ _MAX_FLOOD_WAIT_S: int = 24 * 60 * 60
 def flood_wait_delay(exc: object) -> timedelta | None:
     """Return the bounded delay Telegram asked for, or None for other errors.
 
-    Kurigram's code-420 family carries the wait on ``seconds``; older forms
-    also expose ``value``. A durable worker must schedule its next attempt
-    after that deadline instead of retrying on a fixed, shorter interval.
+    Kurigram's code-420 family carries the wait on the ``seconds``
+    property. Only that property is trusted: sibling classes such as
+    ``PremiumSubActiveUntil`` expose a timestamp through ``value`` instead,
+    and reading it as a duration would invent a day-long wait. A durable
+    worker must schedule its next attempt after that deadline instead of
+    retrying on a fixed, shorter interval.
     """
     if not is_rate_limit(exc):
         return None
     seconds = getattr(exc, "seconds", None)
-    if seconds is None:
-        seconds = getattr(exc, "value", None)
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
         return None
     if seconds <= 0:

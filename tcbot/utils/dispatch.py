@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import weakref
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pyrogram.errors import (
+    FrozenMethodInvalid,
     OffsetPeerIdInvalid,
     ReplyMessageIdInvalid,
     UserIsBot,
@@ -24,6 +25,8 @@ from tcbot.modules.helper.pipelines.errors.exceptions import (
     is_api_refusal,
     is_bad_request,
     is_local_peer_miss_or_pagination,
+    is_rate_limit,
+    is_unauthorized,
 )
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.logger import get_logger
@@ -76,6 +79,43 @@ def database_burst_limit() -> int:
 
     pool_ceiling = max(1, cfg.db_pool_size + cfg.db_max_overflow)
     return max(1, min(_DB_BURST_CEILING, pool_ceiling - 1))
+
+
+# * Same process-wide ownership as the Telegram gate: the per-call semaphore
+# * alone let two panels each run a full burst against one connection pool.
+_db_gates: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _db_gate() -> asyncio.Semaphore:
+    """Return the process-wide database burst gate for this event loop."""
+    loop = asyncio.get_running_loop()
+    gate = _db_gates.get(loop)
+    if gate is None:
+        gate = asyncio.Semaphore(database_burst_limit())
+        _db_gates[loop] = gate
+    return gate
+
+
+async def _run_task_batch[T](
+    tasks: list[asyncio.Task[T | BaseException]],
+) -> list[T | BaseException]:
+    """Await one batch of slot tasks and settle their cancellation unwind.
+
+    On cancellation every task is cancelled and then awaited (shielded, so a
+    second cancellation cannot abandon the unwind half-way) before the
+    cancellation propagates: callers' finally blocks must not run while the
+    slots they own are still executing cleanup.
+    """
+    try:
+        return list(await asyncio.gather(*tasks, return_exceptions=True))
+    except asyncio.CancelledError:
+        for task in tasks:
+            task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+        raise
 
 
 # * Kurigram reports its own deadlines as RPCError subclasses, not as the
@@ -172,6 +212,7 @@ async def fan_out[T](
     *,
     max_concurrent: int = _MAX_CONCURRENT,
     probe_reserved: bool = False,
+    probe_token: int = 0,
     admission_reserved: bool = False,
 ) -> list[T | BaseException]:
     """Run coros concurrently up to max_concurrent at once.
@@ -203,10 +244,18 @@ async def fan_out[T](
     circuit that opens while the claim was in flight, so a skipped slot cannot
     spend an attempt without ever reaching Telegram.
     """
+    if probe_reserved and len(coros) > 1:
+        # * A delegated probe may be settled by exactly one slot. Enforcing
+        # * the contract here keeps a future caller from closing and
+        # * reopening the circuit through several slots at once.
+        raise ValueError("fan_out(probe_reserved=True) accepts exactly one coroutine")
     if not coros:
         if probe_reserved:
             # * No slot will settle a probe reserved for an empty fan-out.
-            _cb.telegram.release_probe()
+            if probe_token:
+                _cb.telegram.release_probe(probe_token=probe_token)
+            else:
+                _cb.telegram.release_probe()
         return []
 
     if max_concurrent < 1:
@@ -228,35 +277,39 @@ async def fan_out[T](
     ) -> T | BaseException:
         async with sem, gate:
             # * A caller that reserved the probe delegates its outcome here;
-            # * an admission-reserved slot owns no probe at all.
-            owns_probe = probe_reserved
-            # * Only a slot that acquired the probe itself releases it on
-            # * cancellation. A delegated probe stays with its caller, which
-            # * settles it in its own finally when no slot completed an outcome.
+            # * an admission-reserved slot owns no probe at all. Ownership is
+            # * the token minted at acquisition, never a boolean derived
+            # * from a state read beside the acquisition.
+            token = probe_token if probe_reserved else 0
             slot_acquired = False
             if not (probe_reserved or admission_reserved):
-                # * Reading state first settles the OPEN -> HALF_OPEN transition,
-                # * so the captured state names the probe this slot acquires.
-                state = _cb.telegram.state
-                if not _cb.telegram.try_acquire():
+                admitted, token = _cb.telegram.try_acquire_owned()
+                if not admitted:
                     skipped = thunk()
                     if inspect.iscoroutine(skipped):
                         skipped.close()
                     return _cb.CircuitOpenError(
                         "Telegram circuit is OPEN; call skipped."
                     )
-                owns_probe = state is _cb.CircuitState.HALF_OPEN
-                slot_acquired = owns_probe
+                slot_acquired = token != 0
             started.add(id(coro))
+            # * A delegated probe reserved through the legacy boolean path
+            # * (no token) settles through the active token; token callers
+            # * settle only their own.
+            legacy_delegated = probe_reserved and token == 0
             try:
                 result = await thunk()
-                _cb.telegram.record_success(owns_probe=owns_probe)
+                _cb.telegram.record_success(
+                    probe_token=token, owns_probe=legacy_delegated
+                )
                 return result
             except _FANOUT_TIMEOUTS as exc:
                 # * Callers bound individual deliveries with asyncio.timeout,
                 # * and the client raises its own deadline errors. Both are
                 # * transport stalls and have to count against the circuit.
-                _cb.telegram.record_failure(owns_probe=owns_probe)
+                _cb.telegram.record_failure(
+                    exc, probe_token=token, owns_probe=legacy_delegated
+                )
                 log.debug("fan_out: timeout (counted against circuit): %s", exc)
                 return exc
             except OSError as exc:
@@ -265,33 +318,43 @@ async def fan_out[T](
                 # ! RPCError, not OSError, so none reach this branch. Counting
                 # ! refusals tripped the breaker after five consecutive ones
                 # ! and skipped the remaining groups unenforced.
-                _cb.telegram.record_failure(owns_probe=owns_probe)
+                _cb.telegram.record_failure(
+                    exc, probe_token=token, owns_probe=legacy_delegated
+                )
                 log.debug("fan_out: network error (counted against circuit): %s", exc)
                 return exc
             except asyncio.CancelledError:
-                if slot_acquired:
+                if slot_acquired and token:
                     # ! CRITICAL: only the acquirer may release the probe on
-                    # * cancellation. A CLOSED slot owns no probe, and a
-                    # * delegated one is settled by its caller.
-                    _cb.telegram.release_probe()
+                    # * cancellation. A delegated one stays with its caller,
+                    # * which settles it in its own finally.
+                    _cb.telegram.release_probe(probe_token=token)
                 raise
             except Exception as exc:
-                # * A refusal proves the service answered, so the transport is
-                # * healthy and a HALF_OPEN probe closes instead of stranding
-                # * the circuit. RPC timeouts were settled above.
-                _cb.telegram.release_probe(reached_service=True, owns_probe=owns_probe)
+                # * Only a real API refusal proves the service answered, so
+                # * only it may close a HALF_OPEN probe. Flood answers and
+                # * local programming errors release the probe without
+                # * declaring the transport healthy.
+                _cb.telegram.release_probe(
+                    reached_service=is_api_refusal(exc) and not is_rate_limit(exc),
+                    probe_token=token if token else None,
+                    owns_probe=legacy_delegated,
+                )
                 log.debug(
                     "fan_out: coroutine failed (not counted against circuit): %s", exc
                 )
                 return exc
 
+    # * Slots run in bounded chunks: the semaphore bounds execution, but
+    # * creating one task per input up front would make task count grow with
+    # * the federation instead of with the concurrency budget.
+    results: list[T | BaseException] = []
     try:
-        results = list(
-            await asyncio.gather(
-                *(_slot(lambda c=c: c, c) for c in coros),
-                return_exceptions=True,
-            )
-        )
+        for start in range(0, len(coros), max_concurrent):
+            batch = coros[start : start + max_concurrent]
+            loop = asyncio.get_running_loop()
+            tasks = [loop.create_task(_slot(lambda c=c: c, c)) for c in batch]
+            results.extend(await _run_task_batch(tasks))
     except asyncio.CancelledError:
         for coro in coros:
             if id(coro) not in started and inspect.iscoroutine(coro):
@@ -326,6 +389,10 @@ async def gather_bounded[T](
     such as bulk deactivations during cleanup. Without an explicit limit the
     burst uses :func:`database_burst_limit`, so it cannot claim more than the
     configured pool can sustain.
+
+    ! CRITICAL: slots must not call ``gather_bounded`` recursively. The
+    process-wide gate they hold would starve the inner burst until the
+    outer slots finish, which can never happen.
     """
     if not coros:
         return []
@@ -336,6 +403,7 @@ async def gather_bounded[T](
         max_concurrent = 1
 
     sem = asyncio.Semaphore(max_concurrent)
+    gate = _db_gate()
     # * Coroutine identities whose slot actually started the call. A slot
     # * still waiting on the semaphore never awaited its coroutine, so a
     # * cancellation of the whole burst must close those to avoid
@@ -343,7 +411,7 @@ async def gather_bounded[T](
     started: set[int] = set()
 
     async def _slot(coro: Awaitable[T]) -> T | BaseException:
-        async with sem:
+        async with sem, gate:
             started.add(id(coro))
             try:
                 return await coro
@@ -352,10 +420,13 @@ async def gather_bounded[T](
             except Exception as exc:
                 return exc
 
+    results: list[T | BaseException] = []
     try:
-        results = list(
-            await asyncio.gather(*(_slot(c) for c in coros), return_exceptions=True)
-        )
+        for start in range(0, len(coros), max_concurrent):
+            batch = coros[start : start + max_concurrent]
+            loop = asyncio.get_running_loop()
+            tasks = [loop.create_task(_slot(c)) for c in batch]
+            results.extend(await _run_task_batch(tasks))
     except asyncio.CancelledError:
         for coro in coros:
             if id(coro) not in started and inspect.iscoroutine(coro):
@@ -404,9 +475,18 @@ def is_edit_not_modified_error(exc: BaseException) -> bool:
 
 def is_edit_target_gone_error(exc: BaseException) -> bool:
     """Return True when the message or chat an edit targets no longer exists."""
+    # ! CRITICAL: a local peer miss never reached Telegram and must stay a
+    # ! reportable defect, exactly as the benign/permanent classifiers treat
+    # ! it. One owner decides local misses for every classifier.
+    if is_local_peer_miss_or_pagination(exc):
+        return False
     # * These two RPC names contain a gone-target marker as a substring but
     # * describe a bad reply-to id or an invalid pagination peer, not a dead
     # * edit target. Type checks beat normalized text for those exact classes.
+    # * CHANNEL_INVALID deliberately stays gone here while enforcement
+    # * records it as a permanent failure: an edit target that no longer
+    # * exists is benign for the edit caller, a visible terminal outcome for
+    # * the delivery ledger.
     if isinstance(exc, (ReplyMessageIdInvalid, OffsetPeerIdInvalid)):
         return False
     text = _normalize(str(exc).upper())
@@ -451,6 +531,10 @@ def is_permanent_telegram_error(exc: BaseException) -> bool:
     """
     if isinstance(exc, UnresolvableTarget):
         return True
+    # * A revoked token or a frozen account cannot recover by retrying the
+    # * same call: both are terminal configuration/account states.
+    if is_unauthorized(exc) or isinstance(exc, FrozenMethodInvalid):
+        return True
     # ! CRITICAL: pagination errors and raw-free local misses never reached
     # ! Telegram and must stay reportable. One owner decides both classifiers.
     if is_local_peer_miss_or_pagination(exc):
@@ -487,166 +571,4 @@ def count_transient_errors(results: Sequence[object]) -> int:
         if isinstance(r, BaseException)
         and not is_benign_telegram_error(r)
         and not is_circuit_skip(r)
-    )
-
-
-def failed_groups(
-    groups: Sequence[dict[str, Any]],
-    results: Sequence[object],
-) -> list[tuple[dict[str, Any], BaseException]]:
-    """Return every group whose action raised, with the exception.
-
-    Single owner for the "which groups did not get the action" shape, so
-    every federation executor reports its failures the same way.
-    """
-    return [
-        (grp, r)
-        for grp, r in zip(groups, results, strict=True)
-        if isinstance(r, BaseException)
-    ]
-
-
-def transient_groups(
-    groups: Sequence[dict[str, Any]],
-    results: Sequence[object],
-) -> list[tuple[dict[str, Any], BaseException]]:
-    """Return the groups whose action failed for a non-benign reason.
-
-    Benign refusals (the user was never in the chat, the chat is gone)
-    are dropped: they are not enforcement failures the operator must act
-    on. The shape matches :func:`failed_groups` so both can feed the
-    shared applied-summary renderer.
-    """
-    return [
-        (grp, exc)
-        for grp, exc in failed_groups(groups, results)
-        if not is_benign_telegram_error(exc) and not is_circuit_skip(exc)
-    ]
-
-
-def first_transient_error(results: Sequence[object]) -> BaseException | None:
-    """Return the first failure that is neither benign nor permanent, or None.
-
-    Used to attach a representative exception as ``exc_info`` to the
-    error-level fan-out summary so the error reporter classifies the
-    record by its real type and shows a traceback instead of the
-    misleading "[?] Unknown / Needs a code fix" label. Expected Telegram
-    refusals (missing rights, unaddressable target, absent participant)
-    are real failures for counting, but they are not code incidents and
-    must not reach the operator error channel.
-    """
-    for r in results:
-        if (
-            isinstance(r, BaseException)
-            and not is_benign_telegram_error(r)
-            and not is_permanent_telegram_error(r)
-            and not is_circuit_skip(r)
-        ):
-            return r
-    return None
-
-
-def log_fanout_error(
-    results: Sequence[object],
-    *,
-    action: str,
-    total: int,
-    target_id: int,
-) -> int:
-    """Log the transient-failure summary and return the transient count.
-
-    Single owner for the error-level fan-out line every federation
-    executor emits, so the reporter classifies partial failures by their
-    real Telegram type. The per-group warning lines and the applied
-    summary stay at each call site because their wording differs per
-    action; only this error line is shared. Returns the count from
-    :func:`count_transient_errors` for the caller's applied arithmetic.
-    """
-    failed = count_transient_errors(results)
-    if failed:
-        reportable = first_transient_error(results)
-        if reportable is None:
-            # * Missing rights and unaddressable targets are expected group
-            # * outcomes. They stay visible in the per-group warnings and the
-            # * applied summary, but they are not code incidents.
-            log.warning(
-                "%s fan-out had %d/%d expected refusals for target=%d",
-                action,
-                failed,
-                total,
-                target_id,
-            )
-        else:
-            log.error(
-                "%s fan-out had %d/%d transient failures for target=%d",
-                action,
-                failed,
-                total,
-                target_id,
-                exc_info=reportable,
-            )
-    return failed
-
-
-# ─────────────────── Federation enforcement outcome ────────────────── #
-
-
-@dataclass(frozen=True)
-class FanoutOutcome:
-    """How one federation-wide enforcement action landed.
-
-    ``applied`` counts the groups that accepted the action. A benign
-    Telegram refusal (the user was never in the chat, the chat is gone)
-    counts as applied: there was nothing to enforce there. Only a
-    transient failure counts against the action, and those groups are
-    listed in ``transient`` so the operator can name them.
-    """
-
-    total: int
-    applied: int
-    transient: tuple[tuple[dict[str, Any], BaseException], ...]
-
-    @property
-    def failed(self) -> int:
-        """The number of groups that did not accept the action."""
-        return self.total - self.applied
-
-
-def summarize_fanout(
-    groups: Sequence[dict[str, Any]],
-    results: Sequence[object],
-    *,
-    action: str,
-    target_id: int,
-) -> FanoutOutcome:
-    """Report one federation fan-out and return its outcome.
-
-    Single owner for the reporting every federation executor repeats:
-    the per-group warning line, the error-level summary that reaches
-    ``LOGS_ERRORS``, and the applied/failed arithmetic the user-facing
-    summary is built from. The wording of the user-facing summary stays
-    with each action, because every action renders it differently.
-    """
-    skipped = sum(is_circuit_skip(r) for r in results if isinstance(r, BaseException))
-    for grp, exc in failed_groups(groups, results):
-        if is_circuit_skip(exc):
-            continue
-        log.warning(
-            "%s enforcement failed for user=%d in group=%s (%d): %s",
-            action,
-            target_id,
-            grp.get("title", ""),
-            grp["chat_id"],
-            exc,
-        )
-    transient = transient_groups(groups, results)
-    failed = log_fanout_error(
-        results, action=action, total=len(groups), target_id=target_id
-    )
-    return FanoutOutcome(
-        total=len(groups),
-        # * A slot skipped by an open circuit never reached Telegram, so it is
-        # * neither applied nor a failed group.
-        applied=len(groups) - failed - skipped,
-        transient=tuple(transient),
     )

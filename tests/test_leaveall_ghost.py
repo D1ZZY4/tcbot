@@ -43,16 +43,18 @@ def test_a_transient_deactivation_failure_is_retried(
     monkeypatch.setattr(db.groups_db, "deactivate_group", _deactivate)
     monkeypatch.setattr(maintenance, "send_log", _log)
 
-    result = asyncio.run(
-        maintenance._leave_one(
+    async def _scenario() -> bool:
+        telegram = await maintenance._leave_telegram(
             cast("Any", _Bot(calls)),
             {"chat_id": -100, "title": "Group"},
             1,
             "Admin",
         )
-    )
+        assert telegram.left is True
+        assert telegram.deactivated is False
+        return await maintenance._deactivate_after_leave(-100, left=telegram.left)
 
-    assert result.ok is True
+    assert asyncio.run(_scenario()) is True
     assert calls == [("leave", -100), ("db", -100), ("db", -100)]
 
 
@@ -71,16 +73,17 @@ def test_a_surviving_deactivation_failure_is_reported(
     monkeypatch.setattr(db.groups_db, "deactivate_group", _deactivate)
     monkeypatch.setattr(maintenance, "send_log", _log)
 
-    with caplog.at_level(logging.ERROR, logger="tcbot.modules.maintenance"):
-        result = asyncio.run(
-            maintenance._leave_one(
-                cast("Any", _Bot(calls)),
-                {"chat_id": -100, "title": "Group"},
-                1,
-                "Admin",
-            )
+    async def _scenario() -> bool:
+        telegram = await maintenance._leave_telegram(
+            cast("Any", _Bot(calls)),
+            {"chat_id": -100, "title": "Group"},
+            1,
+            "Admin",
         )
+        return await maintenance._deactivate_after_leave(-100, left=telegram.left)
 
-    assert result.ok is False
+    with caplog.at_level(logging.ERROR, logger="tcbot.modules.maintenance"):
+        assert asyncio.run(_scenario()) is False
+
     assert calls == [("leave", -100), ("db", -100), ("db", -100)]
     assert "ghost group -100" in caplog.text

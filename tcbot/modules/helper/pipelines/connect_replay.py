@@ -26,7 +26,6 @@ from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcem
 from tcbot.utils.dispatch import (
     count_transient_errors,
     fan_out,
-    gather_bounded,
     is_benign_telegram_error,
     is_circuit_skip,
     throw_if_cancelled,
@@ -78,22 +77,23 @@ async def _protected_user_ids(user_ids: list[int]) -> set[int]:
     Replaying it into a new group must not ban or mute a now-protected Owner.
     A failed role read refuses the connect, matching the decision-read guard.
     """
-    ids = sorted({uid for uid in user_ids if uid > 0})
+    ids = {uid for uid in user_ids if uid > 0}
     if not ids:
         return set()
-    results = await gather_bounded(
-        [db.users_roles.is_owner(uid, fresh=True) for uid in ids]
-    )
-    throw_if_cancelled(results)
-    protected: set[int] = set()
-    for uid, result in zip(ids, results, strict=True):
-        if isinstance(result, BaseException):
-            raise RuntimeError(
-                f"cannot verify protected role for user {uid} during connect replay"
-            ) from result
-        if result:
-            protected.add(uid)
-    return protected
+    # * Every id compares against the same single Owner value. Reading it
+    # * once replaces one serialized fresh fetch per user (the cache
+    # * single-flight lock made those fetches run one after another).
+    try:
+        owner_id = await db.users_roles.get_owner_id(fresh=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(
+            "cannot verify protected role during connect replay"
+        ) from exc
+    if owner_id is None or owner_id not in ids:
+        return set()
+    return {owner_id}
 
 
 async def _replay_allowed(bot: Client, user_id: int, trigger: str) -> bool:
@@ -255,6 +255,26 @@ class ConnectionReplayMixin:
             ban_uids = [uid for uid in ban_uids if uid not in protected]
             mute_docs = [
                 doc for doc in mute_docs if int(doc.get("user_id", 0)) not in protected
+            ]
+        # ! CRITICAL: channels.EditBanned replaces the complete restriction
+        # ! object. Replaying a mute for a user who also holds an active ban
+        # ! would replace the ban with mute-only rights, so the user would stay
+        # ! in the group. The ban is the stronger decision; the mute is not
+        # ! replayed while the ban holds it.
+        banned_user_ids = set(ban_uids)
+        dual_decisions = [
+            doc for doc in mute_docs if int(doc.get("user_id", 0)) in banned_user_ids
+        ]
+        if dual_decisions:
+            log.info(
+                "Connect replay skips %d mute(s) covered by an active ban for chat %d",
+                len(dual_decisions),
+                chat_id,
+            )
+            mute_docs = [
+                doc
+                for doc in mute_docs
+                if int(doc.get("user_id", 0)) not in banned_user_ids
             ]
         add_group_r = await db.groups_db.add_group(chat_id, chat_title, owner_id)
         if isinstance(add_group_r, BaseException):
