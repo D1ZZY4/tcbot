@@ -56,18 +56,29 @@ def _joins_next(cluster: list[str]) -> bool:
     return any(unicodedata.east_asian_width(char) in ("W", "F") for char in cluster)
 
 
+def _is_regional_indicator(char: str) -> bool:
+    """Return True for a regional-indicator symbol (U+1F1E6..U+1F1FF)."""
+    return 0x1F1E6 <= ord(char) <= 0x1F1FF
+
+
 def _graphemes(text: str) -> Iterator[str]:
     """Split ``text`` into user-perceived clusters.
 
     A cluster is a base code point followed by its combining marks, variation
     selectors, and emoji modifiers; a zero-width joiner chains the next emoji
-    base into the same cluster, so a family emoji stays one unit. This is the
-    subset of UAX #29 the preview renderer needs, without a dependency.
+    base into the same cluster, so a family emoji stays one unit, and two
+    regional indicators pair into one flag cluster. This is the subset of
+    UAX #29 the preview renderer needs, without a dependency.
     """
     cluster: list[str] = []
     joined = False
     for char in text:
-        if cluster and not joined and not _extends_previous(char):
+        pair = (
+            len(cluster) == 1
+            and _is_regional_indicator(cluster[0])
+            and _is_regional_indicator(char)
+        )
+        if cluster and not joined and not pair and not _extends_previous(char):
             yield "".join(cluster)
             cluster = []
         cluster.append(char)
@@ -83,6 +94,10 @@ def _cluster_width(cluster: str) -> int:
         if _extends_previous(char):
             continue
         width = max(width, 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
+    # * Regional indicators have neutral width in the Unicode data, but a
+    # * paired flag renders as one wide glyph.
+    if sum(_is_regional_indicator(char) for char in cluster) >= 2:
+        width = max(width, 2)
     return width
 
 

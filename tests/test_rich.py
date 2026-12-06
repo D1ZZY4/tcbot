@@ -109,6 +109,9 @@ def test_display_width_counts_wide_and_zero_width_characters() -> None:
     assert display_width("👨\u200d👩\u200d👧") == 2
     assert display_width("👍🏽") == 2
     assert display_width("1\ufe0f\u20e3") == 1
+    # * A flag is one two-column glyph built from two regional indicators.
+    assert display_width("🇮🇩") == 2
+    assert display_width("🇮🇩🇮🇩") == 4
 
 
 def test_truncate_keeps_short_text_and_marks_a_cut() -> None:
@@ -122,6 +125,8 @@ def test_truncate_never_splits_a_grapheme_cluster() -> None:
     family = "👨\u200d👩\u200d👧"
     assert truncate(family * 3, 5) == f"{family}..."
     assert truncate("e\u0301" * 5, 4) == "e\u0301..."
+    # * A cut between the two regional indicators would corrupt the flag.
+    assert truncate("🇮🇩🇮🇩🇮🇩", 5) == "🇮🇩..."
 
 
 def test_truncate_rejects_a_non_positive_limit() -> None:
