@@ -11,6 +11,7 @@ import asyncio
 from tcbot import database as db
 from tcbot.modules.helper import buttons, decorators, extraction, identity
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
+from tcbot.modules.helper.demote_actions import Demote
 from tcbot.modules.helper.guards import (
     action_owner_mismatch,
     can_demote_admin,
@@ -24,7 +25,6 @@ from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.promote import role_change_prompt
 from tcbot.modules.helper.pipelines import promote_steps as role_change
-from tcbot.modules.helper.pipelines.demote_actions import Demote
 from tcbot.modules.helper.pipelines.promote_decision import execute_promo_decision
 from tcbot.modules.helper.pipelines.promote_steps import Promote
 from tcbot.modules.helper.pipelines.transfer_owner import execute_transfer

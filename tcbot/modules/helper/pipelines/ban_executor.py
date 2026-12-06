@@ -16,11 +16,11 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import buttons, extraction, guards, identity
 from tcbot.modules.helper.context import bot_identity
+from tcbot.modules.helper.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.logs.bans import ban_log, ban_update_log
 from tcbot.modules.helper.logs.proof import proof_caption_new, proof_caption_update
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import upload_proof_media
 from tcbot.modules.helper.rich.edit_msg import safe_edit_message, send_log
 from tcbot.modules.helper.rich.link import appeal_deep_link, message_link

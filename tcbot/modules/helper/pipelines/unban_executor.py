@@ -13,10 +13,10 @@ from tcbot import database as db
 from tcbot.database import documents as docs
 from tcbot.modules.helper import guards, identity
 from tcbot.modules.helper.context import Ctx, display_name
+from tcbot.modules.helper.demote_actions import demote_before_unban
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.logs.bans import unban_log
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.rich.edit_msg import send_log
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled

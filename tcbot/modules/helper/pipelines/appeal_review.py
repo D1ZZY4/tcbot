@@ -18,6 +18,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import guards, identity
 from tcbot.modules.helper.context import Ctx, display_name
+from tcbot.modules.helper.demote_actions import demote_before_unban
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
 from tcbot.modules.helper.logs.appeals import (
     appeal_approved_edit,
@@ -25,7 +26,6 @@ from tcbot.modules.helper.logs.appeals import (
     appeal_unban_log,
 )
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_unban
 from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,

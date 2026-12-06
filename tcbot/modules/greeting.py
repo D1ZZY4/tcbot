@@ -19,6 +19,7 @@ from tcbot import cfg, telegram_actions
 from tcbot import database as db
 from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx, bot_identity, chat_id_of, display_name
+from tcbot.modules.helper.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.handlers import (
     ChatJoinRequestHandler,
     ChatMemberHandler,
@@ -35,7 +36,6 @@ from tcbot.modules.helper.locale import (
     locale_for_chat,
     locale_for_update,
 )
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.dispatch import (

@@ -24,8 +24,8 @@ import pytest
 
 from tcbot import database as db
 from tcbot.modules import kick as kicking
+from tcbot.modules.helper import demote_actions as demote
 from tcbot.modules.helper import targets
-from tcbot.modules.helper.pipelines import demote_actions as demote
 from tcbot.modules.helper.pipelines import kick_executor
 from tcbot.modules.helper.pipelines.mod_action_steps import WAITING_PROOF
 from tcbot.modules.helper.targets import ModTarget

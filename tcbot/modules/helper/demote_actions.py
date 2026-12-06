@@ -17,10 +17,10 @@ from tcbot.modules.helper.extraction import sync_user_identity
 from tcbot.modules.helper.guards import outranks
 from tcbot.modules.helper.locale import locale_for_user
 from tcbot.modules.helper.logs.roles import demoted
-from tcbot.modules.helper.pipelines.errors.exceptions import is_forbidden
 from tcbot.modules.helper.rich.edit_msg import send_log
 from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import is_benign_telegram_error, throw_if_cancelled
+from tcbot.utils.errors.exceptions import is_forbidden
 from tcbot.utils.i18n import Safe, bold, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT

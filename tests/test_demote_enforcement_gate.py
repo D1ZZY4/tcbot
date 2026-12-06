@@ -18,8 +18,8 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import demote_actions as demote
-from tcbot.modules.helper.pipelines.demote_actions import (
+from tcbot.modules.helper import demote_actions as demote
+from tcbot.modules.helper.demote_actions import (
     Demote,
     demote_before_enforcement,
 )

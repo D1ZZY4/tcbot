@@ -24,7 +24,7 @@ from tcbot import database as db
 from tcbot import telegram_actions
 from tcbot.database import moderation_delivery
 from tcbot.database.types import as_int
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
+from tcbot.modules.helper.demote_actions import demote_before_enforcement
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.dispatch import (

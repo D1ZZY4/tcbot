@@ -14,10 +14,10 @@ from tcbot import cfg, telegram_actions
 from tcbot import database as db
 from tcbot.modules.helper import buttons, guards, identity
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
+from tcbot.modules.helper.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.logs.moderation import kick_log
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
 from tcbot.modules.helper.pipelines.proof_post import (
     ProofUpload,
     upload_proof_for_action,

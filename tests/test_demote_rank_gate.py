@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import demote_actions
+from tcbot.modules.helper import demote_actions
 
 
 def test_demote_is_skipped_when_the_executor_no_longer_outranks(

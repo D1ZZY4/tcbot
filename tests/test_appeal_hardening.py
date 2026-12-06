@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
+from tcbot.modules.helper import demote_actions as demote
 from tcbot.modules.helper.pipelines import appeal_review
-from tcbot.modules.helper.pipelines import demote_actions as demote
 from tcbot.utils.i18n import t
 
 

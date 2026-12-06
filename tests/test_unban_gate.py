@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper.pipelines import demote_actions
+from tcbot.modules.helper import demote_actions
 
 _ARGS: tuple[Any, ...] = (object(), 42, "Target", "moderator", 7, "Admin")
 
