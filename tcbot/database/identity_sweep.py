@@ -14,6 +14,7 @@ restart resumes instead of rechecking the same rows.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -95,20 +96,32 @@ async def _next_batch(sess: AsyncSession, cursor: int) -> tuple[list[int], int]:
     return ids, ids[-1]
 
 
+async def _read_batch() -> tuple[list[int], int]:
+    """Read the cursor and the next batch inside one transaction."""
+
+    async def _op(sess: AsyncSession) -> tuple[list[int], int]:
+        cursor = await _read_cursor(sess)
+        return await _next_batch(sess, cursor)
+
+    return await engine.run_transaction(_op)
+
+
 async def _sweep_batch() -> int:
     """Check one batch and queue erasures for the deleted accounts.
 
     Returns the number of queued erasures. The cursor advances only after
-    the batch was processed, and a Telegram failure leaves it untouched so
-    the same rows are retried by the next run.
+    the batch was fully processed: a Telegram failure, or any erasure
+    request that could not be queued, leaves it untouched so the same rows
+    are retried by the next run instead of being skipped until the cursor
+    wraps the whole table.
     """
-    async with engine.session() as sess:
-        cursor = await _read_cursor(sess)
-        ids, next_cursor = await _next_batch(sess, cursor)
+    ids, next_cursor = await _read_batch()
     if not ids:
         return 0
     try:
         owner_id = await users_roles.get_owner_id()
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("Identity sweep skipped: the Owner id could not be read.")
         return 0
@@ -117,6 +130,8 @@ async def _sweep_batch() -> int:
     candidates = [uid for uid in ids if uid != owner_id]
     try:
         deleted = await mtproto.deleted_user_ids(candidates)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         # * An unknown answer is not a live account. Keep the cursor so the
         # * next run retries these rows instead of skipping them.
@@ -126,12 +141,21 @@ async def _sweep_batch() -> int:
     for user_id in sorted(deleted):
         try:
             await erasure_db.request_erasure(user_id, _REASON, source="sweep")
+        except asyncio.CancelledError:
+            raise
         except Exception:
             log.exception("Erasure request failed for deleted user=%d", user_id)
             continue
         queued += 1
-    async with engine.session() as sess:
-        await _write_cursor(sess, next_cursor)
+    if queued == len(deleted):
+        await engine.run_transaction(lambda sess: _write_cursor(sess, next_cursor))
+    else:
+        log.warning(
+            "Identity sweep kept its cursor: %d of %d erasure requests failed; "
+            "the batch is rechecked next run.",
+            len(deleted) - queued,
+            len(deleted),
+        )
     log.info(
         "Identity sweep checked %d stored account(s): %d deleted, %d queued.",
         len(ids),

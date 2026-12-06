@@ -30,6 +30,7 @@ def _wire(
     deleted: set[int] | None = None,
     owner: int | None = 501,
     lookup_error: Exception | None = None,
+    fail_ids: set[int] | None = None,
 ) -> tuple[list[tuple[int, str, str]], list[int]]:
     """Wire the sweep with stubs and return the erasure calls and cursor writes."""
     requests: list[tuple[int, str, str]] = []
@@ -55,6 +56,8 @@ def _wire(
         return owner
 
     async def _request(user_id: int, reason: str, *, source: str = "operator") -> int:
+        if fail_ids and user_id in fail_ids:
+            raise RuntimeError("erasure queue unavailable")
         requests.append((user_id, reason, source))
         return len(requests)
 
@@ -114,6 +117,24 @@ def test_a_lookup_failure_keeps_the_cursor_for_a_retry(
     )
 
     assert asyncio.run(identity_sweep.recheck_deleted_accounts()) == 0
+    assert written == []
+
+
+def test_a_failed_erasure_request_keeps_the_cursor_for_a_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deleted account whose erasure could not be queued is rechecked."""
+    requests, written = _wire(
+        monkeypatch,
+        batch=[502, 503],
+        next_cursor=503,
+        deleted={502, 503},
+        fail_ids={503},
+    )
+
+    assert asyncio.run(identity_sweep.recheck_deleted_accounts()) == 1
+
+    assert [user_id for user_id, _reason, _source in requests] == [502]
     assert written == []
 
 

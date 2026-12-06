@@ -203,9 +203,18 @@ async def recheck_deleted_accounts() -> None:
 
     Defined here so the persisted APScheduler reference points at the
     scheduler's stable job module; the bounded batch logic is owned by
-    ``identity_sweep``.
+    ``identity_sweep``. The run carries the erasure budget so a stalled
+    lookup or write fails the job instead of holding the scheduler worker.
     """
-    await _recheck_deleted_accounts()
+    try:
+        async with asyncio.timeout(_ERASURE_OP_TIMEOUT_S):
+            await _recheck_deleted_accounts()
+    except TimeoutError:
+        log.exception(
+            "Deleted-account recheck timed out after %ds.",
+            _ERASURE_OP_TIMEOUT_S,
+        )
+        raise RuntimeError("Deleted-account recheck timed out.") from None
 
 
 async def process_erasure_queue() -> None:
