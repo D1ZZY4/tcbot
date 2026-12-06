@@ -115,7 +115,7 @@ def parse_duration(raw: str) -> timedelta | None:
         result = timedelta(seconds=value * unit_seconds)
     except OverflowError:
         return None
-    if result.days > _MAX_DURATION_DAYS:
+    if result > timedelta(days=_MAX_DURATION_DAYS):
         return None
     if result < timedelta(seconds=_MIN_TELEGRAM_RESTRICTION_SECONDS):
         return timedelta(seconds=_MIN_TELEGRAM_RESTRICTION_SECONDS)
