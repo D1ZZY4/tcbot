@@ -22,9 +22,8 @@ from tcbot.modules.helper.rich.edit_msg import (
     answer_and_edit,
     callback_text_of,
 )
-from tcbot.modules.helper.rich.formats import code, divider, quote
+from tcbot.modules.helper.rich.formats import code, divider, page_title, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
-from tcbot.modules.helper.rich.table import table, table_cell
 from tcbot.modules.helper.rich.style import bold, esc
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
@@ -55,7 +54,9 @@ def _builder_help(
             try:
                 h: object = get_help(locale)
             except Exception as exc:
-                log.debug("get_help failed for %s: %s", mod_name, exc)
+                # * A broken per-locale help entry must stay observable
+                # * instead of silently vanishing from that locale's index.
+                log.warning("get_help failed for %s: %s", mod_name, exc)
                 h = None
             if isinstance(h, dict):
                 content[f"help_{mod_name}"] = (
@@ -109,19 +110,7 @@ def _module_map_for_locale(
 
 def _help_index_text(botname: str, locale: str | None = None) -> str:
     """Build the help index header for the given plain-text bot display name."""
-    title = table(
-        [],
-        [
-            [
-                table_cell(
-                    bold(t("help.index.title", locale, botname=botname, plain=True)),
-                    align="center",
-                    raw=True,
-                )
-            ]
-        ],
-        bordered=False,
-    )
+    title = page_title(t("help.index.title", locale, botname=botname, plain=True))
     guide = quote(esc(t("help.index.guidance", locale, plain=True)))
     return "\n".join([title, divider(), guide])
 
@@ -144,20 +133,19 @@ def _section_buttons(
 
 def _module_text(name: str, overview: str, locale: str | None = None) -> str:
     """Compose the module-overview rich body."""
-    title = table(
-        [],
+    title = page_title(t("help.module.title", locale, name=name, plain=True))
+    return "\n".join(
         [
-            [
-                table_cell(
-                    bold(t("help.module.title", locale, name=name, plain=True)),
-                    align="center",
-                    raw=True,
-                )
-            ]
-        ],
-        bordered=False,
+            title,
+            divider(),
+            blocks(
+                overview,
+                command_header=t("common.help.command", locale),
+                alias_header=t("common.help.alias", locale),
+                detail_header=t("common.help.details", locale),
+            ),
+        ]
     )
-    return "\n".join([title, divider(), blocks(overview)])
 
 
 # ──────────────────────── Command Handlers ──────────────────────── #
@@ -329,38 +317,20 @@ async def _show_section(
         return
 
     label, section_content = sections[idx]
-    title = table(
-        [],
-        [
-            [
-                table_cell(
-                    bold(
-                        t(
-                            "help.section.title",
-                            locale,
-                            name=name,
-                            label=label,
-                            plain=True,
-                        )
-                    ),
-                    align="center",
-                    raw=True,
-                )
-            ]
-        ],
-        bordered=False,
+    title = page_title(
+        t(
+            "help.section.title",
+            locale,
+            name=name,
+            label=label,
+            plain=True,
+        )
     )
     body = "\n".join(
         [
             title,
             divider(),
-            blocks(
-                section_content,
-                table_header=False,
-                command_header=t("common.help.command", locale),
-                alias_header=t("common.help.alias", locale),
-                detail_header=t("common.help.details", locale),
-            ),
+            blocks(section_content, table_header=False),
         ]
     )
     await answer_and_edit(
