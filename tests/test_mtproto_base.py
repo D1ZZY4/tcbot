@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.database import mtproto
+from tcbot.database import mtproto, mtproto_harvest
 from tcbot.modules.helper.extraction.refresh import _fetch_live_identity
 from tcbot.modules.helper.pipelines.errors.exceptions import SessionRevoked
 
@@ -469,7 +469,7 @@ def test_harvest_group_members_caches_humans(
     monkeypatch.setattr(mtproto, "_client", _HarvestClient(members))
     monkeypatch.setattr("tcbot.database.users_cache.harvest_user_identity", _harvest)
 
-    assert asyncio.run(mtproto.harvest_group_members(-1001, limit=10)) == 2
+    assert asyncio.run(mtproto_harvest.harvest_group_members(-1001, limit=10)) == 2
     assert harvested == [(1, "a", "A", None), (3, None, "C", None)]
 
 
@@ -489,7 +489,7 @@ def test_harvest_group_members_stops_early_on_flood(
     )
     monkeypatch.setattr("tcbot.database.users_cache.harvest_user_identity", _harvest)
 
-    assert asyncio.run(mtproto.harvest_group_members(-1001)) == 1
+    assert asyncio.run(mtproto_harvest.harvest_group_members(-1001)) == 1
     assert harvested == [1]
 
 
@@ -515,10 +515,10 @@ def test_harvest_resumes_at_the_stored_offset(
     members = [_FakeMember(i, f"M{i}") for i in range(1, 5)]
     monkeypatch.setattr(mtproto, "_client", _HarvestClient(members))
     monkeypatch.setattr("tcbot.database.users_cache.harvest_user_identity", _harvest)
-    monkeypatch.setattr(mtproto, "_load_harvest_offset", _load)
-    monkeypatch.setattr(mtproto, "_save_harvest_state", _save)
+    monkeypatch.setattr(mtproto_harvest, "_load_harvest_offset", _load)
+    monkeypatch.setattr(mtproto_harvest, "_save_harvest_state", _save)
 
-    result = asyncio.run(mtproto.harvest_group_members_result(-1001, limit=2))
+    result = asyncio.run(mtproto_harvest.harvest_group_members_result(-1001, limit=2))
 
     assert harvested == [2, 3]
     assert result.harvested == 2

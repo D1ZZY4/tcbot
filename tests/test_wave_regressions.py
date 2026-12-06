@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from tcbot import _env_list, cfg, parse_chat_id
-from tcbot.database import mtproto
+from tcbot.database import mtproto, mtproto_harvest
 from tcbot.modules.helper.pipelines.errors import redaction
 
 
@@ -64,7 +64,7 @@ def test_harvest_stops_at_timeslice_budget(
     monkeypatch: pytest.MonkeyPatch, caplog: Any
 ) -> None:
     calls = {"n": 0}
-    budget = mtproto._HARVEST_BUDGET_S
+    budget = mtproto_harvest._HARVEST_BUDGET_S
 
     def _fake_monotonic() -> float:
         calls["n"] += 1
@@ -72,8 +72,8 @@ def test_harvest_stops_at_timeslice_budget(
             return 1000.0
         return 1000.0 + budget + 1.0
 
-    # * monotonic is imported into mtproto's namespace, so patch it there, not time globally.
-    monkeypatch.setattr(mtproto, "monotonic", _fake_monotonic)
+    # * monotonic is imported into the harvest module's namespace, so patch it there.
+    monkeypatch.setattr(mtproto_harvest, "monotonic", _fake_monotonic)
     monkeypatch.setattr(mtproto, "_auth_dead", False)
     monkeypatch.setattr(mtproto, "_client", _EndlessHarvestClient())
     harvested: list[int] = []
@@ -85,8 +85,8 @@ def test_harvest_stops_at_timeslice_budget(
         return True
 
     monkeypatch.setattr("tcbot.database.users_cache.harvest_user_identity", _harvest)
-    with caplog.at_level(logging.WARNING, logger="tcbot.database.mtproto"):
-        count = _run(mtproto.harvest_group_members(-1001, limit=1000))
+    with caplog.at_level(logging.WARNING, logger="tcbot.database.mtproto_harvest"):
+        count = _run(mtproto_harvest.harvest_group_members(-1001, limit=1000))
 
     assert count == 2
     assert harvested == [1, 2]

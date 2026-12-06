@@ -7,25 +7,20 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
+import contextlib
 import os
 import secrets
 import socket
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import msgspec
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-
 from tcbot import cfg
-from tcbot.database.base import mtproto_state
-from tcbot.database.engine import db_call, fetch_one, run
 from tcbot.utils.circuit_breaker import CircuitOpenError
-from tcbot.utils.dispatch import gather_bounded
 from tcbot.utils.logger import get_logger
-from tcbot.utils.time_and_date import monotonic, utc_now
-from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
+from tcbot.utils.time_and_date import monotonic
+from tcbot.utils.transport import (
+    TELEGRAM_LOOKUP_TIMEOUT,
+    TELEGRAM_STARTUP_LOOKUP_TIMEOUT,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -80,11 +75,6 @@ _LEASE_FENCE_MARGIN_S: float = _HEARTBEAT_S
 # * the extension keeps the auth key fenced for the whole drain.
 _STOP_LEASE_TTL_S: float = 300.0
 
-# * Wall-clock cap for one harvest_group_members scan: the loop is up to
-# * ``limit`` sequential DB writes on the event loop, so an unbounded scan
-# * of a mega-group would stall moderation traffic behind a backfill.
-_HARVEST_BUDGET_S: float = 25.0
-
 # * A failed start may have opened a socket. Fence the client before the
 # * lease is released; a peer that reuses a still-connected auth key gets
 # * AUTH_KEY_DUPLICATED and kills both sessions.
@@ -116,7 +106,8 @@ async def _verify_bot_identity(c: Client) -> None:
         get_me = getattr(c, "get_me", None)
         if not callable(get_me):
             raise RuntimeError("MTProto client did not expose its identity")
-        me = await cast("Callable[[], Awaitable[object]]", get_me)()
+        async with asyncio.timeout(TELEGRAM_STARTUP_LOOKUP_TIMEOUT):
+            me = await cast("Callable[[], Awaitable[object]]", get_me)()
     if not getattr(me, "is_bot", False):
         raise RuntimeError(
             "MTProto stored session is not a bot identity; purge the session "
@@ -194,6 +185,11 @@ def client() -> Client:
         PostgresStorage,
     )
 
+    # * Transport retry policy stays at the library default on purpose and
+    # * is bounded by the application deadlines around every call: the
+    # * session resends the identical RPC object (same random_id for sends),
+    # * and retry decisions after an uncertain outcome belong to the
+    # * durable, idempotent paths, never to silent replays here.
     _client = Client(
         cfg.mtproto_session,
         api_id=cfg.api_id,
@@ -315,10 +311,26 @@ async def start() -> bool:
         "MTProto connected (bot session, id=%s).",
         getattr(me, "id", "?"),
     )
-    _heartbeat_task = asyncio.get_running_loop().create_task(
-        _heartbeat_lease(c, store, owner, claimed_at)
-    )
+    if _heartbeat_task is None or _heartbeat_task.done():
+        task = asyncio.get_running_loop().create_task(
+            _heartbeat_lease(c, store, owner, claimed_at),
+            name="tcbot-mtproto-heartbeat",
+        )
+        _heartbeat_task = task
+        task.add_done_callback(_heartbeat_done)
     return True
+
+
+def _heartbeat_done(task: asyncio.Task[None]) -> None:
+    """Observe and release a finished heartbeat task."""
+    global _heartbeat_task
+    if _heartbeat_task is task:
+        _heartbeat_task = None
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("MTProto lease heartbeat task failed: %s", exc, exc_info=exc)
 
 
 async def _release_lease_quietly(store: PostgresStorage, owner: str) -> None:
@@ -358,10 +370,26 @@ async def wait_for_fatal_shutdown() -> str:
 
 
 async def drain_park_tasks() -> None:
-    """Await detached park teardowns before the database closes."""
+    """Await detached park teardowns before the database closes.
+
+    Bounded and shielded: a second cancellation during shutdown must not
+    abandon the join, and a wedged teardown must not hang shutdown forever.
+    """
     tasks = [task for task in _park_tasks if not task.done()]
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+    if not tasks:
+        return
+    try:
+        await asyncio.shield(
+            asyncio.wait_for(
+                asyncio.gather(*tasks, return_exceptions=True),
+                timeout=_START_STOP_TIMEOUT_S,
+            )
+        )
+    except TimeoutError:
+        log.warning(
+            "MTProto park teardowns still running after %.0fs; continuing shutdown.",
+            _START_STOP_TIMEOUT_S,
+        )
 
 
 async def _fence_leased_client(c: Client) -> None:
@@ -407,16 +435,10 @@ async def _heartbeat_lease(
     last_success = claimed_at
     try:
         while True:
-            await asyncio.sleep(_HEARTBEAT_S)
-            # * Fence by lease age, not only by beat count: a refresh that
-            # * consumes its timeout can make two missed beats outlast the TTL.
-            if monotonic() - last_success >= _LEASE_TTL_S - _LEASE_FENCE_MARGIN_S:
-                log.error(
-                    "MTProto lease age reached the fence margin; parking the "
-                    "client before a peer can claim the lease."
-                )
-                await _fence_leased_client(c)
-                return
+            # * Refresh before the first sleep: a slow but successful client
+            # * start can already be past the fence margin when this task is
+            # * born. Refreshing first extends the held lease instead of
+            # * parking a healthy session for having started slowly.
             try:
                 async with asyncio.timeout(_LEASE_REFRESH_TIMEOUT_S):
                     held = await store.refresh_owner(owner, ttl_s=_LEASE_TTL_S)
@@ -436,6 +458,7 @@ async def _heartbeat_lease(
             if held is True:
                 missed = 0
                 last_success = monotonic()
+                await asyncio.sleep(_HEARTBEAT_S)
                 continue
             if held is False:
                 log.error(
@@ -446,6 +469,8 @@ async def _heartbeat_lease(
                 await _fence_leased_client(c)
                 return
             missed += 1
+            # * Fence by lease age, not only by beat count: a refresh that
+            # * consumes its timeout can make two missed beats outlast the TTL.
             if (
                 missed >= _LEASE_MAX_MISSED_BEATS
                 or monotonic() - last_success >= _LEASE_TTL_S - _LEASE_FENCE_MARGIN_S
@@ -457,6 +482,7 @@ async def _heartbeat_lease(
                 )
                 await _fence_leased_client(c)
                 return
+            await asyncio.sleep(_HEARTBEAT_S)
     except asyncio.CancelledError:
         raise
 
@@ -488,6 +514,15 @@ async def stop() -> None:
                 store = PostgresStorage(cfg.mtproto_session)
                 held = await store.refresh_owner(owner, ttl_s=_STOP_LEASE_TTL_S)
             except asyncio.CancelledError:
+                # * The heartbeat must not outlive a cancelled stop: it would
+                # * keep extending the lease of a process that is leaving.
+                task, _heartbeat_task = _heartbeat_task, None
+                if task is not None and not task.done():
+                    task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await asyncio.shield(
+                            asyncio.gather(task, return_exceptions=True)
+                        )
                 raise
             except Exception as exc:
                 log.debug("MTProto stop could not extend the owner lease: %s", exc)
@@ -516,7 +551,7 @@ async def stop() -> None:
         disconnected = True
         if c is not None:
             try:
-                await c.stop()
+                await asyncio.wait_for(c.stop(), timeout=_START_STOP_TIMEOUT_S)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -786,215 +821,3 @@ async def is_bot_user(target_id: int) -> bool | None:
     if is_bot is None:
         return None
     return bool(is_bot)
-
-
-# ──────────────────────── Member harvest ────────────────────────── #
-
-
-@dataclass(frozen=True)
-class HarvestResult:
-    """Outcome of one resumable member-harvest slice."""
-
-    harvested: int
-    scanned: int
-    complete: bool
-    next_offset: int
-
-
-def _harvest_state_id(chat_id: int) -> str:
-    """Return the durable state key of one group's harvest cursor."""
-    return f"{cfg.mtproto_session}:harvest:{chat_id}"
-
-
-async def _load_harvest_offset(chat_id: int) -> int:
-    """Return the member position where the last slice stopped.
-
-    The cursor read is a normal database call, so it runs through the
-    shared circuit and call budget like every other read: a stalled
-    database must fail this slice quickly instead of holding the harvest
-    for the driver's socket timeout.
-    """
-    try:
-        row = await db_call(
-            lambda: fetch_one(
-                select(mtproto_state.c.value).where(
-                    mtproto_state.c.id == _harvest_state_id(chat_id)
-                )
-            )
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.debug("Member harvest state read failed for %d: %s", chat_id, exc)
-        return 0
-    raw = row.get("value") if row else None
-    if not isinstance(raw, bytes | bytearray):
-        return 0
-    try:
-        payload = msgspec.json.decode(bytes(raw))
-    except Exception:
-        return 0
-    if not isinstance(payload, dict) or payload.get("complete") is True:
-        return 0
-    offset = payload.get("offset")
-    return int(offset) if isinstance(offset, int) and offset > 0 else 0
-
-
-async def _save_harvest_state(chat_id: int, offset: int, *, complete: bool) -> None:
-    """Persist the harvest cursor; a failed write only loses resume progress."""
-    payload = msgspec.json.encode({"offset": max(0, offset), "complete": complete})
-    try:
-        await db_call(
-            lambda: run(
-                pg_insert(mtproto_state)
-                .values(
-                    id=_harvest_state_id(chat_id),
-                    value=payload,
-                    updated_on=int(utc_now().timestamp()),
-                )
-                .on_conflict_do_update(
-                    index_elements=["id"],
-                    set_={
-                        "value": payload,
-                        "updated_on": int(utc_now().timestamp()),
-                    },
-                )
-            )
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.debug("Member harvest state write failed for %d: %s", chat_id, exc)
-
-
-async def harvest_group_members_result(
-    chat_id: int, *, limit: int = 1000
-) -> HarvestResult:
-    """Cache a resumable slice of *chat_id*'s members.
-
-    The scan resumes at the offset the previous slice stored, so a group
-    larger than one time budget is covered by successive runs instead of
-    always restarting at the first member. A slice that reaches the end of
-    the member list resets the cursor; a slice that stops on the budget or
-    a flood wait keeps it for the next run.
-    """
-    from tcbot.database import users_cache  # noqa: PLC0415 (avoid import cycle)
-
-    c = _client
-    if _auth_dead:
-        raise RuntimeError("MTProto session invalidated; refusing to harvest.")
-    if c is None or not c.is_connected:
-        raise RuntimeError("MTProto client is not connected.")
-    offset = await _load_harvest_offset(chat_id)
-    requested_limit = offset + limit
-    if offset:
-        log.info("Member harvest for %d resumes at position %d.", chat_id, offset)
-    deadline = monotonic() + _HARVEST_BUDGET_S
-    _HARVEST_BATCH: int = 50
-    pending: list = []
-    count = 0
-    position = 0
-    scanned = 0
-
-    async def _flush() -> None:
-        nonlocal count
-        if not pending:
-            return
-        batch = list(pending)
-        try:
-            results = await gather_bounded(batch)
-        finally:
-            for coro in batch:
-                if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
-                    coro.close()
-            pending.clear()
-        for result in results:
-            if isinstance(result, BaseException):
-                log.debug("Member harvest write failed: %s", result)
-            else:
-                count += 1
-
-    async def _harvest_member(
-        group_id: int,
-        user_id: int,
-        username: str | None,
-        first_name: str,
-        last_name: str | None,
-    ) -> bool:
-        """Write the identity and its group membership in one batch item."""
-        harvested = await users_cache.harvest_user_identity(
-            user_id, username, first_name, last_name
-        )
-        try:
-            await users_cache.touch_chat_member(group_id, user_id)
-        except Exception as exc:
-            log.debug("Membership harvest write failed for %d: %s", user_id, exc)
-        return harvested
-
-    try:
-        async for member in c.get_chat_members(chat_id, limit=requested_limit):
-            position += 1
-            if position <= offset:
-                continue
-            if monotonic() >= deadline:
-                await _flush()
-                await _save_harvest_state(chat_id, position - 1, complete=False)
-                log.warning(
-                    "Member harvest stopped on timeslice in %d at position %d "
-                    "(%ds budget); the next run resumes there.",
-                    chat_id,
-                    position - 1,
-                    int(_HARVEST_BUDGET_S),
-                )
-                return HarvestResult(
-                    count, scanned, complete=False, next_offset=position - 1
-                )
-            user = getattr(member, "user", None)
-            fname = getattr(user, "first_name", None) if user is not None else None
-            if user is None or getattr(user, "is_bot", False) or not fname:
-                continue
-            scanned += 1
-            pending.append(
-                _harvest_member(
-                    chat_id,
-                    user.id,
-                    getattr(user, "username", None),
-                    fname,
-                    getattr(user, "last_name", None),
-                )
-            )
-            if len(pending) >= _HARVEST_BATCH:
-                await _flush()
-                await _save_harvest_state(chat_id, position, complete=False)
-        await _flush()
-        # * A full requested slice may have more members behind it. Only a
-        # * short slice proves the end of the list.
-        if position < requested_limit:
-            await _save_harvest_state(chat_id, 0, complete=True)
-            return HarvestResult(count, scanned, complete=True, next_offset=0)
-        await _save_harvest_state(chat_id, position, complete=False)
-        return HarvestResult(count, scanned, complete=False, next_offset=position)
-    except Exception as exc:
-        if getattr(exc, "value", None) is not None:  # FloodWait-likes carry .value
-            log.warning("Member harvest stopped early in %d: %s", chat_id, exc)
-            try:
-                await _flush()
-            except asyncio.CancelledError:
-                raise
-            except Exception as flush_exc:
-                log.debug("Member harvest partial flush failed: %s", flush_exc)
-            await _save_harvest_state(chat_id, position, complete=False)
-            return HarvestResult(count, scanned, complete=False, next_offset=position)
-        await _save_harvest_state(chat_id, position, complete=False)
-        await _park_on_auth_failure(exc)
-        raise
-    finally:
-        for coro in pending:
-            if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
-                coro.close()
-
-
-async def harvest_group_members(chat_id: int, *, limit: int = 1000) -> int:
-    """Cache one member-harvest slice and return the identities harvested."""
-    result = await harvest_group_members_result(chat_id, limit=limit)
-    return result.harvested
