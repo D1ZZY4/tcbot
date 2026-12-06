@@ -932,6 +932,9 @@ def test_an_apply_that_outlived_its_deadline_is_cancelled(
     claimed: list[int] = []
     deadline = datetime.now(UTC) - timedelta(minutes=1)
 
+    async def _report(run_id: int) -> dict[str, object]:
+        return {}
+
     async def _requeue(*args: Any, **kwargs: Any) -> None:
         return None
 
@@ -960,6 +963,7 @@ def test_an_apply_that_outlived_its_deadline_is_cancelled(
     monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
     monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
     monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "run_report", _report)
     bot = _FakeBot()
 
     asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
@@ -1057,6 +1061,9 @@ def test_a_mute_with_under_30s_left_is_cancelled(
     claimed: list[int] = []
     deadline = datetime.now(UTC) + timedelta(seconds=10)
 
+    async def _report(run_id: int) -> dict[str, object]:
+        return {}
+
     async def _requeue(*args: Any, **kwargs: Any) -> None:
         return None
 
@@ -1085,6 +1092,7 @@ def test_a_mute_with_under_30s_left_is_cancelled(
     monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
     monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
     monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "run_report", _report)
     bot = _FakeBot()
 
     asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
@@ -1525,7 +1533,9 @@ def test_one_failed_run_does_not_stop_the_next(
 
     asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
-    assert loaded == [1, 2]
+    # * Run 2 loads once at the gate and once more at the post-chunk
+    # * re-read that confirms its action state before settling.
+    assert loaded == [1, 2, 2]
     assert completed == [3]
 
 

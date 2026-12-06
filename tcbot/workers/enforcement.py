@@ -364,6 +364,16 @@ async def _process_run(
     refusal = _delivery_refusal(action, operation)
     if refusal is not None:
         reason, expected = refusal
+        # * An earlier chunk may already have restricted some chats. Queue
+        # * their durable lift before cancelling, and defer instead when
+        # * the lift cannot be queued: cancelling would strand them.
+        if not await _corrective_lift_queued(run_id, action, operation):
+            log.error(
+                "Enforcement run=%d deferred: corrective revoke for "
+                "already-restricted chats could not be queued",
+                run_id,
+            )
+            return
         await moderation_delivery.cancel_run(
             run_id, error_detail=reason, expected=expected
         )
@@ -371,6 +381,13 @@ async def _process_run(
     expiry_refusal = _delivery_expiry_refusal(action, operation, action_type)
     if expiry_refusal is not None:
         reason, expected = expiry_refusal
+        if not await _corrective_lift_queued(run_id, action, operation):
+            log.error(
+                "Enforcement run=%d deferred: corrective revoke for "
+                "already-restricted chats could not be queued",
+                run_id,
+            )
+            return
         await moderation_delivery.cancel_run(
             run_id, error_detail=reason, expected=expected
         )
@@ -605,6 +622,12 @@ async def _process_run(
                     run_id,
                     len(landed),
                 )
+                # * Best effort: the lift needs the action row for its
+                # * foreign key, so a vanished action cannot be queued.
+                # * The attempt stays visible in the log either way.
+                await _queue_stale_apply_revoke(
+                    run_id, as_int(action.get("action_id")), landed
+                )
                 await moderation_delivery.cancel_run(
                     run_id,
                     error_detail="the action disappeared after a delivery chunk",
@@ -621,9 +644,21 @@ async def _process_run(
                     len(landed),
                     reason,
                 )
-                await _queue_stale_apply_revoke(
+                queued = await _queue_stale_apply_revoke(
                     run_id, as_int(action.get("action_id")), landed
                 )
+                if not queued:
+                    # * The chunk already restricted these chats. Cancelling
+                    # * now would strand them with no durable lift, so defer
+                    # * the run: the caller's finally returns it to the queue
+                    # * and the next tick queues the lift before cancelling.
+                    log.error(
+                        "Enforcement run=%d deferred: corrective revoke for "
+                        "%d restricted chat(s) could not be queued",
+                        run_id,
+                        len(landed),
+                    )
+                    break
                 await moderation_delivery.cancel_run(
                     run_id, error_detail=reason, expected=expected
                 )
@@ -818,17 +853,40 @@ async def _clear_landed_warns(user_id: int, chat_ids: list[int]) -> None:
         log.exception("Warn cleanup failed for user=%d after enforcement", user_id)
 
 
+async def _corrective_lift_queued(
+    run_id: int, action: dict[str, object], operation: str
+) -> bool:
+    """Queue lifts for chats an earlier chunk of this run already restricted.
+
+    Returns True when the run may be cancelled (nothing landed, or the
+    corrective lift is durable) and False when the lift could not be
+    queued, meaning the run must be deferred instead of cancelled.
+    """
+    if operation != "apply":
+        return True
+    report = await moderation_delivery.run_report(run_id)
+    landed = moderation_delivery.landed_report_chat_ids(report)
+    if not landed:
+        return True
+    return await _queue_stale_apply_revoke(
+        run_id, as_int(action.get("action_id")), landed
+    )
+
+
 async def _queue_stale_apply_revoke(
     run_id: int, action_id: int, chat_ids: Sequence[int]
-) -> None:
+) -> bool:
     """Queue a durable lift for chats a superseded apply already restricted.
 
     The apply and the revoke are separate runs, so a revoke that commits while
     a chunk is in flight can be overtaken by that chunk. This is the repair
     path for the chats the stale chunk reached; it is idempotent per apply run.
+    Returns False when the lift could not be queued: the caller must defer
+    the run instead of cancelling it, or the restricted chats would keep
+    the stale restriction with no durable lift.
     """
     try:
-        await moderation_delivery.queue_stale_apply_revoke(
+        queued_id = await moderation_delivery.queue_stale_apply_revoke(
             action_id, chat_ids, token=str(run_id)
         )
     except asyncio.CancelledError:
@@ -839,6 +897,8 @@ async def _queue_stale_apply_revoke(
             run_id,
             action_id,
         )
+        return False
+    return queued_id is not None
 
 
 async def _close_repaired_kick(action_id: int) -> None:
