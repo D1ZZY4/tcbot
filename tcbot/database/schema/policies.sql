@@ -106,7 +106,7 @@ BEGIN
         -- * A view introduced by a later revision is not there to revoke.
         CONTINUE WHEN to_regclass(format('%I.%I', v_schema, view_name)) IS NULL;
         EXECUTE format(
-            'REVOKE ALL ON %I.%I FROM anon, authenticated',
+            'REVOKE ALL ON %I.%I FROM PUBLIC, anon, authenticated',
             v_schema, view_name
         );
     END LOOP;

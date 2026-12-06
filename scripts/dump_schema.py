@@ -314,7 +314,6 @@ _RBAC_PREFIXES = (
     "guard_role",
     "guard_system_role",
     "prepare_role",
-    "promotion_requests",
 )
 _IDENTITY_PREFIXES = (
     "ensure_connected",
@@ -334,7 +333,7 @@ _AUDIT_PREFIXES = (
     # * the file the committed schema already owns.
     "validate_moderation_evidence_upload",
 )
-_MTPROTO_PREFIXES = ("mtproto_state_", "prune_expired_mtproto_state")
+_MTPROTO_PREFIXES = ("prune_expired_mtproto_state",)
 
 
 def _function_domain(name: str) -> str:

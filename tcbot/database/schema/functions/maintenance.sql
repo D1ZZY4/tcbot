@@ -78,7 +78,7 @@ BEGIN
            g.grantee::text,
            g.table_name::text,
            'warning'::text,
-           'Direct access to sensitive runtime state; use the mtproto_state_ functions instead'::text
+           'Direct access to sensitive runtime state; the application reaches it only through the lease-aware storage class'::text
     FROM information_schema.role_table_grants AS g
     WHERE g.table_schema = '%SCHEMA%'
       AND g.table_name = 'mtproto_state'
