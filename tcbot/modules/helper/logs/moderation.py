@@ -8,6 +8,11 @@ from __future__ import annotations
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
+from tcbot.modules.helper.rich.style import truncate
+
+# * Same corruption guard as the ban logs: one pathological stored reason
+# * must not reject the whole audit message at the rich-message limit.
+_REASON_LOG_LEN: int = 1000
 
 
 def mute_log(
@@ -25,7 +30,10 @@ def mute_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason or "No reason provided")
+        .field(
+            "Reason",
+            truncate(reason, _REASON_LOG_LEN) if reason else "No reason provided",
+        )
         .field("Duration", duration_str)
         .section()
         .date()
@@ -68,7 +76,10 @@ def kick_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason or "No reason provided")
+        .field(
+            "Reason",
+            truncate(reason, _REASON_LOG_LEN) if reason else "No reason provided",
+        )
         .field("Group", chat_title)
         .code_field("Group ID", chat_id)
         .section()
@@ -120,7 +131,10 @@ def warn_log(
         .code_field("Admin ID", admin_id)
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
-        .field("Reason", reason or "No reason provided")
+        .field(
+            "Reason",
+            truncate(reason, _REASON_LOG_LEN) if reason else "No reason provided",
+        )
         .field("Warnings", f"{count}/{warn_limit}")
         .field("Group", chat_title)
         .code_field("Group ID", chat_id)

@@ -23,7 +23,7 @@ from tcbot.modules.helper.rich.formats import (
     quote,
 )
 from tcbot.modules.helper.rich.link import message_link
-from tcbot.modules.helper.rich.style import bold, italic
+from tcbot.modules.helper.rich.style import bold, italic, truncate
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
@@ -132,7 +132,9 @@ async def build_ban_detail(
     ]
     reason = ban.get("reason", None)
     reason_block = quote(
-        italic(reason) if reason else t("checking.events.no_reason", locale),
+        italic(truncate(reason, 1000))
+        if reason
+        else t("checking.events.no_reason", locale),
         author=admin_label,
     )
     notes_rows = [
@@ -235,7 +237,9 @@ async def build_ban_summary(
     ]
     reason = ban.get("reason", None)
     reason_block = quote(
-        italic(reason) if reason else t("checking.events.no_reason", locale),
+        italic(truncate(reason, 1000))
+        if reason
+        else t("checking.events.no_reason", locale),
         author=admin_label,
     )
     text = "\n".join(

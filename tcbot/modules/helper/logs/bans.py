@@ -10,6 +10,12 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
+from tcbot.modules.helper.rich.style import truncate
+
+# * A stored reason is moderator free text. The audit log keeps a generous
+# * corruption guard so one pathological value cannot reject the whole log
+# * message at Telegram's rich-message limit.
+_REASON_LOG_LEN: int = 1000
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -33,7 +39,10 @@ def ban_log(
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
-        .field("Reason", reason or "No reason provided")
+        .field(
+            "Reason",
+            truncate(reason, _REASON_LOG_LEN) if reason else "No reason provided",
+        )
         .section()
         .date(timestamp, label="Commit")
         .build()
@@ -62,7 +71,10 @@ def ban_update_log(
         .mention_field("User", target_id, target_fname)
         .code_field("User ID", target_id)
         .code_field("Ban ID", ban_id)
-        .field("Reason", reason or "No reason provided")
+        .field(
+            "Reason",
+            truncate(reason, _REASON_LOG_LEN) if reason else "No reason provided",
+        )
         .section()
         .date(original_ts, label="Commit")
         .date(label="Update")
@@ -88,5 +100,5 @@ def unban_log(
         .code_field("Ban ID", ban_id)
     )
     if reason:
-        b.field("Unban reason", reason)
+        b.field("Unban reason", truncate(reason, _REASON_LOG_LEN))
     return b.section().date().build()

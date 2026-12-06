@@ -80,8 +80,12 @@ def test_a_missing_name_uses_the_localized_fallback(monkeypatch: Any) -> None:
 
     detail, _link = asyncio.run(build_ban_detail(ban, None, "en-US"))
 
-    assert ">Unknown user</tg-button>" in detail
-    assert detail.count(">Unknown user</tg-button>") >= 2
+    # * Check panels pass mention_url=False, so a user without a username
+    # * renders as the localized label text, never as their numeric ID.
+    assert '<td valign="middle">Unknown user</td>' in detail
+    assert detail.count("Unknown user") >= 2
+    assert ">42</tg-button>" not in detail
+    assert ">7</tg-button>" not in detail
 
 
 def test_a_caller_supplied_numeric_name_is_not_a_nickname(monkeypatch: Any) -> None:
@@ -97,7 +101,9 @@ def test_a_caller_supplied_numeric_name_is_not_a_nickname(monkeypatch: Any) -> N
     summary, _link = asyncio.run(build_ban_summary(ban, 42, "42", "7", "en-US"))
 
     for text in (detail, summary):
-        assert ">Unknown user</tg-button>" in text
+        # * The panel renders the localized label as plain text (see above);
+        # * the numeric fallback must never become a mention label.
+        assert "Unknown user" in text
         assert ">42</tg-button>" not in text
         assert ">7</tg-button>" not in text
 

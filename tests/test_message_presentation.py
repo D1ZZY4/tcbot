@@ -246,6 +246,23 @@ def test_refused_mention_leaves_no_text_inside_a_button_row() -> None:
     assert "Ann" in degraded["html"]
 
 
+def test_refused_username_mention_degrades_to_its_label() -> None:
+    """A refused https://t.me button degrades like a tg:// mention button."""
+    payload = {
+        "html": (
+            '<tg-button-row><tg-button type="url" '
+            'url="https://t.me/ann_example">Ann</tg-button></tg-button-row>'
+            "<p>after</p>"
+        )
+    }
+    degraded = degrade_mention_buttons(payload)
+
+    assert degraded is not None
+    assert "<tg-button-row>" not in degraded["html"]
+    assert "https://t.me/ann_example" not in degraded["html"]
+    assert "Ann" in degraded["html"]
+
+
 def test_refused_mention_keeps_other_buttons_and_moves_the_label_out() -> None:
     """A mixed row keeps its button and carries the degraded label outside."""
     payload = {

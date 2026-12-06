@@ -15,6 +15,7 @@ from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
 from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import code, footer, paragraph
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -54,8 +55,10 @@ class ChatViews:
         unknown = t("common.action.unknown_user", locale, plain=True)
         for grp in chunk:
             chat_id = grp.get("chat_id", 0)
-            group_title = grp.get("title") or t(
-                "common.action.unknown_title", locale, plain=True
+            group_title = truncate(
+                grp.get("title")
+                or t("common.action.unknown_title", locale, plain=True),
+                64,
             )
             added_by = grp.get("added_by", 0)
             fname, uname = mention_map.get(added_by, ("", None))

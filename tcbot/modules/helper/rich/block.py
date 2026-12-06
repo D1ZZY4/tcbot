@@ -30,11 +30,13 @@ _COMMAND_LINE = re.compile(rf"^({_CODE})(.*)$")
 _BARE_ALIAS = re.compile(rf"^{_CODE}(?:[\s,]+{_CODE})*$")
 _BULLET_LINE = re.compile(r"^[-*]\s+(.*)$")
 _ORDERED_LINE = re.compile(r"^(\d+)\.\s*(.*)$")
-# * A profile mention is a URL button carrying ``tg://user?id=``. Telegram may
-# * refuse one (deleted account or a privacy setting that blocks mentions), so
-# * the transport can reduce exactly these buttons to their labels.
+# * A profile mention is a URL button carrying ``tg://user?id=`` or a
+# * ``https://t.me/{username}`` link, both of which ``mention_button`` emits.
+# * Telegram may refuse either (deleted or renamed account, or a privacy
+# * setting that blocks mentions), so the transport can reduce exactly these
+# * buttons to their labels.
 _MENTION_BUTTON = re.compile(
-    r'<tg-button type="url" url="tg://user\?id=\d+"[^>]*>(?P<label>.*?)</tg-button>',
+    r'<tg-button type="url" url="(?:tg://user\?id=\d+|https://t\.me/[A-Za-z0-9_]{5,32})"[^>]*>(?P<label>.*?)</tg-button>',
     re.DOTALL,
 )
 _BUTTON_ROW = re.compile(r"(<tg-button-row[^>]*>)(.*?)(</tg-button-row>)", re.DOTALL)
@@ -169,7 +171,9 @@ def degrade_mention_buttons(message: dict[str, Any]) -> dict[str, Any] | None:
     this payload, so the refusal came from somewhere else and must surface.
     """
     html_value = message.get("html")
-    if not isinstance(html_value, str) or "tg://user?id=" not in html_value:
+    if not isinstance(html_value, str) or (
+        "tg://user?id=" not in html_value and "https://t.me/" not in html_value
+    ):
         return None
     degraded, replaced = _MENTION_BUTTON.subn(
         lambda match: match.group("label"), html_value

@@ -15,6 +15,7 @@ from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
 from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import code, footer, paragraph
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
@@ -61,6 +62,7 @@ class PeopleViews:
                 else stored_name
             )
             uname = u.get("username")
+            fname = truncate(fname, 64)
             last_seen = u.get("last_seen_at")
             rows.append(
                 [
@@ -69,7 +71,7 @@ class PeopleViews:
                         raw=True,
                     ),
                     table_cell(code(str(uid)), align="center", raw=True),
-                    table_cell(uname or "-"),
+                    table_cell(truncate(uname, 32) if uname else "-"),
                     table_cell(date_or_unknown(last_seen, locale), align="center"),
                     table_cell(time_or_unknown(last_seen, locale), align="center"),
                 ]

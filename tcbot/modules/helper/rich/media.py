@@ -80,7 +80,7 @@ def collage(
 
 
 def _caption(caption: str | None, credit: object | None = None) -> str:
-    if not caption and credit is None:
+    if not caption and not credit:
         return ""
     cite = f"<cite>{esc(credit)}</cite>" if credit else ""
     label = esc(caption) if caption else ""

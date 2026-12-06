@@ -110,6 +110,16 @@ def is_placeholder_name(name: str | None) -> bool:
     return stripped.startswith("User ") or stripped.lstrip("-").isdigit()
 
 
+def _mention_name(value: str | None) -> str:
+    """Return the display-safe mention name for a stored or cached value.
+
+    A placeholder (bare numeric id or legacy ``User <id>``) and a missing
+    value both read as ``""``, so every caller substitutes its localized
+    unknown label instead of rendering the placeholder as a nickname.
+    """
+    return "" if value is None or is_placeholder_name(value) else value
+
+
 # ────────────────────────────── Reads ────────────────────────────── #
 
 
@@ -139,9 +149,9 @@ async def get_user_mention_data(user_id: int) -> tuple[str, str | None]:
         return await _fetch_mention_triple(user_id)
 
     data = await user_mention_cache.get_or_fetch(user_id, _fetch)
-    # * data[0] is None when the user has no telegram_users row (sentinel).
-    name = cast("str", data[0]) if data[0] is not None else ""
-    return (name, data[1])
+    # * data[0] is None for the not-found sentinel; a cached placeholder is
+    # * normalized here so no reader can surface it as a nickname.
+    return (_mention_name(cast("str | None", data[0])), data[1])
 
 
 async def _mention_triples(
@@ -167,7 +177,14 @@ async def _mention_triples(
     for uid in unique_ids:
         value = cached.get(uid, CACHE_MISS)
         if value is not CACHE_MISS:
-            result[uid] = cast("list[str | None]", value)
+            # * Normalize a copy: a polluted cached triple must never reach
+            # * a reader verbatim, and the cache's own list is not mutated.
+            raw = cast("list[str | None]", value)
+            result[uid] = [
+                _mention_name(raw[0] if raw else None),
+                raw[1] if len(raw) > 1 else None,
+                raw[2] if len(raw) > 2 else None,
+            ]
         else:
             missing.append(uid)
     if not missing:
@@ -716,4 +733,8 @@ def remember_identity(
     if first_name is None:
         user_mention_cache.put_local(user_id, list(_NOT_FOUND_SENTINEL))
     else:
-        user_mention_cache.put_local(user_id, [first_name, username, last_name])
+        # * A digit-shaped live name is still a placeholder shape: store the
+        # * empty form (keeping the username) like the DB readers do.
+        user_mention_cache.put_local(
+            user_id, [_mention_name(first_name), username, last_name]
+        )
