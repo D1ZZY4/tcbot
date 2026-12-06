@@ -71,8 +71,9 @@ faster than reverse-engineering the codebase.
   not in screenshots.
 - **Keep bot messages localizable** and rich, with user-provided text escaped.
   There is no parse mode and no MarkdownV2 fallback path; formatting belongs
-  in the `modules/helper/rich/` helpers, while `modules/helper/messages/`
-  owns replies, panels, and audit-log builders. User-facing wording belongs in
+  in the `modules/helper/rich/` helpers, menu and panel surfaces live in
+  `modules/helper/menus/`, and audit-log builders live in
+  `modules/helper/logs/`. User-facing wording belongs in
   `i18n/<locale>/*.toml`, never hardcoded in Python (audit logs, staff
   operational messages, and infra error reports are the only sanctioned
   exceptions); see the internationalization rules in

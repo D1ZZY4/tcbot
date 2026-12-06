@@ -44,7 +44,7 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 | `tcbot/telegram_actions.py` | Shared member-restriction primitives used by join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery. |
 | `tcbot/workers/enforcement.py` | Claim and deliver queued `apply`, `revoke`, and `reconcile` runs with bounded concurrency and repair reporting. |
 | `tcbot/workers/review_cards.py` | Retry review-card edits from the durable notification outbox. |
-| `tcbot/modules/helper/pipelines/errors/` | Error classification (`classify.py`), exceptions (`exceptions.py`), redaction (`redaction.py`), and report delivery (`report.py`). |
+| `tcbot/utils/errors/` | Error taxonomy: Telegram and database exception predicates (`exceptions.py`), classification labels and hints (`classify.py`), and exact-secret redaction (`redaction.py`). |
 | `tcbot/database/moderation_delivery.py` | Run, target, attempt, queue, claim, settlement, recovery, repair, and reporting projections. |
 | `tcbot/database/moderation_delivery_sql.py` | Raw SQL statements owned by moderation delivery. |
 | `tcbot/database/notifications_db.py` | Durable review-card edit outbox, independent of moderation runs. |
@@ -63,15 +63,16 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
    is probed first so a bind failure fails fast.
 3. Create the single Kurigram client (bot token and API credentials) and discover
    the active modules.
-4. Register the member-cache harvester at group `-1`, all module handlers, a
-   last-responder callback handler at group `20`, and the error handler.
-   Per-handler `ratelimiter()` decorators provide throttling.
-5. `init_shared_subsystems()` connects PostgreSQL, applies migrations, seeds the
+4. `init_shared_subsystems()` connects PostgreSQL, applies migrations, seeds the
    Owner, registers infrastructure destinations, connects Redis, starts the
    Kurigram session, reads and validates `MAIN_GROUP` with the startup budget,
    attaches the error reporter, and caches the bot identity. `_run_polling()`
    then configures both workers, syncs pg_cron schedules, starts the scheduler,
    and warms the hot caches.
+5. Only then register handlers: the member-cache harvester at group `-1`, all
+   module handlers, a last-responder callback handler at group `20`, and the
+   error handler, so no update can dispatch before its subsystems are ready.
+   Per-handler `ratelimiter()` decorators provide throttling.
 6. Enter the native long-polling idle loop. There is one transport in every
    environment.
 
@@ -131,7 +132,8 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `locale.py`, `scope.py` | Per-update locale and per-conversation payload scope. |
 | `context.py`, `handlers.py` | Kurigram update context, per-conversation state, and handler construction. |
 | `ban_info.py`, `replies` via `menus/replies.py` | Shared ban details and localized replies. |
-| `pipelines/` | Domain-named backend and flow modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, and focused shared modules such as `check_common.py`), plus the shared error pipeline (`errors/`). |
+| `pipelines/` | Domain-named backend and flow modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, and focused shared modules such as `check_common.py`), plus error-report delivery (`errors/report.py`); the error taxonomy itself lives in `tcbot/utils/errors/`. |
+| `demote_actions.py` | Shared demote-before-enforce gates for ban, kick, mute, warn, unban, and appeal approval. |
 | `menus/` | Presentation surfaces grouped by domain: `stats/` (overview, roster, lists, search), `check/` (profile, ban/appeal lists, event histories), and the shared reason/proof prompt builders. |
 | `buttons/` | Every inline keyboard builder. |
 | `logs/` | Audit log surfaces by domain (bans, moderation, appeals, proof captions, roles, promotions, groups); import each builder from its domain module. |
@@ -159,8 +161,10 @@ domain boundary.
 `tcbot/utils/` owns cross-cutting behaviour without domain rules. The main
 modules are `i18n.py`, `dispatch.py`, `circuit_breaker.py`, `transport.py`,
 `time_and_date.py`, `prefixes.py`, `logger.py`, `metrics.py`, `tasks.py`,
-`update_processor.py`, `pagination.py`, and `redaction.py`. Error reporting lives
-in `tcbot/modules/helper/pipelines/errors/`. See [Runtime](runtime.md).
+`update_processor.py`, `pagination.py`, `redaction.py`, and the `errors/`
+subpackage (exception predicates, classification, exact-secret redaction).
+Error-report delivery lives in
+`tcbot/modules/helper/pipelines/errors/report.py`. See [Runtime](runtime.md).
 
 ## Service boundaries
 

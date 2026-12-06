@@ -120,7 +120,7 @@ keyboard, falling back to the log channel when the DM fails. Concurrent
 submissions resolve through the unique pending index rather than duplicating the
 queue.
 
-`on_promo_decision` in `admins.py` delegates to `execute_promo_decision()` in
+`on_promo_decision` in `promote_requests.py` delegates to `execute_promo_decision()` in
 `promote_decision.py`. Its contract:
 
 | Step | Behavior |
@@ -255,8 +255,8 @@ pre-transfer card cannot be approved later.
 | `request_admin` | `promote_request.py` | Queued Admin request. |
 | `is_role_change_request`, `change_role_for_staff`, `role_change_prompt` | `promote_steps.py` | Role-change routing, mutation, and picker. |
 | `execute_promo_decision` | `promote_decision.py` | Owner approval or rejection. |
-| `Demote.execute` | `demote_actions.py` | Role removal and DM wording. |
-| `demote_before_enforcement`, `demote_before_unban` | `demote_actions.py` | The two policies. |
+| `Demote.execute` | `helper/demote_actions.py` | Role removal and DM wording. |
+| `demote_before_enforcement`, `demote_before_unban` | `helper/demote_actions.py` | The two policies. |
 | `execute_transfer` | `transfer_owner.py` | Owner-only transfer orchestration. |
 | `transfer_ownership` | `users_roles.py` | Atomic swap under advisory lock. |
 

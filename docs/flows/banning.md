@@ -164,8 +164,12 @@ the other connected groups.
 `demote_before_enforcement(trigger="ban")` runs before the decision is written,
 because creating the ban also queues its durable apply run. A protected-role
 verdict therefore refuses the action before any record, proof reference, or
-enforcement run exists. A role-lookup failure is logged loudly and enforcement
-still runs, so a transient database outage cannot block the action. See
+enforcement run exists. A role-lookup failure inside the gate is logged loudly
+and enforcement still runs, so a transient database outage cannot block the
+action. The ban path then verifies the demote with a fresh role read: a
+successful read that still finds a role refuses the ban (the banned user
+cannot rejoin to trigger join-time repair), while a failed verify read keeps
+the best-effort semantics. See
 [Permissions](permissions.md#demote-gates-best-effort-versus-fail-closed).
 
 ## Decision, delivery, audit, and summary
@@ -225,7 +229,9 @@ breaker's `admission_headroom` and delivered in chunks so a mid-batch opening
 cannot skip a claimed target. After each chunk the worker re-reads the action; if
 a revoke or expiry committed while the chunk was in flight, it stops before the
 next chunk, queues a durable corrective revoke for the chats the chunk reached,
-and cancels the apply run. Each target has three attempts. `_record_target()`
+and cancels the apply run. When that corrective queue cannot be written, the
+run is deferred back to the queue instead of cancelled, so no chat is stranded
+with a stale restriction. Each target has three attempts. `_record_target()`
 appends an attempt row and moves the target to `succeeded`, `skipped`, or
 `failed` with a retry deadline: five minutes by default, or the flood wait
 Telegram asks for. A refusal from a demoted bot or lost
@@ -240,7 +246,9 @@ forward without creating a new decision. Full detail is in
 posted to `cfg.logs` through `send_log`. The keyboard carries a proof link and an
 appeal deep link built by `rich.link.appeal_deep_link()`. The moderator's prompt is
 edited in place with the applied, failed, and pending counts from
-`delivery_outcome()`. The target receives a DM with the same deep link; a
+`delivery_outcome()`. The target receives a DM with the same deep link only
+when a durable run exists and at least one group applied or is pending, so a
+fully failed delivery never tells the target they are banned; a
 `Forbidden` there is expected. The proof caption uses `proof_caption_new` for a
 new ban and `proof_caption_update` for a re-ban.
 
@@ -257,7 +265,8 @@ new ban and `proof_caption_update` for a re-ban.
 - A timed decision that expired while its run waited is cancelled rather than
   served late.
 - The demote step is best effort: a role-lookup failure is logged and ban
-  enforcement still runs.
+  enforcement still runs. A successful post-demote verify read that still
+  finds a role refuses the ban instead (see above).
 - The proof conversation is per chat and per user, so simultaneous flows stay
   isolated.
 - A late command sent while a flush is already executing does not cancel the ban.
@@ -282,7 +291,7 @@ new ban and `proof_caption_update` for a re-ban.
 | `execute_ban_record` | `ban_executor.py` | Decision write and federation log. |
 | `on_ban_update_continue` | `ban_confirmation.py` | Re-ban confirmation handler. |
 | `stale_ban_callback` | `ban_confirmation.py` | Prompt freshness guard. |
-| `demote_before_enforcement` | `demote_actions.py` | Best-effort pre-fanout demote. |
+| `demote_before_enforcement` | `helper/demote_actions.py` | Best-effort pre-fanout demote. |
 | `run_once`, `deliver_queued_run` | `workers/enforcement.py` | Durable delivery. |
 
 ## Persistence touchpoints

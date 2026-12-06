@@ -46,7 +46,7 @@ fresh reads inline: a staff role seen by either the classification or the rank
 check marks the target as staff, and the refusal is reconstructed when only one
 read saw it. It does not demote; the gate below owns that write.
 
-`demote_before_unban()` in `demote_actions.py` is the single owner of this gate. It
+`demote_before_unban()` in `helper/demote_actions.py` is the single owner of this gate. It
 calls `Demote.execute(trigger="unban")` and returns a `UnbanGate`:
 
 | `UnbanGate` value | Meaning | Caller behavior |
@@ -198,8 +198,8 @@ promising a retry that cannot happen. See [Connection](connection.md).
 |---|---|---|
 | `cmd_unban` | `unban.py` | Command entry point. |
 | `retire_moderation_flows` | `scope.py` | Retire a pending moderation flow before this command. |
-| `demote_before_unban` | `demote_actions.py` | Fail-closed role cleanup gate. |
-| `UnbanGate` | `demote_actions.py` | `PROCEED`, `DEMOTE_FAILED`, `ROLE_SURVIVED`. |
+| `demote_before_unban` | `helper/demote_actions.py` | Fail-closed role cleanup gate. |
+| `UnbanGate` | `helper/demote_actions.py` | `PROCEED`, `DEMOTE_FAILED`, `ROLE_SURVIVED`. |
 | `execute_unban` | `unban_executor.py` | Durable unban executor. |
 | `revoke_ban_and_queue_unban` | `bans_db._lifecycle` | Atomic revoke, appeal cleanup, queue. |
 | `approve_appeal_and_queue_unban` | `bans_db._lifecycle` | Appeal approval transaction. |

@@ -162,7 +162,7 @@ proof both commit, or neither does.
 | `rich.send_msg.send_rich` | `rich/send_msg.py` | Rich transport used for every proof artifact. |
 | `ProofSession`, `proof_sessions` | `proof_session.py` | Ban session storage and drain. |
 | `_flush_session` | `ban_session.py` | Debounce timer and claim. |
-| `demote_before_enforcement` | `demote_actions.py` | Runs after proof before enforcement. |
+| `demote_before_enforcement` | `helper/demote_actions.py` | Runs after proof before enforcement. |
 | `archive_proof` | `moderation_db.py` | Durable evidence rows. |
 
 The proof metadata is built by `proof_caption_new()` in

@@ -97,8 +97,9 @@ sequenceDiagram
 
 Proof is optional for a kick. A failed upload is logged and degrades to a kick
 without evidence. The audit row is written before enforcement, so an applied
-kick can never be unaudited; the row starts `completed` and is moved to `failed`
-if the ban or its follow-up unban fails. `demote_before_enforcement(trigger="kick")`
+kick can never be unaudited; the row starts `failed` with a dormant reconcile
+run queued in the same transaction, and the executor flips it to `completed`
+once the ban and its follow-up unban land. `demote_before_enforcement(trigger="kick")`
 runs best effort after proof. The user-facing summary is composed only after the
 unban result is known, so the moderator never sees success while the target is
 still banned.
@@ -132,8 +133,8 @@ moves the kick row from `failed` back to `completed`.
 
 | Helper | Owner | Role |
 |---|---|---|
-| `log_kick` | `kicks_db.py` | Insert audit row and archive optional proof. |
-| `mark_kick_failed` | `kicks_db.py` | Move `completed` to `failed`. |
+| `log_kick` | `kicks_db.py` | Insert the audit row as `failed`, archive optional proof, and queue the dormant reconcile run. |
+| `mark_kick_failed` | `kicks_db.py` | Keep or return the row to `failed`. |
 | `mark_kick_completed` | `kicks_db.py` | Close a repaired kick. |
 | `queue_kick_unban_repair` | `moderation_delivery.py` | Queue the one-chat reconcile run. |
 | `_close_repaired_kick` | `workers/enforcement.py` | Restore completed status. |

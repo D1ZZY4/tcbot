@@ -29,10 +29,12 @@ Callback-only panels are listed at the end.
 
 | Module | Commands | Access |
 |---|---|---|
-| `admins.py` | `/tcpromote`, `/tcp`, `/tcdemote`, `/tcd`, `/tcpromotelist`, `/tcplist` | Staff and Owner. |
-| `admins.py` | `/tcpromoterequests`, `/tcreqs` | Anyone; opens a self-request to the Owner and refuses callers who already hold a role. |
+| `admins.py` | `/tcpromote`, `/tcp`, `/tcdemote`, `/tcd` | Staff and Owner. |
+| `promote_requests.py` | `/tcpromotelist`, `/tcplist` | Staff and Owner. |
+| `promote_requests.py` | `/tcpromoterequests`, `/tcreqs` | Anyone; opens a self-request to the Owner and refuses callers who already hold a role. |
 | `admins.py` | `/transferowner`, `/tfowner` | Owner only. |
-| `admins.py` | `promo_approve:*`, `promo_reject:*`, `promo_role:*`, `demote_confirm:*` callbacks | Owner for approvals; staff for prompts. |
+| `promote_requests.py` | `promo_approve:*`, `promo_reject:*` callbacks | Owner. |
+| `admins.py` | `promo_role:*`, `demote_confirm:*` callbacks | Staff prompts. |
 
 ## Information and utilities
 

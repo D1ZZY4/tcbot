@@ -249,7 +249,7 @@ Current stack:
 │   ├── modules/              Telegram command modules and handlers
 │   │   ├── helper/           Shared helper code and conversation flows
 │   │   │   ├── pipelines/    Conversation steps, executors, and shared flow helpers
-│   │   │   │   └── errors/   Error pipeline: classify, exceptions, redaction, report
+│   │   │   │   └── errors/   Error-report delivery only (report.py); taxonomy in utils/errors/
 │   │   │   ├── menus/        Menu and panel surfaces, grouped by domain
 │   │   │   │   ├── check/    Profile, ban/appeal lists, and event histories
 │   │   │   │   ├── info.py   About index, section pages, and the group list
@@ -282,6 +282,7 @@ Current stack:
 │   │   │   │   ├── reply_msg.py    Rich reply transport
 │   │   │   │   └── send_msg.py     Rich send transport
 │   │   │   ├── ban_info.py    Shared ban-detail builder for /check and /checkme
+│   │   │   ├── demote_actions.py Demote-before-enforce gates shared by executors and workers
 │   │   │   └── scope.py       Per-conversation payload scope for the moderation flows
 │   │   ├── bans.py           /tcban command
 │   │   ├── kick.py           /tckick command
@@ -289,6 +290,7 @@ Current stack:
 │   │   ├── warns.py          /tcwarn command
 │   │   ├── appeals.py        Appeal flow (/start appeal_<ref> deep link, #appeal)
 │   │   ├── admins.py         Role commands (/tcpromote, /tcdemote, /transferowner, …)
+│   │   ├── promote_requests.py Promotion queue (/tcpromoterequests, /tcpromotelist, decisions)
 │   │   ├── language.py       /language command
 │   │   ├── connect.py        /tcconnect command
 │   │   ├── disconnecting.py  /tcdisconnect and /rmtc commands
@@ -315,7 +317,8 @@ Current stack:
 │       ├── tasks.py           Background task lifecycle owner (TaskTracker)
 │       ├── time_and_date.py    Central clock: UTC store/display + measure + durations
 │       ├── transport.py        Shared Telegram lookup and action budgets
-│       └── update_processor.py Per-conversation key and serialization helpers
+│       ├── update_processor.py Per-conversation key and serialization helpers
+│       └── errors/           Exception predicates, classification, exact-secret redaction
 ├── docs/                     Developer documentation grouped by category
 ├── about/                     Bundled About source documents (federation, membership, clarification)
 ├── alembic/                   Alembic environment and versioned schema migrations

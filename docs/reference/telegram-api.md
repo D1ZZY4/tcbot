@@ -164,7 +164,8 @@ and lookup rows above.
 Re-checked on 2026-11-30 against the installed 2.2.28 source: the delete row
 names both raw methods because `Client.delete_messages` selects
 `channels.DeleteMessages` for a channel peer; the lookup row reflects the
-default `force_full=True` used by every call site; the leave, join-request,
+default `force_full=True` used by every call site except the startup
+readiness check, which passes `force_full=False`; the leave, join-request,
 invite-link and bound-reply rows were added; and the error column is explicitly
 sourced from Telegram's method documentation rather than from generated TL
 docstrings. The installed wrapper for `edit_message_reply_markup` and
