@@ -20,7 +20,7 @@ from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import send_log
 from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.reply_msg import reply_rich
-from tcbot.utils.dispatch import throw_if_cancelled
+from tcbot.utils.dispatch import throw_if_cancelled, with_telegram_deadline
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
@@ -166,12 +166,15 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
                 community=cfg.community_name,
             ),
         ),
-        ctx.bot.leave_chat(chat_id_of(chat)),
+        with_telegram_deadline(ctx.bot.leave_chat, chat_id_of(chat)),
         return_exceptions=True,
     )
     throw_if_cancelled((log_r, reply_r, leave_r))
     if isinstance(log_r, BaseException):
-        log.debug(
+        # * The row is already inactive: a lost audit record and a bot
+        # * still sitting in the group must stay operator-visible, so
+        # * these failures log above debug.
+        log.warning(
             "tcdisconnect log send failed for chat %d: %s", chat_id_of(chat), log_r
         )
     if isinstance(reply_r, BaseException):
@@ -179,7 +182,7 @@ async def cmd_tcdisconnect(ctx: Ctx) -> None:
             "tcdisconnect reply failed for chat %d: %s", chat_id_of(chat), reply_r
         )
     if isinstance(leave_r, BaseException):
-        log.debug(
+        log.warning(
             "tcdisconnect leave_chat failed for chat %d: %s", chat_id_of(chat), leave_r
         )
 
@@ -276,7 +279,7 @@ async def cmd_rmtc(ctx: Ctx) -> None:
                     display_name(admin),
                 ),
             ),
-            ctx.bot.leave_chat(chat_id),
+            with_telegram_deadline(ctx.bot.leave_chat, chat_id),
             reply_rich(
                 msg,
                 t(
@@ -290,9 +293,9 @@ async def cmd_rmtc(ctx: Ctx) -> None:
         )
         throw_if_cancelled((log_r, leave_r, reply_r))
         if isinstance(log_r, BaseException):
-            log.debug("rmtc log send failed for chat %d: %s", chat_id, log_r)
+            log.warning("rmtc log send failed for chat %d: %s", chat_id, log_r)
         if isinstance(leave_r, BaseException):
-            log.debug("rmtc leave_chat failed for chat %d: %s", chat_id, leave_r)
+            log.warning("rmtc leave_chat failed for chat %d: %s", chat_id, leave_r)
         if isinstance(reply_r, BaseException):
             log.debug("rmtc reply failed for chat %d: %s", chat_id, reply_r)
     else:
