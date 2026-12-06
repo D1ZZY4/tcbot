@@ -397,7 +397,7 @@ async def test_repromote_by_the_owner_still_connects(
     monkeypatch.setattr(connect_added.BuildConnection, "complete_join", _join)
 
     await connect_added.connection.on_bot_added(
-        _promote_update(SimpleNamespace(id=4242)),
+        _promote_update(SimpleNamespace(id=4242, first_name="Owner")),
         _NS(bot=bot),  # type: ignore[arg-type]
     )
 
@@ -598,7 +598,7 @@ async def test_bot_removal_reads_connection_before_deactivating(
     monkeypatch.setattr(connect_added.db.groups_db, "is_connected", _is_connected)
     monkeypatch.setattr(connect_added.db.groups_db, "deactivate_group", _deactivate)
     monkeypatch.setattr(connect_added.db.groups_db, "remove_pending", _remove_pending)
-    monkeypatch.setattr(connect_added.messages, "send_log", _send_log)
+    monkeypatch.setattr(connect_added, "send_log", _send_log)
 
     await connect_added.connection.on_bot_added(
         _removal_update(),  # type: ignore[arg-type]

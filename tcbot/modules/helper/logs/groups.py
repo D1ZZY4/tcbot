@@ -93,3 +93,23 @@ def group_bot_removed_log(
         .date()
         .build()
     )
+
+
+def group_bot_demoted_log(
+    chat_id: int,
+    chat_title: str,
+) -> str:
+    """Audit-log written when the bot loses administrator rights in a group."""
+    return (
+        LogBuilder(f"{cfg.community_name} Group Bot Demoted")
+        .field("Group", chat_title)
+        .code_field("Group ID", chat_id)
+        .section()
+        .field(
+            "Note",
+            "Federation bans cannot be enforced there until admin rights are restored.",
+        )
+        .section()
+        .date()
+        .build()
+    )

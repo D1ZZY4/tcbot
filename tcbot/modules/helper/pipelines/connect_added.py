@@ -21,7 +21,10 @@ from tcbot.modules.helper import identity
 from tcbot.modules.helper.buttons import connect_join_btn, connect_verify_btn
 from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.logs.groups import group_bot_removed_log
+from tcbot.modules.helper.logs.groups import (
+    group_bot_demoted_log,
+    group_bot_removed_log,
+)
 from tcbot.modules.helper.pipelines.connect_common import welcome_permission_note
 from tcbot.modules.helper.pipelines.connect_decision import ConnectionDecisionMixin
 from tcbot.modules.helper.pipelines.connect_replay import ConnectionReplayMixin
@@ -200,15 +203,13 @@ class ConnectionAddedMixin:
             and old_status == ChatMemberStatus.ADMINISTRATOR
         ):
             if not cfg.is_primary_group(chat_id_of(chat)):
-                warning_text = (
-                    "Client was demoted in group"
-                    f" {bold(chat.title or str(chat_id_of(chat)))}"
-                    f" (id: {code(str(chat_id_of(chat)))})."
-                    " Federation bans cannot be enforced there until"
-                    " admin rights are restored."
-                )
                 try:
-                    await send_log(ctx.bot, warning_text)
+                    await send_log(
+                        ctx.bot,
+                        group_bot_demoted_log(
+                            chat_id_of(chat), chat.title or "Unknown"
+                        ),
+                    )
                 except Exception as exc:
                     log.warning(
                         "Failed to send admin-rights-lost warning for chat=%d: %s",
@@ -285,8 +286,12 @@ class ConnectionAddedMixin:
                 if actor_member.status != ChatMemberStatus.OWNER:
                     return
                 if new_member is not None and self.check_perms(new_member):
-                    owner_fname = await db.users_cache.get_first_name(
-                        pending.get("owner_id", 0), "Owner"
+                    # * Attribution names the proven owner who completed the
+                    # * connection, not the original bot-adder in the pending
+                    # * row (who may be a different administrator).
+                    actor_fname = (
+                        by_user.first_name
+                        or await db.users_cache.get_first_name(actor_id, "Owner")
                     )
                     with contextlib.suppress(Exception):
                         await safe_edit_message(
@@ -300,8 +305,8 @@ class ConnectionAddedMixin:
                         blind = await self.complete_join(
                             chat_id_of(chat),
                             chat.title or "",
-                            pending.get("owner_id", 0),
-                            owner_fname,
+                            actor_id,
+                            actor_fname,
                             ctx.bot,
                         )
                     except Exception:
