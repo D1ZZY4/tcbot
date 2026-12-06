@@ -367,6 +367,16 @@ async def resolve_mod_target(
             log_label=f"{log_prefix} no-target",
         )
         return None
+    # * A typed target token beside a reply that did not verify must refuse
+    # * instead of silently acting on the replied-to user, matching the
+    # * single-action commands. A token that merely restates the reply
+    # * target passes through refuse_unverified_explicit_token.
+    if extraction.first_arg_looks_like_target(
+        args
+    ) and await refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action=action
+    ):
+        return None
     # * Warn needs a verified bot check before classifying so a proven bot
     # * target is refused instead of warned; other actions classify bots
     # * from the identity cache alone.
