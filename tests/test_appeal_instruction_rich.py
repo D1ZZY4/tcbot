@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from tcbot.modules.helper.pipelines.appeal_submit import instruction_text
+from tcbot.modules.helper.menus.appeals import instruction_text
 from tcbot.utils.i18n import Safe, link, t
 
 

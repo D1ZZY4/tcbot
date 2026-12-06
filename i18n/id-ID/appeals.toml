@@ -1,5 +1,6 @@
 # Appeal help prose: overview, section titles, and per-section bodies.
-# Order stays in appeals.py; all wording lives here.
+# Order stays in appeals.py and the instruction panel in menus/appeals.py;
+# all wording lives here.
 # Mini-markup only: `code` and *bold*, balanced and unnested.
 # Placeholders: {window} carries pre-formatted bold markup from code.
 
