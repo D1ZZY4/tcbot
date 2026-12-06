@@ -191,8 +191,9 @@ async def test_run_action_claimable_marker_matches_the_retry_claim(
     compact = " ".join(sql.split())
     assert "AS has_claimable_target" in compact
     assert (
-        "t.status = 'failed' AND t.next_retry_at IS NOT NULL "
-        "AND t.next_retry_at <= now() AND EXISTS ( SELECT 1 "
-        "FROM connected_chats AS cc"
+        "t.status = 'pending' OR ( t.status = 'failed' "
+        "AND t.next_retry_at IS NOT NULL "
+        "AND t.next_retry_at <= now() ) ) "
+        "AND EXISTS ( SELECT 1 FROM connected_chats AS cc"
     ) in compact
     assert params["primary_chat_id"] == cfg.main_group
