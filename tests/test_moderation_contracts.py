@@ -17,6 +17,7 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.database import bans_db, moderation_db, mutes_db
 from tcbot.database import engine as engine_module
+from tcbot.database.bans_db import _compose as bans_compose
 from tcbot.database.bans_db import _shared as bans_shared
 from tcbot.database.base import moderation_actions, moderation_cases
 from tcbot.modules.helper import guards
@@ -67,6 +68,37 @@ def test_composed_ban_doc_trusts_the_server_flag() -> None:
     doc = bans_db.compose_row(row, {}, None, None)
 
     assert doc["is_active"] is False
+
+
+def test_composing_a_ban_waits_for_every_side_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One failed read must not leave its siblings running during an outage."""
+    finished: list[str] = []
+
+    async def _fail(_ids: list[int]) -> dict[int, dict[str, int]]:
+        await asyncio.sleep(0.01)
+        finished.append("messages")
+        raise RuntimeError("db down")
+
+    async def _slow_appeals(_ids: list[int]) -> dict[int, dict[str, Any]]:
+        await asyncio.sleep(0.02)
+        finished.append("appeals")
+        return {}
+
+    async def _slow_proofs(_ids: list[int]) -> dict[int, int]:
+        await asyncio.sleep(0.02)
+        finished.append("proofs")
+        return {}
+
+    monkeypatch.setattr(bans_compose, "_messages_for", _fail)
+    monkeypatch.setattr(bans_compose, "_appeals_for", _slow_appeals)
+    monkeypatch.setattr(bans_compose, "_proof_ids_for", _slow_proofs)
+
+    with pytest.raises(RuntimeError, match="db down"):
+        asyncio.run(bans_compose.compose_rows([{"id": 1}]))
+
+    assert sorted(finished) == ["appeals", "messages", "proofs"]
 
 
 @pytest.fixture

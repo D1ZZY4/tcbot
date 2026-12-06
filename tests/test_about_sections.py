@@ -32,7 +32,7 @@ def test_index_carries_one_button_per_section() -> None:
 
 def test_index_uses_rich_blocks() -> None:
     text = about_msg("en-US")
-    assert "<h2>" in text
+    assert '<td align="center"><b>' in text
     assert "<p>" in text
     assert "<hr/>" in text
 
@@ -43,7 +43,7 @@ def test_index_escapes_the_community_name_once(
     """The community name must not be escaped twice in the heading."""
     monkeypatch.setattr(panels, "cfg", SimpleNamespace(community_name="A & B <group>"))
     text = about_msg("en-US")
-    heading_region = text.split("</h2>")[0]
+    heading_region = text.split("<hr/>")[0]
     assert "A &amp; B &lt;group&gt;" in heading_region
     assert "&amp;amp;" not in heading_region
     assert "&amp;lt;" not in heading_region
@@ -57,7 +57,7 @@ def test_each_section_renders_its_items() -> None:
     )
     for idx, (label, count) in enumerate(expected):
         text = about_section_msg(idx, "en-US")
-        assert f"<h3>{label}</h3>" in text
+        assert f'<td align="center"><b>{label}</b></td>' in text
         assert text.count("<li>") == count
         assert "<ul>" in text
 

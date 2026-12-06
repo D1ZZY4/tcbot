@@ -8,20 +8,25 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from tcbot import database as db
 from tcbot.database.documents import BanDoc
+from tcbot.modules import bans
 from tcbot.modules.helper import ban_info
 from tcbot.modules.helper.ban_info import build_ban_detail
-from tcbot.modules.helper.identity import display_ref
+from tcbot.modules.helper.context import Ctx
+from tcbot.modules.helper.identity import display_label, display_ref
 from tcbot.modules.helper.messages import audit_logs, replies
 from tcbot.modules.helper.pipelines import check_panels
+from tcbot.modules.helper.pipelines.check_common import reason_markup
 from tcbot.modules.helper.rich.block import degrade_mention_buttons
 from tcbot.modules.helper.rich.button import buttons_from_markup
 from tcbot.modules.helper.rich.table import table, table_cell
+from tcbot.utils.i18n import t
 
 
 def test_outcome_card_escapes_labels_and_keeps_trusted_values() -> None:
@@ -38,6 +43,18 @@ def test_a_numeric_placeholder_is_never_a_person_name() -> None:
 
     assert ">Unknown user</tg-button>" in rendered
     assert ">42</tg-button>" not in rendered
+    assert display_label("42", "en-US") == "Unknown user"
+    assert display_label("Alice", "en-US") == "Alice"
+
+
+def test_a_blank_reason_uses_the_no_reason_fallback() -> None:
+    """An empty stored reason is missing, not an empty italic cell."""
+    fallback = t("checking.events.no_reason", "en-US")
+
+    assert reason_markup(None, "en-US") == fallback
+    assert reason_markup("", "en-US") == fallback
+    assert reason_markup("   \n\t ", "en-US") == fallback
+    assert "<i>spam now</i>" in reason_markup("  spam\nnow  ", "en-US")
 
 
 def test_ban_detail_labels_are_bolded_without_double_escaping(
@@ -161,6 +178,54 @@ def test_promotion_decision_card_is_rebuilt_and_escaped() -> None:
     assert "Staff &lt;b&gt;Lead&lt;/b&gt;" in decided
     assert "Staff <b>Lead</b>" not in decided
     assert "02-01-2026" in decided
+
+
+def test_a_promotion_decision_never_uses_a_numeric_placeholder_as_a_name() -> None:
+    """A stored numeric fallback is an ID, not the reviewer's nickname."""
+    decided = audit_logs.promote_request_log(
+        7,
+        "Target",
+        "target",
+        "req-1",
+        decision="Approved",
+        decided_by_id=99,
+        decided_by_fname="99",
+    )
+
+    assert ">Unknown user</tg-button>" in decided
+    assert ">99</tg-button>" not in decided
+
+
+def test_a_ban_confirmation_prompt_never_labels_a_user_with_their_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The re-ban card uses the localized unknown label, not the numeric id."""
+    sent: list[str] = []
+
+    async def _reply(_msg: object, text: str, **_kwargs: Any) -> object:
+        sent.append(text)
+        return SimpleNamespace(id=7)
+
+    monkeypatch.setattr(bans, "reply_rich_result", _reply)
+    ctx = Ctx(client=cast("Any", None), user_data={})
+    msg = SimpleNamespace(chat=SimpleNamespace(id=-1001))
+
+    result = asyncio.run(
+        bans._ask_update_confirm(
+            ctx,  # type: ignore[arg-type]
+            msg,  # type: ignore[arg-type]
+            42,
+            "",
+            "spam",
+            {"ban_id": "ban-1"},  # type: ignore[arg-type]
+            "en-US",
+        )
+    )
+
+    assert result == bans.WAITING_UPDATE_CONFIRM
+    assert len(sent) == 1
+    assert "Unknown user" in sent[0]
+    assert ">42</tg-button>" not in sent[0]
 
 
 def test_refused_mention_leaves_no_text_inside_a_button_row() -> None:

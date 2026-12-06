@@ -186,17 +186,6 @@ def test_stats_search_buttons_resolve_in_catalog() -> None:
     for locale in ("en-US", "id-ID"):
         row = buttons.stats_search_row(locale)
         assert row[0].text and not row[0].text.startswith("[")
-        btn = buttons.stats_search_results_btn(2, locale)
-        labels = [b.text for r in btn.inline_keyboard for b in r]
-        assert labels and all(not label.startswith("[") for label in labels)
-
-
-def test_stats_search_results_carry_stable_ids() -> None:
-    btn = buttons.stats_search_results_btn(2, "en-US", item_ids=["banA", "banB"])
-    assert btn.inline_keyboard[0][0].callback_data == "stats_search_item:0:banA"
-    assert btn.inline_keyboard[0][1].callback_data == "stats_search_item:1:banB"
-    legacy = buttons.stats_search_results_btn(1, "en-US")
-    assert legacy.inline_keyboard[0][0].callback_data == "stats_search_item:0"
 
 
 def test_with_primary_groups_merges_missing_only() -> None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from tcbot.modules.helper.messages import audit_logs
+from tcbot.modules.helper.messages import audit_logs, replies
 from tcbot.utils.time_and_date import utc_now
 
 
@@ -125,12 +125,35 @@ def test_proof_metadata_is_a_rich_table_below_the_slideshow() -> None:
     assert "<figcaption>" not in caption
 
 
+def test_proof_metadata_never_uses_a_numeric_admin_as_a_name() -> None:
+    """The proof table has an ID row; the name row is not a second ID."""
+    ts = datetime(2026, 11, 22, 15, 27, tzinfo=UTC)
+    caption = audit_logs.proof_caption_new(1, 2, "2", ts)
+
+    assert "<td><b>Admin</b></td><td>Unknown user</td>" in caption
+    assert "<td><b>Admin ID</b></td><td><code>2</code></td>" in caption
+
+
 def test_untrusted_reason_stays_escaped_in_the_table() -> None:
     """A rich table does not weaken the escaping applied to user input."""
     text = audit_logs.ban_log(1, "Ann", 2, "Bob", "<script>x</script>", "ban-1")
 
     assert "&lt;script&gt;x&lt;/script&gt;" in text
     assert "<script>" not in text
+
+
+def test_a_blank_reason_renders_the_fallback_instead_of_an_empty_cell() -> None:
+    """A skipped reason is stored empty; readers supply the wording."""
+    text = audit_logs.ban_log(1, "Ann", 2, "Bob", "", "ban-1")
+
+    assert "<td><b>Reason</b></td><td>No reason provided</td>" in text
+
+
+def test_display_reason_localizes_the_blank_fallback() -> None:
+    """The stored blank renders per reader locale, never as persisted text."""
+    assert replies.display_reason("", "en-US") == "No reason provided"
+    assert replies.display_reason("   ", "id-ID") == "Tanpa alasan"
+    assert replies.display_reason("spam", "id-ID") == "spam"
 
 
 def test_free_form_note_stays_outside_the_table() -> None:

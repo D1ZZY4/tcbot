@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -65,19 +66,28 @@ def test_a_failed_ban_read_shows_one_retry_alert(
     async def _boom(ban_id: str) -> object:
         raise RuntimeError("db blip")
 
-    monkeypatch.setattr(db.bans_db, "get_ban", _boom)
-    query = _Query()
+    async def _locale(_ctx: object) -> str:
+        return "en-US"
 
-    result = asyncio.run(
-        check._load_ban_for_callback(
+    monkeypatch.setattr(db.bans_db, "get_ban", _boom)
+    monkeypatch.setattr(check, "locale_for_update", _locale)
+    query = _Query()
+    ctx = SimpleNamespace(
+        effective_message=SimpleNamespace(text="x"),
+        effective_chat=SimpleNamespace(id=-100, type="supergroup"),
+        effective_user=SimpleNamespace(id=7),
+    )
+
+    _locale_r, ban = asyncio.run(
+        check._fetch_ban_for_callback(
             query,  # type: ignore[arg-type]
             "abc",
-            "en-US",
+            ctx,  # type: ignore[arg-type]
             log_label="probe",
         )
     )
 
-    assert result is None
+    assert ban is None
     assert len(query.answers) == 1
     assert query.answers[0][1] is True
 
@@ -192,3 +202,53 @@ def test_warns_by_group_db_failure_renders_retry_card(
         )
         not in text
     )
+
+
+def test_a_single_group_warning_history_failure_uses_the_history_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A per-group history is not the warning-group summary."""
+
+    async def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("db blip")
+
+    async def _titles(_ids: list[int]) -> dict[int, str]:
+        return {}
+
+    monkeypatch.setattr(db.warns_db, "warn_count", _boom)
+    monkeypatch.setattr(db.warns_db, "get_warns", _boom)
+    monkeypatch.setattr(db.groups_db, "get_group_titles", _titles)
+
+    text, _markup = asyncio.run(check_panels.Check.warns_in_group(42, -100, 0, "en-US"))
+
+    assert t("checking.shared.db_fail", "en-US") in text
+    assert t("checking.warns.db_fail", "en-US") not in text
+
+
+@pytest.mark.parametrize(
+    ("method", "module", "count_name", "list_name"),
+    [
+        ("kicks_list", db.kicks_db, "user_kick_count", "user_kicks"),
+        ("mutes_list", db.mutes_db, "user_mute_count", "user_mutes"),
+    ],
+)
+def test_event_history_failure_uses_the_history_notice(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    module: object,
+    count_name: str,
+    list_name: str,
+) -> None:
+    """Kick and mute histories must not reuse the warning-groups wording."""
+
+    async def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("db blip")
+
+    monkeypatch.setattr(module, count_name, _boom)
+    monkeypatch.setattr(module, list_name, _boom)
+
+    render = getattr(check_panels.Check, method)
+    text, _markup = asyncio.run(render(42, 0, "en-US"))
+
+    assert t("checking.shared.db_fail", "en-US") in text
+    assert t("checking.warns.db_fail", "en-US") not in text

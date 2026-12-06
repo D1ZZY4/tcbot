@@ -35,7 +35,7 @@ def test_summary_separates_visibility_from_the_policy_hint(locale: str) -> None:
 def test_policy_index_is_built_from_rich_blocks(locale: str) -> None:
     text = _privacy_policy_index_msg("TC Bot", locale)
 
-    assert text.startswith("<h2>")
+    assert text.startswith('<table><tr><td align="center"><b>')
     assert "<hr/>" in text
     assert text.endswith("</p>")
     assert "[privacy." not in text

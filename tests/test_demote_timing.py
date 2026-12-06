@@ -157,7 +157,12 @@ def test_the_kick_executor_demotes_before_the_fan_out(
     async def _unban(*args: Any, **kwargs: Any) -> None:
         return None
 
+    async def _no_restriction(_uid: int) -> None:
+        return None
+
     monkeypatch.setattr(db.kicks_db, "log_kick", _log_kick)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_restriction)
+    monkeypatch.setattr(db.mutes_db, "get_active_mute", _no_restriction)
 
     class _Bot:
         async def ban_chat_member(self, *args: Any, **kwargs: Any) -> None:

@@ -63,7 +63,8 @@ def test_profile_is_one_grouped_table(
     assert t("checking.profile.title", locale, plain=True) in text
     assert t("checking.profile.identity", locale, plain=True) in text
     assert t("checking.profile.activity", locale, plain=True) in text
-    assert "<hr/>" not in text
+    # * The shared panel title is followed by its divider.
+    assert text.count("<hr/>") == 1
     # * One title table and one grouped data table.
     assert text.count("<table") == 2
     assert '<th colspan="2" align="center" valign="middle">' in text
@@ -91,6 +92,24 @@ def test_profile_username_is_escaped_once(
     assert "@a&amp;b&lt;c&gt;" in text
     assert "&amp;amp;" not in text
     assert "&amp;lt;" not in text
+
+
+def test_a_known_role_without_metadata_is_not_a_read_failure(
+    monkeypatch: pytest.MonkeyPatch, _stub_profile_reads: None
+) -> None:
+    """Missing assignment metadata is permanent, not a transient outage."""
+
+    async def _role_meta(user_id: int) -> tuple[str | None, int | None, Any]:
+        return "moderator", None, None
+
+    monkeypatch.setattr(check_panels.db.users_roles, "role_meta", _role_meta)
+
+    text, _markup = asyncio.run(
+        check_panels.Check.profile(object(), 42, locale="en-US")  # type: ignore[arg-type]
+    )
+
+    assert t("checking.profile.not_recorded", "en-US") in text
+    assert t("checking.profile.unknown", "en-US") not in text
 
 
 @pytest.mark.parametrize("locale", ("en-US", "id-ID"))

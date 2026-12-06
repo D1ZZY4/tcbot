@@ -14,7 +14,9 @@ from tcbot.utils.i18n import Safe, link, t
 
 def test_instruction_text_uses_heading_and_checklist() -> None:
     text = instruction_text(community_name="TCF", log_channel="@logs", locale="en-US")
-    assert text.startswith("<h2>TCF Ban Appeal</h2>")
+    assert text.startswith(
+        '<table><tr><td align="center"><b>TCF Ban Appeal</b></td></tr></table>'
+    )
     assert "<ul>" in text and "<li><input" in text
     assert "Log link" in text and "Clarification" in text and "Agreement" in text
     assert text.count("- *Log link:*") == 0

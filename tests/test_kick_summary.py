@@ -24,11 +24,15 @@ class _FakeBot:
         self.edits: list[dict[str, Any]] = []
         self.replies: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] = []
+        self.ban_calls = 0
+        self.unban_calls = 0
 
     async def ban_chat_member(self, *args: Any, **kwargs: Any) -> bool:
+        self.ban_calls += 1
         return True
 
     async def unban_chat_member(self, *args: Any, **kwargs: Any) -> bool:
+        self.unban_calls += 1
         return True
 
     async def send_message(self, *args: Any, **kwargs: Any) -> object:
@@ -77,6 +81,17 @@ class _FakeCtx:
         self.bot = bot
 
 
+@pytest.fixture(autouse=True)
+def _no_active_restriction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every kick test off the database unless it pins a restriction."""
+
+    async def _none(_uid: int) -> None:
+        return None
+
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+    monkeypatch.setattr(db.mutes_db, "get_active_mute", _none)
+
+
 @pytest.fixture
 def _kick_no_io(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stub demote re-check and kick audit write so no database is touched."""
@@ -105,6 +120,35 @@ def _run(bot: _FakeBot, **kwargs: Any) -> _FakeBot:
         )
     )
     return bot
+
+
+@pytest.mark.parametrize(
+    ("module", "attribute", "phrase"),
+    [
+        (db.bans_db, "get_active_ban", "federation ban"),
+        (db.mutes_db, "get_active_mute", "federation mute"),
+    ],
+)
+def test_a_kick_cannot_lift_an_active_federation_decision(
+    _kick_no_io: None,
+    monkeypatch: pytest.MonkeyPatch,
+    module: object,
+    attribute: str,
+    phrase: str,
+) -> None:
+    """A kick is a ban plus unban; it must not clear a stronger decision."""
+
+    async def _active(_uid: int) -> dict[str, int]:
+        return {"id": 1}
+
+    monkeypatch.setattr(module, attribute, _active)
+
+    bot = _run(_FakeBot())
+
+    assert bot.ban_calls == 0
+    assert bot.unban_calls == 0
+    assert len(bot.replies) == 1
+    assert phrase in bot.replies[0]["args"][0]
 
 
 def test_summary_edits_prompt_when_known(_kick_no_io: None) -> None:

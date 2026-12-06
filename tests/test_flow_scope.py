@@ -13,11 +13,13 @@ these tests build real contexts and pin the isolation.
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from tcbot.modules.helper import context as ctx_mod
 from tcbot.modules.helper.context import build_ctx, clear_state
 from tcbot.modules.helper.pipelines import ban_proof_handlers, ban_session
 from tcbot.modules.helper.pipelines.proof_session import ProofSessionRegistry
@@ -107,6 +109,24 @@ def test_a_partial_clear_keeps_the_other_payload() -> None:
     kept = flow_scope(ctx)
     assert "ban_target_id" not in kept
     assert kept["warn_target_id"] == 222
+
+
+def test_the_conversation_store_is_bounded_and_keeps_the_newest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A flood of conversations must evict the oldest one, not grow forever."""
+    monkeypatch.setattr(ctx_mod, "_MAX_STATES", 2)
+    monkeypatch.setattr(ctx_mod, "_states", OrderedDict())
+    monkeypatch.setattr(ctx_mod, "_sweep_countdown", 1)
+
+    async def _scenario() -> None:
+        await ctx_mod.state_for(1, 1)
+        await ctx_mod.state_for(2, 2)
+        await ctx_mod.state_for(1, 1)
+        await ctx_mod.state_for(3, 3)
+        assert list(ctx_mod._states) == [(1, 1), (3, 3)]
+
+    asyncio.run(_scenario())
 
 
 def test_the_conversation_key_matches_the_registered_conversations() -> None:

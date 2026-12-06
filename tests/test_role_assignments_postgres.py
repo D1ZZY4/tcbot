@@ -22,7 +22,7 @@ from tcbot.database import engine as engine_module
 from tcbot.database import users_cache, users_roles
 from tcbot.database.base import role_assignments
 from tcbot.modules.helper.pipelines import promote_steps
-from tests.postgres_support import reset_community, seed_users
+from tests.postgres_support import reset_community, seed_action, seed_users
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -103,6 +103,16 @@ async def test_the_admin_promotion_keeps_the_granted_role(
 
     assert ok is True
     assert await users_roles.get_effective_role(42, fresh=True) == "admin"
+
+
+async def test_a_banned_user_cannot_receive_a_role(roles_db: str) -> None:
+    """The ban check is part of the role write, not only a caller read."""
+    await seed_action("ban", 42, actor_user_id=1)
+
+    with pytest.raises(ValueError, match="actively banned"):
+        await users_roles.add_admin(42, 1)
+
+    assert await users_roles.get_effective_role(42, fresh=True) is None
 
 
 async def test_a_demotion_clears_the_role(roles_db: str) -> None:

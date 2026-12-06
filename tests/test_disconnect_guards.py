@@ -54,12 +54,14 @@ class _FakeMsg:
 class _FakeBot:
     def __init__(self) -> None:
         self.left: list[int] = []
+        self.messages: list[str] = []
 
     async def leave_chat(self, chat_id: int) -> bool:
         self.left.append(chat_id)
         return True
 
-    async def send_message(self, _chat_id: int, _text: str, **_kwargs: Any) -> Any:
+    async def send_message(self, _chat_id: int, text: str, **_kwargs: Any) -> Any:
+        self.messages.append(text)
         return SimpleNamespace(id=1)
 
 
@@ -345,6 +347,8 @@ def test_rmtc_removed_group_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
     _run(ctx, force=True)
     assert ctx.bot.left == [-100999]
     assert "-100999" in ctx.effective_message.replies[0]
+    # * The audit card has a separate Group ID row; the title must not be the ID.
+    assert "<td><b>Group</b></td><td>Unknown group</td>" in ctx.bot.messages[-1]
 
 
 def test_rmtc_cancelled_log_send_propagates(monkeypatch: pytest.MonkeyPatch) -> None:

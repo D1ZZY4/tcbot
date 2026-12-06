@@ -97,9 +97,10 @@ def test_speedtest_result_is_three_tables(locale: str) -> None:
         received="1.00 MB",
         locale=locale,
     )
-    assert text.count("<table") == 3
+    # * One centered title table plus the three result tables.
+    assert text.count("<table") == 4
     assert text.count("<hr/>") == 3
-    assert "<h2>" in text
+    assert '<td align="center"><b>' in text
     assert "<h3>" in text
     assert "Label: value" not in text
 

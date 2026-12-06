@@ -39,7 +39,7 @@ def test_verify_prompt_shows_requirements_scope_then_confirmation() -> None:
     assert "<ul>" in welcome
     for step in (1, 2, 3, 4, 5):
         text = flow.verify_prompt(step, "en-US")
-        assert "<h2>" in text
+        assert '<td align="center"><b>' in text
         assert "<hr/>" in text
         assert "<p>" in text
         assert "<details" in text and "Why this matters" in text

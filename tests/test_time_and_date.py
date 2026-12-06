@@ -13,6 +13,7 @@ from tcbot.utils.time_and_date import (
     fmt_date,
     fmt_duration,
     fmt_time,
+    looks_like_duration,
     monotonic,
     parse_duration,
     to_utc,
@@ -55,7 +56,18 @@ def test_fmt_duration_permanent_and_tiers() -> None:
     assert fmt_duration(timedelta(days=2)) == "2d"
     assert fmt_duration(timedelta(days=14)) == "2w"
     assert fmt_duration(timedelta(days=60)) == "2mo"
-    assert fmt_duration(timedelta(days=800)) == "2ye"
+    assert fmt_duration(timedelta(days=800)) == "2ye 70d"
+    # * A partial unit keeps its remainder instead of understating the mute.
+    assert fmt_duration(timedelta(seconds=90)) == "1m 30s"
+    assert fmt_duration(timedelta(days=13)) == "1w 6d"
+    assert fmt_duration(timedelta(days=45)) == "1mo 15d"
+
+
+def test_looks_like_duration_matches_the_parser_shape() -> None:
+    assert looks_like_duration("2ye") is True
+    assert looks_like_duration("90s") is True
+    assert looks_like_duration("nope") is False
+    assert looks_like_duration("spam") is False
 
 
 def test_parse_duration_round_trip() -> None:

@@ -33,7 +33,8 @@ def test_ban_detail_renders_a_headerless_label_value_table(monkeypatch: Any) -> 
     text, _link = asyncio.run(build_ban_detail(cast("BanDoc", ban), "Target", "en-US"))
 
     assert text.startswith("<table")
-    assert "<hr/>" not in text
+    # * The shared panel title carries its divider.
+    assert "<hr/>" in text
     # * The title, the identity table, and the notes table.
     assert text.count("<table") == 3
     # * Headerless label/value rows: the bold label is the row heading.
@@ -81,6 +82,24 @@ def test_a_missing_name_uses_the_localized_fallback(monkeypatch: Any) -> None:
 
     assert ">Unknown user</tg-button>" in detail
     assert detail.count(">Unknown user</tg-button>") >= 2
+
+
+def test_a_caller_supplied_numeric_name_is_not_a_nickname(monkeypatch: Any) -> None:
+    """A fallback passed by the caller is an ID, not a display name."""
+
+    async def _mention(_uid: int) -> tuple[str, None]:
+        return "Admin", None
+
+    monkeypatch.setattr(db.users_cache, "get_user_mention_data", _mention)
+    ban = cast("BanDoc", {"target_user_id": 42, "actor_user_id": 7, "ban_id": "abc"})
+
+    detail, _link = asyncio.run(build_ban_detail(ban, "42", "en-US"))
+    summary, _link = asyncio.run(build_ban_summary(ban, 42, "42", "7", "en-US"))
+
+    for text in (detail, summary):
+        assert ">Unknown user</tg-button>" in text
+        assert ">42</tg-button>" not in text
+        assert ">7</tg-button>" not in text
 
 
 def test_ban_summary_is_a_status_card(monkeypatch: Any) -> None:

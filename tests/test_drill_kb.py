@@ -9,7 +9,7 @@ from __future__ import annotations
 from pyrogram.enums import ButtonStyle as KeyboardButtonStyle
 from pyrogram.types import InlineKeyboardButton
 
-from tcbot.modules.helper.buttons import paged_drill_btn, stats_list_btn
+from tcbot.modules.helper.buttons import paged_drill_btn
 
 
 def _texts(markup) -> list[list[str]]:  # type: ignore[no-untyped-def]
@@ -53,23 +53,3 @@ def test_extra_rows_land_before_back() -> None:
         extra_rows=extra,
     )
     assert _texts(btn) == [["Search"], ["⤎ Back"]]
-
-
-def test_stats_list_btn_keeps_shape_and_callbacks() -> None:
-    btn = stats_list_btn(
-        0, 2, 4, cb_prefix="stats_users", item_cb_prefix="stats_user_item"
-    )
-    rows = btn.inline_keyboard
-    assert [b.callback_data for b in rows[0]] == [
-        "stats_user_item:0:0",
-        "stats_user_item:0:1",
-        "stats_user_item:0:2",
-    ]
-    assert rows[1][0].callback_data == "stats_user_item:0:3"
-    assert rows[2][0].callback_data == "stats_users:1"
-    assert rows[3][0].callback_data == "stats_main"
-    assert all(
-        b.to_dict().get("style") == KeyboardButtonStyle.PRIMARY
-        for row in rows[:2]
-        for b in row
-    )

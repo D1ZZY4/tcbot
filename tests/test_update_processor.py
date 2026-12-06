@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from tcbot import cfg
 from tcbot.utils.update_processor import KeyedUpdateProcessor, conversation_key
 
 
@@ -50,6 +51,15 @@ class _FakeUpdate:
     @property
     def effective_user(self) -> Any:
         return self._user
+
+
+def test_the_default_cap_follows_the_database_pool() -> None:
+    """Sixty-four handlers against a small pool only queue at acquisition."""
+    pool = cfg.db_pool_size + cfg.db_max_overflow
+    expected = min(64, max(8, 2 * pool))
+
+    assert KeyedUpdateProcessor().max_concurrent_updates == expected
+    assert KeyedUpdateProcessor(max_concurrent_updates=3).max_concurrent_updates == 3
 
 
 def test_the_conversation_key_is_the_chat_and_user_pair() -> None:

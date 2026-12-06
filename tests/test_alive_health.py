@@ -204,6 +204,22 @@ def test_health_503_when_telegram_half_open(
     assert code == 503
 
 
+def test_health_survives_a_raising_probe(
+    _health_no_io: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A broken probe degrades the verdict instead of breaking the contract."""
+
+    class _RaisingEngine:
+        def is_connected(self) -> bool:
+            raise RuntimeError("probe exploded")
+
+    monkeypatch.setattr(alive_mod, "db_engine", _RaisingEngine())
+    payload, code = _call_health()
+    assert payload["database"] == "error"
+    assert payload["status"] == "degraded"
+    assert code == 503
+
+
 def test_index_returns_ok() -> None:
     assert alive_mod.index() == "OK"
 

@@ -62,6 +62,6 @@ def test_verify_prompt_uses_rich_blocks_for_the_scope_page() -> None:
     """The moderation-scope page renders as real rich blocks."""
     flow = BuildConnection("TCF")
     text = flow.verify_prompt(4, "en-US")
-    assert "<h2>" in text
+    assert '<td align="center"><b>' in text
     assert "<hr/>" in text
     assert "<p>" in text

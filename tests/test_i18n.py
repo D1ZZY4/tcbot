@@ -1002,7 +1002,7 @@ def test_panel_renders_v2_clean() -> None:
 def test_start_cards_are_built_from_rich_blocks(locale: str) -> None:
     """The welcome cards must not collapse into one plain text blob."""
     private = start_mod._private_start_text("Test Bot", locale)
-    assert private.startswith("<h2>")
+    assert private.startswith('<table><tr><td align="center"><b>')
     assert private.count("<hr/>") == 2
     assert "<blockquote>" in private
     assert "<ul><li>" in private
@@ -1010,7 +1010,7 @@ def test_start_cards_are_built_from_rich_blocks(locale: str) -> None:
     assert "<i>" in private
 
     group = start_mod._group_start_text("Test Bot", locale)
-    assert group.startswith("<h2>")
+    assert group.startswith('<table><tr><td align="center"><b>')
     assert group.count("<hr/>") == 1
     assert "<blockquote>" in group
     assert "<ul>" not in group
@@ -1021,7 +1021,7 @@ def test_language_panel_is_built_from_rich_blocks(scope: str) -> None:
     """The panel must not collapse into one plain newline-separated line."""
     for locale in ("en-US", "id-ID"):
         text = language._panel_text(scope, locale)
-        assert text.startswith("<h2>")
+        assert text.startswith('<table><tr><td align="center"><b>')
         assert text.count("<hr/>") == 2
         assert "<blockquote>" in text and "</blockquote>" in text
 
@@ -1213,14 +1213,17 @@ def test_muting_help_golden() -> None:
     assert sections["Examples"] == t("muting.help.examples.body")
     assert t("muting.help.time.body") == (
         "Place the duration before the reason. Omit a duration to apply "
-        "a permanent mute.\n\n"
-        "- <code>s</code> Seconds: <code>30s</code> = 30 seconds\n"
+        "a permanent mute.\n"
+        "The shortest finite mute is 60 seconds; a smaller value is raised "
+        "to 60 seconds. The longest is 366 days; a longer token is rejected."
+        "\n\n"
+        "- <code>s</code> Seconds: <code>60s</code> = 1 minute (minimum)\n"
         "- <code>m</code> Minutes: <code>15m</code> = 15 minutes\n"
         "- <code>h</code> Hours: <code>2h</code> = 2 hours\n"
         "- <code>d</code> Days: <code>7d</code> = 7 days\n"
         "- <code>w</code> Weeks: <code>2w</code> = 2 weeks\n"
         "- <code>mo</code> Months: <code>3mo</code> = 3 months\n"
-        "- <code>ye</code> Years: <code>2ye</code> = 2 years"
+        "- <code>ye</code> Years: <code>1ye</code> = 365 days (maximum)"
     )
 
 

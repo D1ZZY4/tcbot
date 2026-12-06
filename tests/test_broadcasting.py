@@ -89,6 +89,36 @@ def _run(monkeypatch: pytest.MonkeyPatch, failures: dict[int, Exception]) -> _Fa
     return msg
 
 
+def test_broadcast_refuses_both_typed_text_and_a_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed note must not be silently dropped in favour of the reply."""
+
+    async def _role(uid: int, *, fresh: bool = False) -> str | None:
+        return "admin"
+
+    async def _owner() -> int:
+        return 999
+
+    async def _connected(chat_id: int, *, fresh: bool = False) -> bool:
+        return True
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner)
+    monkeypatch.setattr(db.groups_db, "is_connected", _connected)
+
+    msg = _FakeMsg("/tcbroadcast please pin this")
+    msg.reply_to_message = SimpleNamespace(text="original announcement")
+    bot = _FakeBot({})
+    ctx = SimpleNamespace(bot=bot, user_data={})
+
+    asyncio.run(broadcast.cmd_broadcast(_update(msg), ctx))  # type: ignore[arg-type]
+
+    assert bot.sent == []
+    assert msg.status.edits == []
+    assert any("Sending both is refused" in reply for reply in msg.replies)
+
+
 def test_broadcast_total_success_counts_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
