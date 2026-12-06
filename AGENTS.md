@@ -237,6 +237,7 @@ Current stack:
 │   │   ├── migrations.py     Alembic wiring: applies the pending revisions at startup
 │   │   ├── notifications_db.py Durable review-card edit outbox
 │   │   ├── erasure_db.py     Queue a Telegram-account erasure
+│   │   ├── identity_sweep.py Recheck stored accounts and queue deleted ones
 │   │   ├── documents.py      Typed document shapes
 │   │   ├── types.py          Domain primitive types
 │   │   ├── settings_db.py    Per-user locale preferences
@@ -276,11 +277,10 @@ Current stack:
 │   │   ├── mute.py           /tcmute command
 │   │   ├── warns.py          /tcwarn command
 │   │   ├── appeals.py        Appeal flow (/start appeal_<ref> deep link, #appeal)
-│   │   ├── admins.py         Role commands (/tcpromote, /tcsetrole, /tcdemote, /transferowner, …)
+│   │   ├── admins.py         Role commands (/tcpromote, /tcdemote, /transferowner, …)
 │   │   ├── language.py       /language command
 │   │   ├── connect.py        /tcconnect command
 │   │   ├── disconnecting.py  /tcdisconnect and /rmtc commands
-│   │   ├── groups.py         Group management
 │   │   ├── check.py          /check and /checkme commands
 │   │   ├── unban.py          /tcunban command
 │   │   ├── broadcast.py      /tcbroadcast command

@@ -16,7 +16,6 @@ _USAGE_KEYS = (
     "maintenance.repair.usage",
     "maintenance.repair.footer",
     "maintenance.repair.permanent",
-    "maintenance.forget.usage",
 )
 
 

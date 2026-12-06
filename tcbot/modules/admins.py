@@ -73,7 +73,6 @@ def get_help(locale: str | None = None) -> replies.HelpEntry:
                 t("admins.help.roles.body", locale),
             ),
             ("/tcpromote", t("admins.help.promote.body", locale)),
-            ("/tcsetrole", t("admins.help.setrole.body", locale)),
             ("/tcdemote", t("admins.help.demote.body", locale)),
             ("/transferowner", t("admins.help.transferowner.body", locale)),
         ],
@@ -963,7 +962,6 @@ async def on_promo_decision(ctx: Ctx) -> None:
 # ──────────────────────────── Handlers ──────────────────────────── #
 
 _PMT_CMDS = build_prefixed_filters("tcpromote") | build_prefixed_filters("tcp")
-_SETROLE_CMDS = build_prefixed_filters("tcsetrole")
 _DMT_CMDS = build_prefixed_filters("tcdemote") | build_prefixed_filters("tcd")
 _TF_CMDS = build_prefixed_filters("transferowner") | build_prefixed_filters("tfowner")
 _PMTREQ_CMDS = build_prefixed_filters("tcpromoterequests") | build_prefixed_filters(
@@ -975,7 +973,6 @@ _PMTLIST_CMDS = build_prefixed_filters("tcpromotelist") | build_prefixed_filters
 
 __handlers__ = [
     MessageHandler(_PMT_CMDS, cmd_promote),
-    MessageHandler(_SETROLE_CMDS, role_change.cmd_setrole),
     MessageHandler(_DMT_CMDS, cmd_demote),
     MessageHandler(_TF_CMDS, cmd_transfer),
     MessageHandler(_PMTREQ_CMDS, cmd_promote_request),

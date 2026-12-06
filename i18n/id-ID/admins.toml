@@ -10,14 +10,13 @@ overview = "Mempromosikan dan mendemosi staf, mentransfer kepemilikan, dan menge
 [help.commands]
 body = """
 `/tcpromote` `/tcp`
-`/tcsetrole`
 `/tcdemote` `/tcd`
 `/transferowner` `/tfowner`
 `/tcpromoterequests` `/tcreqs`
 `/tcpromotelist` `/tcplist`"""
 
 [help.who]
-body = """*/tcpromote*, */tcsetrole*, */tcdemote*, */tcpromotelist*: Owner dan Admin.
+body = """*/tcpromote*, */tcdemote*, */tcpromotelist*: Owner dan Admin.
 */transferowner*: {perm}
 */tcpromoterequests*: siapa pun (membuat permintaan sendiri ke Owner)."""
 
@@ -45,15 +44,6 @@ Mencabut peran pengguna. Tombol konfirmasi muncul sebelum tindakan dijalankan.
 - Admin hanya bisa mendemosi Developer atau Moderator.
 - Saat pengguna berperan di-ban atau di-kick, perannya dicabut dan mereka diberi tahu lewat DM."""
 
-[help.setrole]
-body = """
-Mengubah peran staf yang sudah ada tanpa mencabutnya. Pemilih hanya menampilkan peran yang boleh kamu berikan, kecuali peran yang sedang dipegang - jadi Admin ke Moderator atau Moderator ke Developer bisa dilakukan.
-
-*Pemakaian:* `/tcsetrole <target>`
-- Owner bisa memindahkan staf antar Admin, Developer, dan Moderator.
-- Admin bisa memindahkan staf antar Developer dan Moderator.
-- Owner tidak pernah bisa menjadi target, dan pengguna yang di-ban tidak bisa memegang peran."""
-
 [help.transferowner]
 body = """
 Mentransfer kepemilikan federasi ke pengguna lain. Owner saat ini turun jadi Admin. Hanya Owner.
@@ -64,7 +54,7 @@ Mentransfer kepemilikan federasi ke pengguna lain. Owner saat ini turun jadi Adm
 body = """
 `/tcpromote @username developer`
 `/tcpromote 123456789` menampilkan menu pilihan peran
-`/tcsetrole @username moderator` mengubah peran yang sudah ada
+`/tcpromote @username moderator` mengubah peran yang sudah ada
 `/tcdemote @username`
 `/transferowner @newowner`
 `/tcpromoterequests` minta promosi ke Admin

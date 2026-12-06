@@ -20,7 +20,6 @@ from tcbot.modules.helper.guards import (
     cancel_owner_mismatch,
     check_callback_executor,
     outranks,
-    require_federation_origin,
 )
 from tcbot.modules.helper.locale import locale_for_update, locale_for_user
 from tcbot.modules.helper.messages import (
@@ -38,11 +37,9 @@ from tcbot.modules.helper.pipelines.promote_request import (
     request_admin,
 )
 from tcbot.modules.helper.rich.edit_msg import answer_ack
-from tcbot.modules.helper.targets import classify_and_load_role, resolve_executor_target
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
-from tcbot.utils.prefixes import parse_cmd_args
 
 log = get_logger(__name__)
 
@@ -359,78 +356,6 @@ async def role_change_prompt(
     )
 
 
-# ───────────────────────── Role-change command ─────────────────────── #
-
-
-@decorators.ratelimiter(decorators.THROTTLE_MODERATION)
-@decorators.staff_only
-@decorators.log_execution
-async def cmd_setrole(ctx: Ctx) -> None:
-    """Open the picker that moves an existing staff member to another tier."""
-    admin = ctx.effective_user
-    msg = ctx.effective_message
-    if admin is None or msg is None or msg.chat is None:
-        return
-    locale = await locale_for_update(ctx)
-    if not await require_federation_origin(
-        msg,
-        chat_id=msg.chat.id,
-        chat_type=msg.chat.type,
-        locale=locale,
-        allow_private=True,
-        log_label="cmd_setrole origin",
-    ):
-        return
-    resolved = await resolve_executor_target(
-        ctx,
-        msg,
-        admin.id,
-        parse_cmd_args(msg.text),
-        ctx.bot,
-        action="promote",
-        locale=locale,
-    )
-    if resolved is None:
-        return
-    executor_role, target_id, target_fname = resolved
-    # * A role change is a demotion for at least one tier, so it needs the
-    # * same protected-identity gate as /tcdemote. Skipping it here offered
-    # * self, bot, Telegram, and Owner targets an otherwise unreachable
-    # * picker even though the mutation callback could still refuse them.
-    classified = await classify_and_load_role(
-        ctx.bot,
-        admin.id,
-        target_id,
-        target_fname,
-        msg,
-        action="demote",
-        locale=locale,
-    )
-    if classified is None:
-        return
-    ident, _ = classified
-    refusal = identity.refuse_message("demote", ident, locale)
-    if refusal is not None:
-        await reply_rich(msg, refusal, log_label="cmd_setrole refusal")
-        return
-    # * The picker callback re-checks this, but showing a role picker for a
-    # * bot is already a dead end. Verified-only; unknown stays allowed.
-    if await identity.is_proven_bot(ctx, target_id, ctx.bot):
-        await reply_rich(
-            msg,
-            t("admins.error.bot_target", locale, plain=True),
-            log_label="cmd_setrole bot-target",
-        )
-        return
-    await role_change_prompt(
-        ctx,
-        executor_role=executor_role,
-        target_id=target_id,
-        target_fname=target_fname,
-        locale=locale,
-    )
-
-
 # ───────────────────────── Role-change callbacks ───────────────────── #
 
 
@@ -471,9 +396,9 @@ async def on_role_change_btn(ctx: Ctx) -> None:
         locale_for_update(ctx),
         db.users_cache.get_first_name(target_id, str(target_id)),
     )
-    # * The callback reaches the same role write as /tcsetrole, so it needs
-    # * that command's proven-bot gate. A bot that already holds a staff role
-    # * is classified by that role, not as a bot, so the identity table alone
+    # * The callback reaches the role write directly, so it needs the
+    # * proven-bot gate. A bot that already holds a staff role is
+    # * classified by that role, not as a bot, so the identity table alone
     # * does not refuse it.
     if await identity.is_proven_bot(ctx, target_id, ctx.bot):
         await cb_error_edit(
@@ -482,8 +407,8 @@ async def on_role_change_btn(ctx: Ctx) -> None:
             log_label="on_role_change_btn bot-target",
         )
         return
-    # * The callback reaches the same role write as /tcsetrole, so it needs
-    # * that command's protected-identity gate. The rank checks inside
+    # * The callback reaches the role write directly, so it needs the
+    # * protected-identity gate. The rank checks inside
     # * change_role_for_staff do not cover the bot, Telegram, or anonymous
     # * admin identities.
     try:

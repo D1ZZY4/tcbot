@@ -53,7 +53,7 @@ class Throttle:
     period: float
 
 
-# * Read-only commands: /help, /stats, /tcgroups, /warns listing.
+# * Read-only commands: /help, /stats, /warns listing.
 THROTTLE_READ = Throttle(limit=8, period=30.0)
 # * Button presses that only open a view.
 THROTTLE_CALLBACK = Throttle(limit=15, period=30.0)

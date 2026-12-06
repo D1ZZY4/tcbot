@@ -262,10 +262,19 @@ def test_schedule_match_checks_the_callable() -> None:
 
     trigger = IntervalTrigger(minutes=5, timezone=sched_mod._SCHEDULER_TIMEZONE)
     job = SimpleNamespace(
-        trigger=trigger, args=(), func=_old, misfire_grace_time=60, coalesce=True
+        trigger=trigger,
+        args=(),
+        func=_old,
+        misfire_grace_time=60,
+        coalesce=True,
+        max_instances=1,
     )
     assert sched_mod._schedule_matches(cast("Any", job), _old, trigger, (), 60) is True
     assert sched_mod._schedule_matches(cast("Any", job), _new, trigger, (), 60) is False
+    # * A stored row that allows overlapping instances is a code change too:
+    # * it must be rewritten once so one tick can never overlap another.
+    job.max_instances = 9
+    assert sched_mod._schedule_matches(cast("Any", job), _old, trigger, (), 60) is False
 
 
 def test_schedules_land_in_the_persistent_job_store(store: _FakeJobStore) -> None:

@@ -9,8 +9,7 @@ overview = "Manage connected groups: clean up inaccessible ones, or leave all gr
 body = """
 `/leaveall` `/exitall` `/tcleave`
 `/cleanup` `/tcclean` `/tcc`
-`/tcrepair` `/tcr`
-`/tcforget` `/tcf`"""
+`/tcrepair` `/tcr`"""
 
 [help.leaveall]
 body = "Makes the bot leave every connected group simultaneously, marks them all as disconnected in the database, and posts a log entry for each group. This is irreversible - each group must be manually reconnected with `/tcconnect`. Use only in emergencies."
@@ -24,20 +23,13 @@ Lists the moderation decisions whose Telegram delivery is still queued, running,
 
 *Usage:* `/tcrepair retry <run_id> [chat_id]`"""
 
-[help.forget]
-body = """
-Queues an erasure request for one Telegram account. The next cleanup sweep anonymises the profile, revokes live roles and moderation actions, and removes the personal rows. The reason is required and recorded in the audit trail.
-
-*Usage:* `/tcforget <user_id> <reason>`"""
-
 [help.examples]
 body = """
 `/cleanup` remove stale or inaccessible groups.
 `/leaveall` emergency withdrawal from all connected groups.
 `/tcrepair` list the enforcement runs that still need attention.
 `/tcrepair retry 42` re-drive every failed group of run 42.
-`/tcrepair retry 42 -1001234567890` re-drive one group of run 42.
-`/tcforget 123456789 inactive account` queue an account erasure."""
+`/tcrepair retry 42 -1001234567890` re-drive one group of run 42."""
 
 # Runtime strings (maintenance.py). All render as rich HTML.
 # Placeholders: counts as pre-formatted code, {detail} prebuilt suffix,
@@ -56,12 +48,6 @@ done = "Cleaned up {n} inaccessible group(s).{detail}"
 # Translator note: {n} is the deactivated count; {detail} is empty or the
 # unverified/skipped notice below. Placeholders are pre-formatted code.
 unverified = " {n} group(s) failed checking and were kept; {skipped} more were skipped while Telegram was unavailable."
-
-[forget]
-usage = "Usage: /tcforget <user_id> <reason>"
-owner = "The current federation owner cannot be erased. Transfer ownership first."
-queued = "Erasure request {request} queued for user {user}. The next cleanup sweep anonymises the account."
-failed = "Could not queue the erasure request. Check the user ID and the logs."
 
 [repair]
 usage = "Usage: /tcrepair or /tcrepair retry <run_id> [chat_id]"

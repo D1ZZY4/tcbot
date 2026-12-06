@@ -1,24 +1,4 @@
-# Groups help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in groups.py; only prose lives here.
-# Mini-markup only: `code` and *bold*, balanced and unnested.
-# Placeholders: {community} = raw community name.
-
-[help]
-overview = "Menampilkan semua grup yang terhubung ke {community}, dengan tampilan detail opsional."
-
-[help.commands]
-body = "`/tcgroups` `/tcg`"
-
-[help.what]
-body = """
-Menampilkan semua grup yang terhubung ke {community}, beserta jumlah total.
-
-Tampilan default hanya nama grup. Ketuk *Rinci* untuk memperluas daftar dan menampilkan ID chat tiap grup di samping namanya. Ketuk *Ringkas* untuk menciutkan lagi."""
-
-[help.examples]
-body = "`/tcgroups` `/tcg`"
-
-# Runtime strings for the group list (groups.py, start.py menu).
+# Runtime strings for the group list (start-menu groups view).
 # [menu] sends plain; [list] renders as rich HTML.
 # Placeholders: {community} raw name, {n} ints. Daftar dirender sebagai tabel
 # rich: satu kolom Grup untuk tampilan biasa, Grup dan ID untuk Details.

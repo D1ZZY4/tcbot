@@ -23,7 +23,7 @@ from tcbot.utils.transport import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
     from pyrogram import Client
     from pyrogram.types import User
@@ -803,6 +803,28 @@ async def resolve_username(username: str) -> tuple[int, str, str | None] | None:
         if fname:
             return user.id, fname, getattr(user, "username", None)
     return None
+
+
+async def deleted_user_ids(user_ids: Sequence[int]) -> set[int]:
+    """Return the ids Telegram reports as deleted accounts for one batch.
+
+    One ``get_users`` call covers the whole batch. The caller must treat a
+    raised error as "nothing verified": an unknown answer must never be
+    read as a live account, and the batch has to be retried later.
+    """
+    c: Client | None = _client
+    if _auth_dead or c is None or not c.is_connected:
+        raise RuntimeError("MTProto client is not connected.")
+    ids = [int(uid) for uid in user_ids if uid > 0]
+    if not ids:
+        return set()
+    async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+        users = await c.get_users(ids)
+    deleted: set[int] = set()
+    for user in users:
+        if getattr(user, "is_deleted", False):
+            deleted.add(int(getattr(user, "id", 0) or 0))
+    return deleted
 
 
 async def is_bot_user(target_id: int) -> bool | None:

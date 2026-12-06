@@ -188,24 +188,3 @@ def groups_menu_btn(
     )
     back = back_button("back_to_start", locale)
     return InlineKeyboardMarkup([[toggle, back]])
-
-
-def tcgroups_btn(*, detailed: bool, locale: str | None = None) -> InlineKeyboardMarkup:
-    """Toggle keyboard for /tcgroups: Simple/Details switch."""
-    label = (
-        t("button.simple", locale, plain=True)
-        if detailed
-        else t("button.details", locale, plain=True)
-    )
-    callback = "groups_simple" if detailed else "groups_details"
-    return InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton(
-                    label,
-                    callback_data=callback,
-                    style=KeyboardButtonStyle.PRIMARY,
-                )
-            ]
-        ]
-    )

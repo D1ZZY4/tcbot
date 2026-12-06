@@ -106,7 +106,7 @@ the matching application version, not a downgrade.
 
 1. Start the bot against the restored database with the same `DB_SCHEMA`.
 2. Confirm `/start` responds in private chat and the main menu renders.
-3. Confirm `/tcgroups` lists the connected groups.
+3. Confirm the connected chats pane in `/tcs` lists the connected groups.
 4. Confirm `/checkme` for the configured Owner shows the Owner role.
 5. Confirm a read-only `/check` and `/tcstats` render without degraded notices.
 6. Confirm the proof and log destinations receive a test action.

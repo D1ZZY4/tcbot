@@ -69,8 +69,8 @@ so no second cleanup write is needed.
 
 ## Changing an existing role
 
-`/tcsetrole` and `/tcpromote <target> <role>` both move a staff
-member between tiers without a remove-then-add gap. They check the federation
+`/tcpromote <target> <role>` moves a staff member between tiers
+without a remove-then-add gap. It checks the federation
 origin and resolve the target with the shared executor-and-target lookup, then
 show a picker containing only the tiers the executor may grant **except** the
 one already held. When a tier is supplied directly, the change is applied at

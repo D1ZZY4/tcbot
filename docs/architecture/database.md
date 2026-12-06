@@ -109,6 +109,7 @@ and functions they need. See [Backup and restore](../operations/backup-and-resto
 | `moderation_delivery_sql.py` | Raw SQL statements owned by moderation delivery. |
 | `notifications_db.py` | Durable review-card edit outbox. |
 | `erasure_db.py` | Queued account erasures. |
+| `identity_sweep.py` | Bounded recheck of stored accounts; queues erasures for deleted Telegram accounts. |
 | `settings_db.py` | Per-user and community default locale preferences; group locale lives in `groups_db.py`. |
 | `pg_cron.py` | Optional pg_cron ownership of database-only jobs. |
 | `scheduler/` | APScheduler wiring and scheduled maintenance jobs. |

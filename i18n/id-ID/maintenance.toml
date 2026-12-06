@@ -9,8 +9,7 @@ overview = "Mengelola grup terhubung: bersihkan yang tidak bisa diakses, atau ke
 body = """
 `/leaveall` `/exitall` `/tcleave`
 `/cleanup` `/tcclean` `/tcc`
-`/tcrepair` `/tcr`
-`/tcforget` `/tcf`"""
+`/tcrepair` `/tcr`"""
 
 [help.leaveall]
 body = "Membuat bot keluar dari semua grup terhubung sekaligus, menandai semuanya terputus di database, dan mengirim entri log per grup. Ini tidak bisa dibatalkan, tiap grup harus dihubungkan ulang manual dengan `/tcconnect`. Pakai hanya dalam darurat."
@@ -24,20 +23,13 @@ Menampilkan keputusan moderasi yang pengirimannya ke Telegram masih queued, runn
 
 *Pemakaian:* `/tcrepair retry <run_id> [chat_id]`"""
 
-[help.forget]
-body = """
-Mengantrekan permintaan penghapusan untuk satu akun Telegram. Sapuan pembersihan berikutnya menganonimkan profil, mencabut role dan tindakan moderasi yang aktif, lalu menghapus baris pribadi. Alasan wajib diisi dan dicatat di audit trail.
-
-*Pemakaian:* `/tcforget <user_id> <alasan>`"""
-
 [help.examples]
 body = """
 `/cleanup` hapus grup basi atau yang tidak bisa diakses.
 `/leaveall` keluar darurat dari semua grup terhubung.
 `/tcrepair` tampilkan run enforcement yang masih butuh perhatian.
 `/tcrepair retry 42` coba ulang semua grup yang gagal pada run 42.
-`/tcrepair retry 42 -1001234567890` coba ulang satu grup pada run 42.
-`/tcforget 123456789 akun tidak aktif` antrekan penghapusan akun."""
+`/tcrepair retry 42 -1001234567890` coba ulang satu grup pada run 42."""
 
 # Runtime strings (maintenance.py). All render as rich HTML.
 # Placeholders: counts as pre-formatted code, {detail} prebuilt suffix,
@@ -56,12 +48,6 @@ done = "Membersihkan {n} grup yang tidak bisa diakses.{detail}"
 # Catatan penerjemah: {n} adalah jumlah yang dinonaktifkan; {detail} kosong
 # atau notifikasi pemeriksaan gagal di bawah. Placeholder sudah berformat kode.
 unverified = " {n} grup gagal diperiksa dan tetap dipertahankan; {skipped} lagi dilewati saat Telegram tidak tersedia."
-
-[forget]
-usage = "Gunakan: /tcforget <user_id> <alasan>"
-owner = "Pemilik federasi saat ini tidak bisa dihapus. Pindahkan kepemilikan terlebih dahulu."
-queued = "Permintaan penghapusan {request} diantrekan untuk user {user}. Sapuan pembersihan berikutnya menganonimkan akun tersebut."
-failed = "Tidak bisa mengantrekan permintaan penghapusan. Periksa user ID dan log."
 
 [repair]
 usage = "Gunakan: /tcrepair atau /tcrepair retry <run_id> [chat_id]"

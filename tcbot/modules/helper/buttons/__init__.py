@@ -52,7 +52,6 @@ from tcbot.modules.helper.buttons.menus import (
     groups_menu_btn,
     main_menu_btn,
     open_pm_btn,
-    tcgroups_btn,
 )
 from tcbot.modules.helper.buttons.nav import nav_row
 from tcbot.modules.helper.buttons.stats import (
@@ -126,5 +125,4 @@ __all__ = [
     "stats_search_panel_btn",
     "stats_search_results_nav_btn",
     "stats_search_row",
-    "tcgroups_btn",
 ]

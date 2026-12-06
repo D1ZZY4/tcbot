@@ -1,24 +1,4 @@
-# Groups help prose: overview plus per-section bodies.
-# Structure (order, labels) stays in groups.py; only prose lives here.
-# Mini-markup only: `code` and *bold*, balanced and unnested.
-# Placeholders: {community} = raw community name.
-
-[help]
-overview = "Lists every group currently connected to {community}, with optional details view."
-
-[help.commands]
-body = "`/tcgroups` `/tcg`"
-
-[help.what]
-body = """
-Lists all groups currently connected to {community}, along with the total count.
-
-The default view shows group names only. Tap *Details* to expand the list and show each group's chat ID alongside its name. Tap *Simple* to collapse back."""
-
-[help.examples]
-body = "`/tcgroups` `/tcg`"
-
-# Runtime strings for the group list (groups.py, start.py menu).
+# Runtime strings for the group list (start-menu groups view).
 # [menu] sends plain; [list] renders as rich HTML.
 # Placeholders: {community} raw name, {n} ints. The list itself renders as a
 # rich table: one Group column in the simple view, Group and ID in Details.

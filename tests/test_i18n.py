@@ -34,7 +34,6 @@ from tcbot.modules import (
     check,
     connect,
     disconnecting,
-    groups,
     kick,
     language,
     maintenance,
@@ -618,7 +617,7 @@ def test_language_list_marks_selected_locale() -> None:
     assert btn.inline_keyboard[0][0].callback_data == "lang:set:user:en-US"
 
 
-# ─────── Help rollout: broadcast/connect/groups ─────── #
+# ─────── Help rollout: broadcast/connect/disconnecting ─────── #
 
 
 def test_broadcasting_help_golden() -> None:
@@ -657,18 +656,6 @@ def test_disconnecting_help_golden() -> None:
         "disconnecting.help.what.body", community=cfg.community_name
     )
     assert sections["Examples"] == t("disconnecting.help.examples.body")
-
-
-def test_groups_help_golden() -> None:
-    assert groups.__help__["overview"] == t(
-        "groups.help.overview", community=cfg.community_name
-    )
-    sections = _module_sections(groups)
-    assert sections["Commands & Aliases"] == t("groups.help.commands.body")
-    assert sections["What it does"] == t(
-        "groups.help.what.body", community=cfg.community_name
-    )
-    assert sections["Examples"] == t("groups.help.examples.body")
 
 
 def test_netspeed_help_golden() -> None:
@@ -959,7 +946,6 @@ def test_get_help_matches_default_import() -> None:
         "check",
         "connect",
         "disconnecting",
-        "groups",
         "kick",
         "language",
         "maintenance",

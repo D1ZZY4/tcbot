@@ -212,7 +212,7 @@ file `tests/test_formatter.py` pins these shapes.
 | `safe_username(username)` | Returns the value only when it matches `^[A-Za-z0-9_]{5,32}$`, otherwise `None`. |
 | `get_by_username(username)` | Exact case-folded username lookup in `telegram_users`, used by the cached-username fallback. |
 | `is_placeholder_name(name)` | True for empty, `User <id>`, or bare numeric names. |
-| `erasure_db.request_erasure(user_id, reason)` | Queues an account erasure by calling the SQL function `request_user_erasure(:user_id, :reason, 'operator')`. |
+| `erasure_db.request_erasure(user_id, reason, source=...)` | Queues an account erasure by calling the SQL function `request_user_erasure(:user_id, :reason, :source)`. The source is `operator` by default; the deleted-account sweep passes `sweep`. |
 
 The erasure function refuses an unknown user and an empty reason in the database
 layer, so callers do not duplicate those rules. A repeat request is allowed:

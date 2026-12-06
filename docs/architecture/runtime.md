@@ -143,6 +143,7 @@ callables.
 | `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. Stable persisted ID; the callable lives in `tcbot/workers/enforcement.py`. |
 | `tcbot.notification_worker` | 5 min | Retry due review-card edits once. The callable lives in `tcbot/workers/review_cards.py`. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
+| `tcbot.deletion_sweep` | 6 h | Re-check one bounded batch of stored identities against Telegram and queue erasures for deleted accounts. |
 | `tcbot.retention_daily` | 24 h | Apply schema retention policies. |
 | `tcbot.stale_cleanup_daily` | 24 h | Drain erasures; table retention is owned by `tcbot.retention_daily`. |
 

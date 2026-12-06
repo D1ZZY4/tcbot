@@ -234,11 +234,10 @@ and reply in parallel. A deactivation failure leaves the bot in the group and
 reports the failure rather than leaving a ghost group that is still active in
 the database.
 
-`/tcgroups` lists active groups through the shared `active_groups()` cache (L1
-30 s, L2 45 s), so toggling detail does not keep a divergent per-user copy. The
-`groups_details` and `groups_simple` callbacks switch views. A failed read shows
-an error and keeps the keyboard so a re-tap retries; it never renders an empty
-list that would claim zero groups.
+Connected groups are listed from the stats connected-chats pane, which reads
+through the shared `active_groups()` cache (L1 30 s, L2 45 s). A failed read
+shows the group-load error instead of an empty list that would claim zero
+groups.
 
 ## Primary group handling
 

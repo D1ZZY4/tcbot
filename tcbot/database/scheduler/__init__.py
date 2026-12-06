@@ -106,6 +106,7 @@ _PROMOTION_EXPIRY_SCHEDULE_ID: str = "tcbot.promotion_expiry_hourly"
 _ENFORCEMENT_WORKER_SCHEDULE_ID: str = "tcbot.enforcement_worker"
 _NOTIFICATION_WORKER_SCHEDULE_ID: str = "tcbot.notification_worker"
 _ERASURE_SCHEDULE_ID: str = "tcbot.erasure_every_10m"
+_DELETION_SWEEP_SCHEDULE_ID: str = "tcbot.deletion_sweep"
 _RETENTION_SCHEDULE_ID: str = "tcbot.retention_daily"
 # * ID of the retired warn-expiry job. It patched the warnings that had no
 # * deadline, which the community schema forbids. The schedule is removed
@@ -689,6 +690,21 @@ def _reconcile_schedules(
     )
     log.info("Scheduled erasure queue: every 10 minutes.")
 
+    # * Stored identities are kept permanently, so a deleted Telegram
+    # * account is only cleaned up when something re-checks it. The sweep
+    # * checks one bounded batch per run against Telegram and queues the
+    # * existing erasure flow for the deleted ones.
+    _ensure_job(
+        scheduler,
+        job_id=_DELETION_SWEEP_SCHEDULE_ID,
+        func=jobs.recheck_deleted_accounts,
+        trigger=IntervalTrigger(hours=6, timezone=_SCHEDULER_TIMEZONE),
+        args=(),
+        misfire_grace_time=21600,
+        stored=stored,
+    )
+    log.info("Scheduled deleted-account recheck: every 6h.")
+
     # * The expiry sweep only queues the per-group revokes. The application
     # * passes the worker entry points in, so the storage layer never imports
     # * the Telegram delivery modules. The callables still have stable module
@@ -762,6 +778,7 @@ def _reconcile_schedules(
     wanted = {
         _PROMOTION_EXPIRY_SCHEDULE_ID,
         _ERASURE_SCHEDULE_ID,
+        _DELETION_SWEEP_SCHEDULE_ID,
         _RETENTION_SCHEDULE_ID,
         _CLEANUP_SCHEDULE_ID,
     }

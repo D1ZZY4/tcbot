@@ -69,7 +69,7 @@ def role_change_btn(
     locale: str | None = None,
     executor_id: int | None = None,
 ) -> InlineKeyboardMarkup:
-    """Role picker for /tcsetrole, excluding the role already held."""
+    """Role picker for an existing staff member, excluding the role held."""
     roles = [r for r in available_roles if r != current_role]
     buttons = [
         InlineKeyboardButton(

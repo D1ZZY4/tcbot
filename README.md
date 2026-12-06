@@ -40,15 +40,14 @@ Run from a checkout with `uv sync --locked`, or use the container image. Non-edi
 | `/tcmute` (alias `/tcm`), `/tcunmute` | Restrict or restore messaging across all groups, optionally timed (`1m`, `15m`, `2h`, `7d`, `1w`, `3mo`, up to `366d`). |
 | `/tcwarn` (alias `/tcw`), `/tcunwarn`, `/warns`, `/resetwarns` | Per-group warnings; hitting the limit triggers an automatic federation ban. |
 | `/check`, `/checkme` | Ban-history lookup for a target or for yourself, with appeal links. |
-| `/tcconnect`, `/tcdisconnect`, `/rmtc`, `/tcgroups` | Connect or remove groups and list the federation roster. |
-| `/tcpromote`, `/tcsetrole`, `/tcdemote`, `/transferowner` | Manage Owner, Admin, Developer, and Moderator roles, including changing an existing role. |
+| `/tcconnect`, `/tcdisconnect`, `/rmtc` | Connect or remove groups; the roster lives in the stats connected-chats pane. |
+| `/tcpromote`, `/tcdemote`, `/transferowner` | Manage Owner, Admin, Developer, and Moderator roles, including changing an existing role. |
 | `/tcstats` | Federation statistics with drill-down views. |
 | `/tcpromoterequests`, `/tcpromotelist` | Submit an Admin promotion request and list the pending ones. |
 | `/help`, `/start` | Topic help and the start menu. |
 | `/language` | Per-user or per-group interface language. |
 | `/leaveall`, `/cleanup` | Owner-only mass leave and staff-only cleanup of dead group records. |
 | `/tcrepair` (alias `/tcr`) | Staff-only list of unsettled enforcement runs and re-drive of their failed groups. |
-| `/tcforget` (alias `/tcf`) | Owner-only account erasure request for the next erasure sweep. |
 | `/tcbroadcast` | Staff-only broadcast to every connected group. |
 | `/ping`, `/speedtest` | Latency check and throughput measurement; `/st full` uses a larger sample. |
 

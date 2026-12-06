@@ -23,13 +23,12 @@ Callback-only panels are listed at the end.
 |---|---|---|---|
 | `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group administrator; event driven | Supergroup or forum only. |
 | `disconnecting.py` | `/tcdisconnect`, `/tcdiscon` | Group creator or federation staff; `/rmtc` is Admin and above only | In-group or numeric chat id. |
-| `groups.py` | `/tcgroups`, `/tcg` | Anyone | Bot DM or group. |
 
 ## Roles
 
 | Module | Commands | Access |
 |---|---|---|
-| `admins.py` | `/tcpromote`, `/tcp`, `/tcsetrole`, `/tcdemote`, `/tcd`, `/tcpromotelist`, `/tcplist` | Staff and Owner. |
+| `admins.py` | `/tcpromote`, `/tcp`, `/tcdemote`, `/tcd`, `/tcpromotelist`, `/tcplist` | Staff and Owner. |
 | `admins.py` | `/tcpromoterequests`, `/tcreqs` | Anyone; opens a self-request to the Owner and refuses callers who already hold a role. |
 | `admins.py` | `/transferowner`, `/tfowner` | Owner only. |
 | `admins.py` | `promo_approve:*`, `promo_reject:*`, `promo_role:*`, `demote_confirm:*` callbacks | Owner for approvals; staff for prompts. |
@@ -52,7 +51,7 @@ Callback-only panels are listed at the end.
 | Module | Commands | Access |
 |---|---|---|
 | `broadcast.py` | `/tcbroadcast`, `/bc` | Staff. |
-| `maintenance.py` | `/leaveall`, `/exitall`, `/tcleave`, `/tcforget`, `/tcf` | Owner only. |
+| `maintenance.py` | `/leaveall`, `/exitall`, `/tcleave` | Owner only. |
 | `maintenance.py` | `/cleanup`, `/tcclean`, `/tcc`, `/tcrepair`, `/tcr` | Staff and Owner. |
 | `netspeed.py` | `/ping`, `/p`, `/speedtest`, `/st` | Owner. |
 

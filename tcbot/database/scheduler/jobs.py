@@ -19,6 +19,9 @@ from tcbot.database.cache import (
 )
 from tcbot.database.connection_options import advisory_scope
 from tcbot.database.engine import run_transaction
+from tcbot.database.identity_sweep import (
+    recheck_deleted_accounts as _recheck_deleted_accounts,
+)
 from tcbot.database.queues_db import expire_stale_requests
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
@@ -193,6 +196,16 @@ async def expire_stale_records() -> None:
         "Stale record cleanup: processed %d erasures.",
         erased,
     )
+
+
+async def recheck_deleted_accounts() -> None:
+    """Re-check stored accounts and queue erasures for deleted ones.
+
+    Defined here so the persisted APScheduler reference points at the
+    scheduler's stable job module; the bounded batch logic is owned by
+    ``identity_sweep``.
+    """
+    await _recheck_deleted_accounts()
 
 
 async def process_erasure_queue() -> None:

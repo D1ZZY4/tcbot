@@ -10,14 +10,13 @@ overview = "Promote and demote staff, transfer ownership, and manage promotion r
 [help.commands]
 body = """
 `/tcpromote` `/tcp`
-`/tcsetrole`
 `/tcdemote` `/tcd`
 `/transferowner` `/tfowner`
 `/tcpromoterequests` `/tcreqs`
 `/tcpromotelist` `/tcplist`"""
 
 [help.who]
-body = """*/tcpromote*, */tcsetrole*, */tcdemote*, */tcpromotelist*: Owner and Admin.
+body = """*/tcpromote*, */tcdemote*, */tcpromotelist*: Owner and Admin.
 */transferowner*: {perm}
 */tcpromoterequests*: anyone (creates a self-request to the Owner)."""
 
@@ -45,15 +44,6 @@ Removes a user's role. A confirmation button is shown before the action executes
 - Admin can demote Developer or Moderator only.
 - When a user with a role is banned or kicked, their role is removed and they are notified by DM."""
 
-[help.setrole]
-body = """
-Changes an existing staff member's role instead of removing it. A picker shows only the tiers you may grant, excluding the one they already hold - so Admin to Moderator or Moderator to Developer works.
-
-*Usage:* `/tcsetrole <target>`
-- Owner can move staff between Admin, Developer, and Moderator.
-- Admin can move staff between Developer and Moderator.
-- The Owner can never be targeted, and a banned user cannot hold a role."""
-
 [help.transferowner]
 body = """
 Transfers federation ownership to another user. The current Owner steps down to Admin. Owner only.
@@ -64,7 +54,7 @@ Transfers federation ownership to another user. The current Owner steps down to 
 body = """
 `/tcpromote @username developer`
 `/tcpromote 123456789` shows the role selection menu
-`/tcsetrole @username moderator` changes an existing role
+`/tcpromote @username moderator` changes an existing role
 `/tcdemote @username`
 `/transferowner @newowner`
 `/tcpromoterequests` request promotion to Admin
