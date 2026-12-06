@@ -153,6 +153,10 @@ async def _sweep_batch_locked() -> int:
     """
     ids, next_cursor = await _read_batch()
     if not ids:
+        # * An exactly-full final batch stored the maximum id as the cursor;
+        # * this empty tail read resets it, or a quiet federation would
+        # * re-scan the empty tail forever and miss newly stored low ids.
+        await engine.run_transaction(lambda sess: _write_cursor(sess, next_cursor))
         return 0
     try:
         owner_id = await users_roles.get_owner_id()
