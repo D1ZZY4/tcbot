@@ -813,6 +813,10 @@ DECLARE
   v_total integer; v_success integer; v_failed integer; v_skipped integer;
   v_pending integer; v_running integer; v_status text; v_finished timestamptz;
 BEGIN
+  -- * Lock the run row before counting: concurrent target settlements each
+  -- * fire this trigger, and without the lock a stale READ COMMITTED
+  -- * snapshot could be written back after a competitor commits.
+  PERFORM 1 FROM %SCHEMA%.moderation_enforcement_runs WHERE id = v_run_id FOR UPDATE;
   SELECT count(*)::integer,
          count(*) FILTER (WHERE status = 'succeeded')::integer,
          count(*) FILTER (WHERE status = 'failed')::integer,

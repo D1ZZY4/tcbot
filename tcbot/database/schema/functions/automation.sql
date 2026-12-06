@@ -598,6 +598,10 @@ DECLARE
   v_attempted integer;
   v_status text;
 BEGIN
+  -- * Lock the run row before counting, as in
+  -- * refresh_moderation_enforcement_run: concurrent settlements must not
+  -- * write stale snapshots back over newer counters.
+  PERFORM 1 FROM %SCHEMA%.automation_runs WHERE id = v_run_id FOR UPDATE;
   SELECT
     COUNT(*)::integer,
     COUNT(*) FILTER (WHERE status = 'completed')::integer,

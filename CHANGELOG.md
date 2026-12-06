@@ -6,7 +6,8 @@ All notable changes to this project are documented here. For workflow details, s
 
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
 must apply Alembic revisions `0029_drop_stale_overloads`,
-`0030_index_active_expiry`, and `0031_drop_blank_reason_check` on the next start.
+`0030_index_active_expiry`, `0031_drop_blank_reason_check`,
+`0032_lock_run_refresh` on the next start.
 
 ### Added
 
@@ -225,6 +226,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **The MTProto lease fences before its TTL, not only after missed beats** (`tcbot/database/mtproto.py`): each refresh is bounded, and the client is parked when the lease age reaches the fence margin. Behavior changes: a database partition can no longer let a peer claim the session while this process still holds a connected client.
 - **A pending proof flush drains before the MTProto client stops** (`tcbot/__main__.py`): shutdown gives proof sessions the bounded drain window first, so a flush that finishes in time can upload its proof and enforce while the client is still connected; the lease is released only after the client disconnects. Behavior changes: a graceful shutdown starts the proof drain before the client stops instead of after it.
 - **A threaded evidence destination is registered as a forum supergroup** (`tcbot/database/groups_db.py`): startup corrects a destination row that revision 0003 pre-registered as a channel, so `PROOFS=chat_id/thread_id` no longer makes the evidence trigger reject every ban. Behavior changes: a threaded proof destination accepts proof uploads.
+- **Delivery counters lock the run row before recomputing** (`tcbot/database/schema/functions/moderation.sql`, `tcbot/database/schema/functions/automation.sql`, `alembic/versions/0032_lock_run_refresh.py`): concurrent target settlements could write a stale counter snapshot back over a competitor's committed counts and strand a finished run in a non-terminal state. The refresh triggers now lock the run row first. Revision `0032_lock_run_refresh` reinstalls the canonical functions on upgraded databases.
+- **Schema functions refuse execution by exposed API roles** (`tcbot/database/schema/policies.sql`, `alembic/versions/0032_lock_run_refresh.py`): the SECURITY DEFINER helpers carried EXECUTE grants for PUBLIC and the hosted API roles by default, so an exposed caller could drive erasure, promotion, and session functions around the application authorization. The policies now revoke those grants on every schema apply and pin the default for later functions.
 
 ### Removed
 

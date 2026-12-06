@@ -85,6 +85,11 @@ root-level `functions.sql` no longer exists. Each file carries a
 function bodies, escape strings, and nested comments.
 The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 40), permissions, and other reference data.
+`policies.sql` also revokes `EXECUTE` on every function in the schema from
+`PUBLIC`, `anon`, and `authenticated` (when those roles exist) and pins the
+same revocation as a default privilege for later functions, so the
+`SECURITY DEFINER` helpers stay reachable only by the application owner and
+the platform `service_role`.
 
 `alembic/versions/` holds numbered revisions; the current head is
 `0031_drop_blank_reason_check`.

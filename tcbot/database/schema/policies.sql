@@ -115,3 +115,44 @@ BEGIN
     END LOOP;
 END;
 $do$;
+
+-- SECURITY DEFINER functions run with the owner's rights, so an EXECUTE
+-- grant to PUBLIC or an exposed API role would let that caller drive
+-- erasure, promotion, scheduler, and MTProto-state functions without the
+-- application authorization in front of them. PostgreSQL grants EXECUTE
+-- to PUBLIC by default, and hosted defaults may grant the API roles too,
+-- so revoke both here (idempotently, on every schema apply) and pin the
+-- default for functions created later. service_role keeps its grant: it
+-- is the platform's bypass role, not an exposed caller.
+DO $do$
+DECLARE
+    v_schema text := btrim('%SCHEMA%', '"');
+    v_roles text := 'PUBLIC';
+    fn record;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        v_roles := v_roles || ', anon';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        v_roles := v_roles || ', authenticated';
+    END IF;
+
+    FOR fn IN
+        SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args
+          FROM pg_proc AS p
+          JOIN pg_namespace AS n ON n.oid = p.pronamespace
+         WHERE n.nspname = v_schema
+    LOOP
+        EXECUTE format(
+            'REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM %s',
+            v_schema, fn.proname, fn.args, v_roles
+        );
+    END LOOP;
+
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I '
+        'REVOKE EXECUTE ON FUNCTIONS FROM %s',
+        CURRENT_USER, v_schema, v_roles
+    );
+END;
+$do$;

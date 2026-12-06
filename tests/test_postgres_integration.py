@@ -335,6 +335,47 @@ async def test_the_migrated_helpers_share_one_transaction_boundary(
     assert counter == 1
 
 
+async def test_schema_functions_are_not_executable_by_exposed_roles(
+    postgres: str,
+) -> None:
+    """SECURITY DEFINER helpers refuse PUBLIC and exposed API roles.
+
+    The schema functions run with the owner rights, so an EXECUTE grant to
+    PUBLIC (the PostgreSQL default) or to ``anon``/``authenticated`` (the
+    hosted-platform default) would let an exposed caller drive erasure,
+    promotion, and MTProto-state functions around the application checks.
+    The policies reapply revokes both on every schema build.
+    """
+    public_grants = await engine_module.fetch_all(
+        text(
+            "SELECT p.proname FROM pg_proc AS p "
+            "JOIN pg_namespace AS n ON n.oid = p.pronamespace, "
+            "aclexplode(p.proacl) AS a "
+            "WHERE n.nspname = current_schema() "
+            "AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'"
+        )
+    )
+    assert public_grants == []
+
+    for role in ("anon", "authenticated"):
+        exists = await engine_module.fetch_value(
+            text("SELECT count(*) FROM pg_roles WHERE rolname = :role").bindparams(
+                role=role
+            )
+        )
+        if not exists:
+            continue
+        granted = await engine_module.fetch_all(
+            text(
+                "SELECT p.proname FROM pg_proc AS p "
+                "JOIN pg_namespace AS n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = current_schema() "
+                "AND has_function_privilege(:role, p.oid, 'EXECUTE')"
+            ).bindparams(role=role)
+        )
+        assert granted == [], f"{role} can execute schema functions: {granted}"
+
+
 def test_the_module_is_marked() -> None:
     """The module carries the postgres marker the CI selects on."""
     assert any(mark.name == "postgres" for mark in pytestmark)

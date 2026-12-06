@@ -163,7 +163,9 @@ stateDiagram-v2
 
 Run status reflects the current target outcomes, not whether a retry deadline is
 due. `_REQUEUE_RUNS` is the single path that reopens a terminal run when one of
-its failed targets reaches its retry deadline.
+its failed targets reaches its retry deadline. The refresh trigger locks the
+run row (`FOR UPDATE`) before counting targets, so concurrent settlements
+serialize and cannot write a stale snapshot back over committed counters.
 
 ```mermaid
 stateDiagram-v2
