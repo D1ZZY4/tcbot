@@ -144,18 +144,22 @@ flowchart TD
     UP --> COMPLETE{proof complete for new ban}
     COMPLETE -->|no| FAIL[edit prompt with proof failure]
     COMPLETE -->|yes| SCOPE[with_primary_groups with primary and origin groups]
+    SCOPE -->|groups fetch failed| GFAIL[edit prompt with groups failure, no decision written]
     SCOPE --> G2[enforcement_refusal again after proof]
     G2 -->|refused| EDIT2[edit prompt with refusal]
     G2 -->|allowed| DEMOTE[demote_before_enforcement]
     DEMOTE --> G3[enforcement_refusal again after demote]
     G3 -->|refused| EDIT3[edit prompt with refusal]
-    G3 -->|allowed| WRITE[_execute_ban_record]
+    G3 -->|allowed| WRITE[execute_ban_record]
 ```
 
 `groups_db.with_primary_groups()` merges connected groups, the configured
 primary group, and the originating group. A ban issued from bot PM has no group
 origin, so the scope is the primary group alone. A failed connected-group fetch
-still leaves the origin group enforced, and the summary carries a scope warning.
+aborts before any decision is written (`banning.groups_fail.body`): the prompt
+is edited with the failure notice and the moderator retries once the database
+recovers, instead of filing a reduced-scope ban that would stay unenforced in
+the other connected groups.
 
 `demote_before_enforcement(trigger="ban")` runs before the decision is written,
 because creating the ban also queues its durable apply run. A protected-role
@@ -232,7 +236,7 @@ forward without creating a new decision. Full detail is in
 
 ## Audit, summary, and appeal handoff
 
-`messages.ban_log()` and `messages.ban_update_log()` build the federation log
+`ban_log()` and `ban_update_log()` in `tcbot/modules/helper/logs/bans.py` build the federation log
 posted to `cfg.logs` through `send_log`. The keyboard carries a proof link and an
 appeal deep link built by `rich.link.appeal_deep_link()`. The moderator's prompt is
 edited in place with the applied, failed, and pending counts from
@@ -275,7 +279,7 @@ new ban and `proof_caption_update` for a re-ban.
 | `on_done_proof` | `ban_proof_handlers.py` | Claim and run the flush from Done. |
 | `_flush_session` | `ban_session.py` | Debounce timer flush owner. |
 | `execute_ban` | `ban_executor.py` | Full enforcement orchestration. |
-| `_execute_ban_record` | `ban_executor.py` | Decision write and federation log. |
+| `execute_ban_record` | `ban_executor.py` | Decision write and federation log. |
 | `on_ban_update_continue` | `ban_confirmation.py` | Re-ban confirmation handler. |
 | `stale_ban_callback` | `ban_confirmation.py` | Prompt freshness guard. |
 | `demote_before_enforcement` | `demote_actions.py` | Best-effort pre-fanout demote. |

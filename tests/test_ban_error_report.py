@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tcbot import database as db
-from tcbot.modules.helper import guards, messages
+from tcbot.modules.helper import guards
 from tcbot.modules.helper.pipelines import ban_executor
 from tcbot.utils.time_and_date import utc_now
 from tcbot.workers import enforcement
@@ -110,7 +110,7 @@ async def test_a_reban_with_a_failed_upload_writes_no_record(
     monkeypatch.setattr(ban_executor, "bot_identity", _identity)
     monkeypatch.setattr(ban_executor, "upload_proof_media", _failed_upload)
     monkeypatch.setattr(ban_executor, "safe_edit_message", _edit)
-    monkeypatch.setattr(ban_executor, "_execute_ban_record", _record)
+    monkeypatch.setattr(ban_executor, "execute_ban_record", _record)
 
     meta = _meta()
     meta["ban_prompt_chat_id"] = -100
@@ -179,7 +179,7 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     monkeypatch.setattr(ban_executor, "bot_identity", _identity)
     monkeypatch.setattr(ban_executor, "upload_proof_media", _upload)
     monkeypatch.setattr(ban_executor, "demote_before_enforcement", _refusal)
-    monkeypatch.setattr(ban_executor, "_execute_ban_record", _record)
+    monkeypatch.setattr(ban_executor, "execute_ban_record", _record)
     monkeypatch.setattr(enforcement, "deliver_queued_run", _none)
     monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
     monkeypatch.setattr(
@@ -187,7 +187,7 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     )
     monkeypatch.setattr(db.moderation_delivery, "delivery_outcome", _outcome)
     monkeypatch.setattr(db.users_cache, "upsert_user", _none)
-    monkeypatch.setattr(messages, "send_text", _none)
+    monkeypatch.setattr(ban_executor, "send_text", _none)
 
     await ban_executor.execute_ban(_Bot(), [], _meta())  # type: ignore[arg-type]
 

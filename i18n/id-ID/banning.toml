@@ -50,6 +50,9 @@ body = "{user} tidak bisa di-ban: catatan ban federasi gagal ditulis ke database
 [proof_fail]
 body = "{user} tidak bisa di-ban: media bukti gagal diunggah sepenuhnya, jadi tidak ada grup yang disentuh. Kirim ulang bukti dan coba lagi dengan /tcban."
 
+[groups_fail]
+body = "{user} tidak bisa di-ban: daftar grup gagal dimuat dari database, jadi tidak ada grup yang disentuh. Cek log lalu coba lagi dengan /tcban setelah database pulih."
+
 [applied]
 empty = "Belum ada grup terhubung yang dikonfigurasi."
 none = "PERINGATAN: ban tidak ditegakkan di grup mana pun ({total}/{total} gagal). Cek hak admin bot di: {sample}{more}"
@@ -57,7 +60,6 @@ partial = "Diterapkan ke {done}/{total} grup ({failed} gagal: {sample}{more})"
 full = "Diterapkan ke {total}/{total} grup."
 progress = "Diterapkan ke {done}/{total} grup sejauh ini ({failed} gagal: {sample}{more}); {pending} masih menunggu pengiriman dan dicoba ulang otomatis."
 progress_clean = "Diterapkan ke {done}/{total} grup sejauh ini; {pending} masih menunggu pengiriman dan dicoba ulang otomatis."
-scope_warn = " PERINGATAN: daftar grup gagal dimuat, jadi sebagian grup mungkin terlewat. Cek log lalu ban ulang manual dengan /tcban bila perlu."
 
 [pm]
 body = "Kamu di-ban dari {community} se-federasi.\nAlasan: {reason}\n\nKamu bisa mengajukan banding lewat tombol di bawah ↴."

@@ -111,8 +111,12 @@ the demote gate reports `owner`, the protected role stops the automatic ban. See
 ## Automatic ban and clearing rules
 
 For a threshold ban, `execute_warn()` gathers `active_groups()` and
-`get_active_ban()`. The origin group joins the scope through
-`with_primary_groups(groups, (cfg.main_group,), chat_id)`. When no ban is active
+`get_active_ban()` before the demote gate. A failed group fetch aborts the
+automatic ban before any demotion or decision write: the warning stays
+recorded, no federation ban is filed, and the reply (`warnings.autoban.groups_fail`,
+with the proof button) directs the moderator to ban manually. The origin group
+joins the scope through `with_primary_groups(groups, (cfg.main_group,), chat_id)`.
+When no ban is active
 it calls `bans_db.create_ban(action_origin="automated", origin_chat_id=chat_id, ...)`
 with the warn proof attached but not required, then posts the log, hands the
 apply run to the enforcement worker, and reads `delivery_outcome()`. The
@@ -169,12 +173,14 @@ filing. See [Persistence](persistence.md) for the case and evidence write path.
 
 ## Logging and edge cases
 
-`messages.warn_log()`, `messages.unwarn_log()`, and `messages.resetwarns_log()`
-build the federation log posts. Threshold notices and issued replies use catalog
+`warn_log()`, `unwarn_log()`, and `resetwarns_log()` in
+`tcbot/modules/helper/logs/moderation.py` build the federation log posts. Threshold notices and issued replies use catalog
 keys. Failures log with the target and chat identifiers.
 
 - A total enforcement failure leaves warnings in place and reports a threshold
   failure notice.
+- A failed group-list load files no automatic ban and removes no role; the
+  moderator is directed to ban manually once the database recovers.
 - A ban delivery still pending is reported as pending, not failed.
 - Expired warnings remain in history but no longer count toward a threshold.
 - The `>=` limit is deliberate: after a total failure the count still equals

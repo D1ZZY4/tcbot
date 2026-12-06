@@ -299,6 +299,45 @@ async def execute_warn(
         # ! CRITICAL: the rank gate sits immediately before the role removal.
         # ! The check after the proof window preceded the warning write and
         # ! the role read; it cannot authorize a demote that lands after them.
+        # * The group list loads before the demote: a failed fetch aborts
+        # * with no ban and no role removal, instead of demoting the target
+        # * for a ban that will never be filed.
+        groups_result, existing_ban = await asyncio.gather(
+            db.groups_db.active_groups(),
+            db.bans_db.get_active_ban(target_id),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((groups_result, existing_ban))
+        groups_fetch_failed = isinstance(groups_result, BaseException)
+        if groups_fetch_failed:
+            # * The failure came back as a gather value, not an active
+            # * exception, so log the object itself instead of using
+            # * log.exception, which would report "NoneType: None".
+            log.error(
+                "Warn threshold ban groups fetch failed for target=%d: %s; "
+                "filing no ban",
+                target_id,
+                groups_result,
+                exc_info=groups_result,
+            )
+            # * Abort before the ban write, like mute and unban: a threshold
+            # * ban filed with a reduced scope would never reach the other
+            # * connected groups. The warning itself stays recorded; the
+            # * reply directs the moderator to ban manually.
+            await reply_rich(
+                msg,
+                t(
+                    "warnings.autoban.groups_fail",
+                    locale,
+                    user=Safe(
+                        identity.display_ref(target_id, target_name, locale=locale)
+                    ),
+                ),
+                log_label="Warn threshold groups-fail",
+                reply_markup=proof_btn,
+            )
+            return
+        groups: list = groups_result
         refusal = await guards.enforcement_refusal(
             admin_id,
             target_id,
@@ -342,25 +381,6 @@ async def execute_warn(
                 reply_markup=proof_btn,
             )
             return
-        groups_result, existing_ban = await asyncio.gather(
-            db.groups_db.active_groups(),
-            db.bans_db.get_active_ban(target_id),
-            return_exceptions=True,
-        )
-        throw_if_cancelled((groups_result, existing_ban))
-        groups_fetch_failed = isinstance(groups_result, BaseException)
-        if groups_fetch_failed:
-            # * The failure came back as a gather value, not an active
-            # * exception, so log the object itself instead of using
-            # * log.exception, which would report "NoneType: None".
-            log.error(
-                "Warn threshold ban groups fetch failed for target=%d: %s; "
-                "enforcing reduced scope",
-                target_id,
-                groups_result,
-                exc_info=groups_result,
-            )
-        groups: list = [] if groups_fetch_failed else groups_result
         already_banned = (
             not isinstance(existing_ban, BaseException) and existing_ban is not None
         )
@@ -523,8 +543,6 @@ async def execute_warn(
             pending=pending,
             transient=transient,
         )
-        if groups_fetch_failed:
-            applied_line += t("warnings.autoban.scope_warn", locale)
         if threshold_trigger == "per_group":
             ban_notice = t(
                 "warnings.autoban.notice_per_group",

@@ -68,7 +68,7 @@ async def _log_display_name(bot: Client, target_id: int, carried: str) -> str:
     return live[0]
 
 
-async def _execute_ban_record(
+async def execute_ban_record(
     bot: Client,
     meta: dict[str, Any],
     *,
@@ -275,7 +275,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         target_locale, existing, resolved_fname = results
         if resolved_fname != target_fname:
             target_fname = resolved_fname
-            # * _execute_ban_record reads the name from the same scope dict;
+            # * execute_ban_record reads the name from the same scope dict;
             # * writing it back keeps the log, the summary, and the cached
             # * profile in agreement about who was banned.
             meta["ban_target_fname"] = target_fname
@@ -347,6 +347,32 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             groups_fetch_failed = True
         else:
             groups_fetch_failed = False
+        if groups_fetch_failed:
+            # * Abort before any decision write, like mute and unban: a ban
+            # * filed with a reduced scope would stay unenforced in every
+            # * other connected group with no durable target to heal it.
+            log.error(
+                "Ban aborted for target=%d: the group list could not be loaded",
+                target_id,
+            )
+            if prompt_msg_id and prompt_chat_id:
+                await safe_edit_message(
+                    bot,
+                    prompt_chat_id,
+                    prompt_msg_id,
+                    t(
+                        "banning.groups_fail.body",
+                        locale,
+                        user=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
+                    ),
+                    reply_markup=None,
+                    log_level="debug",
+                    log_label="Ban groups-fail prompt",
+                    catch_all=True,
+                )
+            return
         # * The origin group joins the scope: a failed connected-group fetch
         # * must not leave the ban unenforced where the moderator issued it.
         # * A ban issued from the bot PM has no group origin, so it never
@@ -437,7 +463,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                     catch_all=True,
                 )
             return
-        log_msg_id, db_ok, ban_id, enforcement_run_id = await _execute_ban_record(
+        log_msg_id, db_ok, ban_id, enforcement_run_id = await execute_ban_record(
             bot,
             meta,
             existing=existing if is_update else None,
@@ -578,8 +604,6 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         pending=pending,
         transient=transient,
     )
-    if groups_fetch_failed:
-        applied_line += t("banning.applied.scope_warn", locale)
     _pm_text = t(
         "banning.pm.body",
         target_locale,
@@ -662,4 +686,4 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         log.warning("Failed to send ban PM to user %d: %s", target_id, pm_result)
 
 
-__all__ = ["_execute_ban_record", "execute_ban"]
+__all__ = ["execute_ban", "execute_ban_record"]
