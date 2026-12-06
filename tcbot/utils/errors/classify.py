@@ -45,6 +45,9 @@ _BENIGN_PATTERNS: tuple[str, ...] = (
     "message_not_modified",  # Kurigram's real RPC code
     "message to edit not found",
     "message_to_edit_not_found",
+    # * An expired edit window is a gone target at the dispatch layer; the
+    # * reporter must agree or it ships as a fresh incident.
+    "message_edit_time_expired",
     "message_id_invalid",
     "message to delete not found",
     "query is too old",
@@ -281,7 +284,10 @@ def _classify(exc: BaseException | None) -> str:
     # * error sends the operator to the wrong service.
     if is_database_error(exc):
         return "[DB] Database Error"
-    if isinstance(exc, OSError):
+    # * Only connection failures are Telegram network errors. Other OSError
+    # * subclasses (PermissionError, FileNotFoundError) are local defects
+    # * and fall through to the code-bug label below.
+    if isinstance(exc, ConnectionError):
         return "[~] Telegram Network Error"
     if is_rpc_error(exc):
         return "[!] Telegram API Error"
@@ -296,7 +302,7 @@ def _classify(exc: BaseException | None) -> str:
         return "[~] Circuit Open"
     if isinstance(exc, asyncio.CancelledError):
         return "[-] Task Cancelled"
-    if isinstance(exc, (ConnectionError, TimeoutError, OSError)) or any(
+    if isinstance(exc, (ConnectionError, TimeoutError)) or any(
         x in mod for x in ("httpx", "aiohttp", "urllib3", "ssl")
     ):
         return "[~] Network / Server Error"
@@ -324,6 +330,8 @@ def classify_message(text: str) -> str:
         return "[~] Polling Conflict"
     if "USERADMININVALID" in normalized:
         return "[!] Telegram Target Admin Refusal"
+    if "CHATWRITEFORBIDDEN" in normalized:
+        return "[!] Telegram Chat Write Forbidden"
     if any(
         marker in normalized
         for marker in ("CHATADMINREQUIRED", "NOTENOUGHRIGHTS", "RIGHTFORBIDDEN")
@@ -335,10 +343,13 @@ def classify_message(text: str) -> str:
             if "postgres" in lowered
             else "[~] Circuit Open"
         )
-    if "postgresql" in lowered or "database" in lowered:
-        return "[DB] Database Error"
+    # * Same order as the exception path: builtin timeout precedes the
+    # * database branch, so "database call timed out" labels identically
+    # * from either evidence source.
     if "timed out" in lowered or "timeout" in lowered:
         return "[~] Async Timeout"
+    if "postgresql" in lowered or "database" in lowered:
+        return "[DB] Database Error"
     return "[?] Unknown"
 
 
