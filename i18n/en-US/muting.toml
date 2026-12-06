@@ -26,14 +26,15 @@ body = """
 title = "Time format"
 body = """
 Place the duration before the reason. Omit a duration to apply a permanent mute.
+The shortest finite mute is 60 seconds; a smaller value is raised to 60 seconds. The longest is 366 days; a longer token is rejected.
 
-- `s` Seconds: `30s` = 30 seconds
+- `s` Seconds: `60s` = 1 minute (minimum)
 - `m` Minutes: `15m` = 15 minutes
 - `h` Hours: `2h` = 2 hours
 - `d` Days: `7d` = 7 days
 - `w` Weeks: `2w` = 2 weeks
 - `mo` Months: `3mo` = 3 months
-- `ye` Years: `2ye` = 2 years"""
+- `ye` Years: `1ye` = 365 days (maximum)"""
 
 [help.examples]
 body = """
@@ -52,6 +53,7 @@ Or reply to a message and run `/tcm`."""
 # ints, {sample} raw group names, {applied} prebuilt applied line.
 
 [note]
+bad_duration = "{user}: the duration {dur} is not usable. Use 60 seconds to 366 days; values below a minute are raised to one minute, and longer values are rejected."
 groups_fail = "{user} could not be muted: the group list could not be loaded from the database, so no groups were touched. Check the logs and retry with /tcmute once the database recovers."
 db_fail = "{user} could not be muted: the mute record could not be written to the database, so no groups were touched. Check the logs and retry with /tcmute once the database recovers."
 no_mute = "{user} has no active federation mute."

@@ -40,7 +40,9 @@ count as a failure, while Kurigram's `Timedout` and `Timeout`, `OSError`, and
 builtin `TimeoutError` do. Cancellation always propagates.
 `gather_bounded()` serves pure database bursts without breaker interaction. Its
 default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at
-five, and leaves at least one connection for an interactive handler.
+five, leaves at least one connection for an interactive handler, and is enforced
+by one process-wide gate per event loop. Both dispatchers create slot tasks in
+bounded chunks and await their cancellation unwind before propagating.
 
 Both breakers use `failure_threshold = 5` and `recovery_timeout = 60` seconds.
 `HALF_OPEN` admits a single probe. A probe that reaches the service closes the
@@ -58,10 +60,14 @@ in UTC, and naive values are assumed UTC before arithmetic. `parse_duration()`
 accepts `s`, `m`, `h`, `d`, `w`, `mo`, and `ye` suffixes with a 366-day cap,
 which stays inside Telegram's finite restriction limit.
 
-`utils/transport.py` owns the two application-level deadlines
-`TELEGRAM_LOOKUP_TIMEOUT = 3.0` and `TELEGRAM_ACTION_TIMEOUT = 20.0`. The
-Kurigram client controls its own HTTP timeouts and connection pool, so those
-values are not tuned here.
+`utils/transport.py` owns the application-level deadlines
+`TELEGRAM_LOOKUP_TIMEOUT = 3.0`, `TELEGRAM_STARTUP_LOOKUP_TIMEOUT = 30.0`, and
+`TELEGRAM_ACTION_TIMEOUT = 20.0`. The startup budget covers the primary-group
+readiness check: Kurigram's `get_chat` resolves the peer through the
+PostgreSQL-backed storage and writes the fetched peer back, so a cold process
+pays two database round trips inside the call. The check retries once before it
+aborts the boot. The Kurigram client controls its own HTTP timeouts and
+connection pool, so those values are not tuned here.
 
 `prefixes.py` builds Kurigram filters for every configured prefix, handles
 longest-prefix-first matching and optional `@botname` suffixes.

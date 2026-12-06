@@ -69,9 +69,9 @@ delivery_failed = "We could not deliver your appeal to the moderation team right
 [instruction]
 title = "{community} Ban Appeal"
 intro = "To submit your appeal, reply with a message starting with `#appeal`, containing:"
-log_item = "- *Log link:* (the link to your ban log from the log channel)"
-clarify_item = "- *Clarification:* (your honest explanation of what happened)"
-agree_item = "- *Agreement:* (your commitment not to repeat the violation)"
+log_item = "*Log link:* (the link to your ban log from the log channel)"
+clarify_item = "*Clarification:* (your honest explanation of what happened)"
+agree_item = "*Agreement:* (your commitment not to repeat the violation)"
 example_label = "*Example:*"
 example_body = """#appeal
 Log link: {log_link}

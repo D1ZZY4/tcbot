@@ -146,8 +146,11 @@ be enforced in one pass. The deadline is checked between rounds of 8; a list
 over the cap is truncated and the remainder is treated as pending. A request
 whose result is not a benign no-op is also pending. Before each target is
 replayed, the shared best-effort demote gate strips an assignable federation
-role, and a target proven to be Owner is skipped. A timed mute with under 30
+role, and a target proven to be Owner is skipped. A timed mute with under 35
 seconds left is skipped as well, because Telegram would apply it permanently.
+A mute for a target with an active ban is also skipped: `channels.editBanned`
+replaces the complete restriction object, so replaying the mute would replace
+the ban with mute-only rights and leave the member in the group.
 All replay enforcement goes through `telegram_actions`, which uses Kurigram's
 wrappers after a target peer is resolvable. A numeric id Telegram cannot address
 is one terminal outcome, not one failed request per replayed decision.

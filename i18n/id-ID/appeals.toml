@@ -69,9 +69,9 @@ delivery_failed = "Bandingmu tidak bisa diteruskan ke tim moderasi sekarang. Cob
 [instruction]
 title = "Banding Ban {community}"
 intro = "Untuk mengajukan banding, balas dengan pesan diawali `#appeal`, berisi:"
-log_item = "- *Tautan log:* (tautan ke log ban dari kanal log)"
-clarify_item = "- *Klarifikasi:* (penjelasan jujur tentang yang terjadi)"
-agree_item = "- *Persetujuan:* (komitmen untuk tidak mengulangi pelanggaran)"
+log_item = "*Tautan log:* (tautan ke log ban dari kanal log)"
+clarify_item = "*Klarifikasi:* (penjelasan jujur tentang yang terjadi)"
+agree_item = "*Persetujuan:* (komitmen untuk tidak mengulangi pelanggaran)"
 example_label = "*Contoh:*"
 example_body = """#appeal
 Tautan log: {log_link}

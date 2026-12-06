@@ -62,6 +62,13 @@ the ban, so a moderator demoted during the demote gate's role write or message
 sends cannot still kick the target. A refusal at the last gate marks the audit
 row failed and leaves no Telegram restriction behind.
 
+Two further fresh reads check for an active federation ban or mute: once before
+the proof upload and again immediately before the Telegram ban. A kick is a ban
+followed by an unban, and Telegram replaces the complete restriction object, so
+kicking a banned or muted target would clear the stronger decision. The refusal
+directs the moderator to `/tcunban` or `/tcunmute`; a failed read refuses as
+well.
+
 ```mermaid
 sequenceDiagram
     participant Flow as execute_kick
@@ -76,6 +83,8 @@ sequenceDiagram
     Flow->>DB: log_kick audit row status completed
     Flow->>Bot: demote_before_enforcement trigger kick
     Flow->>Guard: enforcement_refusal again after demote
+    Flow->>DB: get_active_ban / get_active_mute
+    DB-->>Flow: active decision refused
     Flow->>Bot: ban_member in the current chat
     par rejoin and audit
         Flow->>Bot: unban_member for the kicked user

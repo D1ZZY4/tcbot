@@ -43,3 +43,6 @@ title = "Kick Applied"
 
 [error]
 body = "Couldn't kick {user}. Please check bot permissions and retry."
+active_ban = "Can't kick {user}: they already have an active federation ban, and a kick would lift it in this chat. Use /tcunban instead."
+active_mute = "Can't kick {user}: they already have an active federation mute, and a kick would lift it in this chat. Use /tcunmute instead."
+cross_state_unavailable = "Couldn't kick {user}: the bot could not verify whether a federation ban or mute is active, so no action was taken. Try again once the database recovers."

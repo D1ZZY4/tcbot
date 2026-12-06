@@ -170,8 +170,9 @@ contacts a deployment server. Database-backed tests read
 PostgreSQL group also runs only on the worker that owns the test schema. If you
 set them, point them at disposable services: the PostgreSQL tests rebuild the
 shared `test` schema and disposable `tcbot_*` scratch schemas with
-`DROP SCHEMA ... CASCADE`, and the Redis tests write and delete keys in a
-`-test` namespace. No test targets `public` or `development`. CI supplies
+`DROP SCHEMA ... CASCADE`, and the Redis tests write and delete keys in the
+`test` schema namespace (`tcbot:test:...`). No test targets `public` or
+`development`. CI supplies
 disposable services and runs the PostgreSQL group in a serial step before the
 parallel suite.
 

@@ -40,11 +40,11 @@ flow in the same conversation is ended; stray media is not buffered as proof.
 
 Accepted duration suffixes are `s`, `m`, `h`, `d`, `w`, `mo`, and `ye`. Telegram
 treats a restriction longer than 366 days as indefinite, so the parser rejects
-anything above 366 days; for example `2ye` is refused and, because it stays in
-the reason text, produces a permanent mute rather than a two-year one. Timed
-mutes shorter than 60 seconds are raised to the 60-second floor that Telegram
-needs to apply a finite restriction. Zero duration is rejected instead of
-becoming a permanent mute.
+anything above 366 days; for example `2ye` is refused with an explicit duration
+notice instead of becoming reason text and a permanent mute. Timed mutes
+shorter than 60 seconds are raised to the 60-second floor that Telegram needs
+to apply a finite restriction. Zero duration is rejected instead of becoming a
+permanent mute.
 
 ## Conversation states and callbacks
 
@@ -170,7 +170,10 @@ active ban or mute for those users and queues one bounded apply run per decision
 with idempotency key
 `moderation:{action_id}:connect-replay:{chat_id}:{event}:{type}:v1`. A revoke run
 is cancelled by the worker when `newer_active` is true, so a replayed restriction
-cannot undo a newer decision. See [Connection](connection.md).
+cannot undo a newer decision. The eager replay also skips a mute for a target
+with an active ban, because `channels.editBanned` replaces the complete
+restriction object and the mute would replace the ban. See
+[Connection](connection.md).
 
 ## Database impact
 
@@ -184,16 +187,17 @@ statuses and up to three attempts. See [Persistence](persistence.md).
 
 `messages.mute_log()`, `messages.unmute_log()`, and the proof caption builders
 produce federation log posts. The moderator prompt is edited with a delivery
-summary. Duration display uses `fmt_duration()` from `time_and_date.py`. All
-user-facing text comes from the catalog, and messages are sent through the rich
-transport with no parse mode.
+summary. Duration display uses `fmt_duration()` from `time_and_date.py`; a
+partial unit keeps its remainder so the displayed value never understates the
+stored deadline. All user-facing text comes from the catalog, and messages are
+sent through the rich transport with no parse mode.
 
 - A mute whose deadline passes while its apply run waits is cancelled rather
   than served late.
 - A revoke run with `newer_active` true is cancelled so a replayed restriction
   cannot undo a newer decision.
-- An unparsable or out-of-range duration token remains in the reason and the
-  mute becomes permanent.
+- A duration-shaped token the parser rejects stops the command with a duration
+  notice; it never becomes reason text or a permanent mute.
 - A timed mute that expires needs no row rewrite; the active views read the
   deadline at query time.
 - Self, bot, Telegram, and protected targets are refused; lower staff roles are

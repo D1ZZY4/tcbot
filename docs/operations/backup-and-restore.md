@@ -96,8 +96,11 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0028_remove_broadcast_parse_mode`). The bot applies any pending revisions at
+`0031_drop_blank_reason_check`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
+Revision `0029` has a no-op downgrade: the retired function overloads are not
+recreated. Restoring a database newer than the running code therefore requires
+the matching application version, not a downgrade.
 
 ## Post-restore checks
 

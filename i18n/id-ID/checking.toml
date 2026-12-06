@@ -46,6 +46,7 @@ yes = "Ya"
 no = "Tidak"
 unknown = "Tidak diketahui, coba lagi sebentar"
 not_assigned = "Belum ditetapkan"
+not_recorded = "Tidak tercatat"
 regular = "Pengguna biasa"
 caveat = "Sebagian penghitung gagal dimuat; total di atas mungkin tidak lengkap."
 
@@ -79,6 +80,7 @@ mutes = "Mute ({n})"
 # Footer bersama untuk setiap daftar catatan berhalaman.
 [shared]
 page_footer = "{n} total · halaman {page}/{pages}"
+db_fail = "Riwayat gagal dimuat. Database tidak terjangkau, coba lagi sebentar."
 
 # Label kolom untuk tabel riwayat.
 [table]

@@ -89,7 +89,7 @@ material, not a claim that MTProto grants privileges.
 | Keyboard clear | `edit_message_reply_markup` with empty markup | `messages.EditMessage` with `ReplyInlineMarkup(rows=[])` | bots | the only native primitive used; carries no message content |
 | Delete messages | `Client.delete_messages` | `channels.DeleteMessages` for a supergroup or channel peer, `messages.DeleteMessages` otherwise | users and bots | own messages always; another member's message needs the delete right; bots may delete only messages under 48 hours old |
 | Forward a panel | `Message.forward` | `messages.ForwardMessages` | users and bots | protected-content and privacy rules still apply |
-| Resolve chat or user | `Client.get_chat` (default `force_full=True`), `Client.get_users` | `channels.GetFullChannel` / `users.GetFullUser` / `messages.GetFullChat`, and `users.GetUsers` | users and bots | read-only lookups bounded by the transport timeout |
+| Resolve chat or user | `Client.get_chat` (default `force_full=True`; the startup readiness check asks for the lightweight chat payload), `Client.get_users` | `channels.GetFullChannel` / `users.GetFullUser` / `messages.GetFullChat`, and `users.GetUsers` | users and bots | read-only lookups bounded by the transport timeout |
 | Enumerate members | `Client.get_chat_members` | `channels.GetParticipants` / `messages.GetFullChat` | users and bots | `CHAT_ADMIN_REQUIRED` for `channels.GetParticipants` in a supergroup or channel |
 | Leave a group | `Client.leave_chat` | `channels.LeaveChannel` / `messages.DeleteChatUser(InputUserSelf)` | users and bots | membership rules still apply |
 | Decline a join request | `Client.decline_chat_join_request` | `messages.HideChatJoinRequest(approved=False)` | users and bots | requires the `can_invite_users` administrator right |
@@ -221,6 +221,19 @@ under an active ban as a terminal expected cancellation. `MESSAGE_EDIT_TIME_EXPI
 `BUTTON_USER_PRIVACY_RESTRICTED`, `USER_ADMIN_INVALID`, `CHANNEL_PRIVATE`, and
 `CHANNEL_INVALID` were added to the edit, mention, and permission classifiers.
 No live Telegram RPC was sent for this re-check.
+
+Re-checked on 2026-12-06 against the installed 2.2.28 source. Context7 still
+has no indexed 2.2.28 release for `/kurigram-org/kurigram`; it served v2.2.27
+with a version note. The `/websites/core_telegram_bots_api` query again returned
+changelog fragments instead of the `banChatMember`, `restrictChatMember`, and
+`getChatMember` pages, so the official method pages remain the source for
+rights and errors. The installed `Client.get_chat(force_full=False)` resolves
+the peer first, then calls `channels.GetChannels`, `users.GetUsers`, or
+`messages.GetChats` instead of the full-channel/full-user query; `Chat._parse_chat`
+maps a forum-enabled supergroup to `ChatType.FORUM`. The startup readiness
+check uses that lightweight read with the wider budget, and the generated TL
+layer is still 234 (`pyrogram/raw/all.py`). No live Telegram RPC was sent for
+this re-check.
 
 No live Telegram RPC was sent while producing this record. Capability claims
 come from installed source and official documentation, not from an observed

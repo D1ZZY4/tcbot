@@ -152,7 +152,7 @@ bounds concurrency and integrates the breaker.
 | Item | Value |
 |---|---|
 | `fan_out` default `_MAX_CONCURRENT` | 10 concurrent Telegram calls per call, shared through one process-wide gate per event loop (Telegram allows roughly 30 messages per second globally) |
-| `gather_bounded` | Pure database bursts with no circuit interaction; the default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at five, and leaves one connection free |
+| `gather_bounded` | Pure database bursts with no circuit interaction; the default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at five, leaves one connection free, and is enforced by one process-wide gate per event loop so concurrent bursts share the budget |
 | `telegram` breaker | `failure_threshold = 5`, `recovery_timeout = 60.0` s |
 | `postgres` breaker | `failure_threshold = 5`, `recovery_timeout = 60.0` s |
 | Breaker states | `CLOSED`, `OPEN`, `HALF_OPEN` (one probe in flight) |
@@ -184,11 +184,11 @@ per-group failure data. The breaker's `admission_headroom` property reports how
 many calls a closed circuit can still admit; the enforcement worker sizes its
 claims with it.
 
-`count_transient_errors()`, `transient_groups()`, and `summarize_fanout()` turn
-the result list into operator-facing counts. Benign refusals such as
-`USER_NOT_PARTICIPANT` or `CHAT_NOT_FOUND` count as applied, because there was
-nothing to enforce in that group; only transient failures are reported as
-failed groups. This combination of per-user throttles, bounded concurrency, and
+`count_transient_errors()` turns the result list into operator-facing counts.
+Benign refusals such as `USER_NOT_PARTICIPANT` or `CHAT_NOT_FOUND` are excluded
+because there was nothing to enforce in that group; only transient failures are
+reported as failed groups, and a circuit skip is neither a delivery nor a
+failure. This combination of per-user throttles, bounded concurrency, and
 circuit gating prevents one flood of commands or one stalled Telegram endpoint
 from turning into a retry storm.
 

@@ -43,3 +43,6 @@ title = "Kick Diterapkan"
 
 [error]
 body = "Tidak bisa meng-kick {user}. Cek izin bot lalu coba lagi."
+active_ban = "Tidak bisa meng-kick {user}: pengguna masih punya ban federasi aktif, dan kick akan mencabutnya di chat ini. Gunakan /tcunban."
+active_mute = "Tidak bisa meng-kick {user}: pengguna masih punya mute federasi aktif, dan kick akan mencabutnya di chat ini. Gunakan /tcunmute."
+cross_state_unavailable = "Tidak bisa meng-kick {user}: bot gagal memeriksa apakah ada ban atau mute federasi yang aktif, jadi tidak ada tindakan yang dijalankan. Coba lagi setelah database pulih."

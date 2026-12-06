@@ -341,10 +341,13 @@ hook.
 
 ## Transport tuning
 
-`utils/transport.py` owns the two application-level deadlines
-`TELEGRAM_LOOKUP_TIMEOUT = 3.0` and `TELEGRAM_ACTION_TIMEOUT = 20.0`. Every rich
+`utils/transport.py` owns the application-level deadlines
+`TELEGRAM_LOOKUP_TIMEOUT = 3.0`, `TELEGRAM_STARTUP_LOOKUP_TIMEOUT = 30.0`, and
+`TELEGRAM_ACTION_TIMEOUT = 20.0`. Every rich
 send, reply, edit, forward, keyboard clear, and callback acknowledgement is
 wrapped in `TELEGRAM_ACTION_TIMEOUT`, so a stalled call cannot sit through the
-client's internal retry budget. The Kurigram client owns its HTTP timeouts and
-connection pool. The notification worker wraps its card edit in the same
-deadline.
+client's internal retry budget. `TELEGRAM_LOOKUP_TIMEOUT` bounds a hot-path
+lookup; `TELEGRAM_STARTUP_LOOKUP_TIMEOUT` bounds the primary-group readiness
+check, whose `get_chat` also resolves and stores the peer through PostgreSQL.
+The Kurigram client owns its HTTP timeouts and connection pool. The notification
+worker wraps its card edit in the same deadline.

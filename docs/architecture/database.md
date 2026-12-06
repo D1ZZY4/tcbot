@@ -87,7 +87,7 @@ The seed defines role priorities (owner 100, admin 80, developer 60, moderator
 40), permissions, and other reference data.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0028_remove_broadcast_parse_mode`.
+`0031_drop_blank_reason_check`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at
@@ -113,6 +113,7 @@ and functions they need. See [Backup and restore](../operations/backup-and-resto
 | `pg_cron.py` | Optional pg_cron ownership of database-only jobs. |
 | `scheduler/` | APScheduler wiring and scheduled maintenance jobs. |
 | `mtproto.py`, `mtproto_store.py` | Bot-token MTProto client and its PostgreSQL session store. |
+| `mtproto_harvest.py` | Resumable member harvest slices into the identity cache. |
 
 ## Documents and status vocabulary
 

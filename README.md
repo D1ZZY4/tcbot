@@ -271,7 +271,7 @@ WantedBy=multi-user.target
 The Flask keep-alive server binds to `${BIND_HOST}:${PORT}` (`BIND_HOST` defaults to `0.0.0.0`; the port defaults to `5000` on unset, invalid, or out-of-range values).
 
 - `GET /` returns `OK` for uptime monitors.
-- `GET /health` returns subsystem status (database, Redis, scheduler, circuit breakers, and the `polling` flag) as JSON, with HTTP 503 while a required dependency or the polling loop is degraded.
+- `GET /health` returns subsystem status (database, Redis, scheduler, MTProto, circuit breakers, and the `polling` flag) as JSON, with HTTP 503 while a required dependency or the polling loop is degraded.
 - `GET /metrics` exposes Prometheus metrics when the `observability` extra is installed; it is absent otherwise.
 
 > [!TIP]
@@ -281,7 +281,7 @@ The Flask keep-alive server binds to `${BIND_HOST}:${PORT}` (`BIND_HOST` default
 
 - `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL`, `PROOFS`, `API_ID`, or `API_HASH` errors on startup: the bot fails fast on missing identity, database, evidence, or MTProto settings. Set them in `config.env` or the host secret manager.
 - PostgreSQL connection failures: check the URL, network access, the host firewall, and the credentials.
-- `GET /health` returns 503: the database, scheduler, or a circuit breaker is degraded; read the JSON body to see which one. Redis is reported as `disabled`, `unknown`, `ok`, or `error` but does not change the status code, because the cache is optional.
+- `GET /health` returns 503: the database, scheduler, MTProto session, polling loop, or a circuit breaker is degraded; read the JSON body to see which one. Redis is reported as `disabled`, `unknown`, `ok`, or `error` but does not change the status code, because the cache is optional.
 
 ## Development
 

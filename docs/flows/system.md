@@ -51,9 +51,16 @@ sequenceDiagram
     Main->>DB: connect engine and apply Alembic migrations in a worker thread
     Main->>DB: seed owner and destinations, then prime caches
     Main->>KUR: start client and connect Redis and the bot session
+    Main->>KUR: read MAIN_GROUP with the startup budget and validate it
     Main->>Sched: register expiry retention and reconciliation jobs
     Main->>KUR: enter the idle loop
 ```
+
+The primary-group validation reads `MAIN_GROUP` through `get_chat`, which also
+resolves and stores the peer in the PostgreSQL-backed MTProto storage. It uses
+the wider startup lookup budget and retries once, so a cold peer cache or a
+brief database stall does not abort the boot; a chat Telegram never returns, or
+one that is not a supergroup or forum, still fails it.
 
 Module discovery and the `MODULES_LOAD` and `MODULES_NO_LOAD` filters are
 centralized in `tcbot/modules/__init__.py`. All deployments use the same

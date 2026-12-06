@@ -52,7 +52,8 @@ username wins over a quoted message. `Check.profile()` then runs one
 `gather_bounded` of ten independent reads plus an optional recognition note.
 Per-group warn counts are summed into the federation total so no second query is
 needed. A regular user with no role assignment sees `Not assigned` in the
-assignment rows; `Unknown - retry in a moment` is reserved for a failed role
+assignment rows, a known role without stored assigner or date sees
+`Not recorded`, and `Unknown - retry in a moment` is reserved for a failed role
 read. See [Extraction and user data](extraction-user-data.md).
 
 | Pane | Callback | Renderer |

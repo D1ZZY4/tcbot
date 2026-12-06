@@ -89,9 +89,9 @@ All user-facing formatted messages are rich messages owned by the focused
 modules under `tcbot/modules/helper/rich/`: `formats.py` (headings, centered
 panel titles, text, quotes, highlights, code, footnotes, dividers), `style.py`
 (HTML escaping and bold, italic, underline, strike, spoiler), `list.py` (lists
-and details), `table.py`, `button.py` (every rich button feature and inline-markup
-conversion), `link.py` (links, ID-based mentions, and Telegram URL builders),
-`media.py` (photo, video, slideshow, collage). `block.py` owns payload
+and details), `table.py`, `button.py` (every rich button feature, profile
+mentions, and inline-markup conversion), `link.py` (inline links and Telegram
+URL builders), `media.py` (photo, video, slideshow, collage). `block.py` owns payload
 assembly and converts a rendered multiline
 fragment into rich block markup. `send_msg.py`, `reply_msg.py`, `edit_msg.py`
 and `forward_msg.py` own the send, reply, edit and forward transports. They
@@ -241,7 +241,8 @@ Current stack:
 │   │   ├── types.py          Domain primitive types
 │   │   ├── settings_db.py    Per-user locale preferences
 │   │   ├── mtproto.py        Bot-token MTProto client
-│   │   └── mtproto_store.py  PostgreSQL-backed Kurigram storage
+│   │   ├── mtproto_store.py  PostgreSQL-backed Kurigram storage
+│   │   └── mtproto_harvest.py  Resumable member harvest into the identity cache
 │   ├── modules/              Telegram command modules and handlers
 │   │   ├── helper/           Shared helper code and conversation flows
 │   │   │   ├── pipelines/    Conversation steps, executors, and shared flow helpers
@@ -256,7 +257,7 @@ Current stack:
 │   │   │   ├── extraction/   Target/user extraction helpers
 │   │   │   ├── identity.py   Self/bot/Telegram/Owner/staff classification
 │   │   │   ├── locale.py     Render-locale resolution (per-update locale)
-│   │   │   ├── messages/       Safe edits, channel delivery, and federation log renderers
+│   │   │   ├── messages/       Handler-facing replies, panels, audit builders, and transport re-exports
 │   │   │   │   ├── audit_logs.py    Audit-log builders
 │   │   │   │   ├── panels.py        Shared information and profile panels
 │   │   │   │   └── replies.py       Localized reply functions and HelpEntry shape
@@ -303,7 +304,7 @@ Current stack:
 │       ├── redaction.py       Credential-shape redaction shared by console and reports
 │       ├── tasks.py           Background task lifecycle owner (TaskTracker)
 │       ├── time_and_date.py    Central clock: UTC store/display + measure + durations
-│       ├── transport.py        Shared Telegram lookup timeout budget
+│       ├── transport.py        Shared Telegram lookup and action budgets
 │       └── update_processor.py Per-conversation key and serialization helpers
 ├── docs/                     Developer documentation grouped by category
 ├── about/                     Bundled About source documents (federasi, keanggotaan, klarifikasi)

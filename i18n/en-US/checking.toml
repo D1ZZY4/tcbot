@@ -46,6 +46,7 @@ yes = "Yes"
 no = "No"
 unknown = "Unknown - retry in a moment"
 not_assigned = "Not assigned"
+not_recorded = "Not recorded"
 regular = "Regular user"
 caveat = "Some counters could not be loaded; totals above may be incomplete."
 
@@ -79,6 +80,7 @@ mutes = "Mutes ({n})"
 # Shared footer for every paged record list.
 [shared]
 page_footer = "{n} total · page {page}/{pages}"
+db_fail = "The history could not be loaded. The database is unreachable, try again in a bit."
 
 # Column labels for the history tables.
 [table]

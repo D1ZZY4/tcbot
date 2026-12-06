@@ -68,9 +68,10 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
    Per-handler `ratelimiter()` decorators provide throttling.
 5. `init_shared_subsystems()` connects PostgreSQL, applies migrations, seeds the
    Owner, registers infrastructure destinations, connects Redis, starts the
-   Kurigram session, attaches the error reporter, and caches the bot identity.
-   `_run_polling()` then configures both workers, syncs pg_cron schedules, starts
-   the scheduler, and warms the hot caches.
+   Kurigram session, reads and validates `MAIN_GROUP` with the startup budget,
+   attaches the error reporter, and caches the bot identity. `_run_polling()`
+   then configures both workers, syncs pg_cron schedules, starts the scheduler,
+   and warms the hot caches.
 6. Enter the native long-polling idle loop. There is one transport in every
    environment.
 
@@ -132,7 +133,7 @@ visible work. See [Security](security.md) for the tier and guard contracts.
 | `ban_info.py`, `replies` via `messages/replies.py` | Shared ban details and localized replies. |
 | `pipelines/` | Domain-named modules (`*_executor.py`, `*_conversation.py`, `*_steps.py`, `*_panels.py`, and focused shared modules such as `check_common.py` and `check_events.py`), plus the shared error pipeline (`errors/`). |
 | `buttons/` | Every inline keyboard builder. |
-| `messages/` | Safe edits, channel delivery, panels, replies, and audit-log builders. Import each helper from its defining module. |
+| `messages/` | Handler-facing replies, panels, audit-log builders, and transport re-exports; import each helper from its defining module. |
 | `rich/` | Rich HTML primitives, links and mentions, buttons, block conversion, media, and the send, reply, edit, and forward transports. |
 
 ## Worker package

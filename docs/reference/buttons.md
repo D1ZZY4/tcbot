@@ -187,17 +187,14 @@ appeal; a legacy payload without the suffix falls back to the tapped message id.
 | `stats_main_btn(show_staff, show_users)` | Users first (blue, Owner only), then Roster and Bans, then Chats (blue, staff only) | mixed |
 | `stats_search_row` | `stats_bans_search` | blue |
 | `stats_search_panel_btn` | `stats_search_cancel` | red |
-| `stats_search_results_btn` | Legacy numbered hits; no production caller | mixed |
-| `paged_drill_btn` | Paginated Prev/Next rows, used by `/check` warning drill-downs | mixed |
-| `stats_list_btn` | Legacy numbered grid; no production caller | mixed |
+| `paged_drill_btn` | Numbered detail grid plus Prev/Next, used by the `/check` ban and appeal histories | mixed |
 | `stats_list_nav_btn` | `nav_row` (Prev/Next), optional Search row, Back (green); no numbered buttons | mixed |
 | `stats_search_results_nav_btn` | New Search (blue), Back (green) | mixed |
 
 `stats_list_nav_btn` and `stats_search_results_nav_btn` are the live table
-builders. The numbered builders remain only as exported legacy helpers and for
-their keyboard tests. Item callbacks may carry a stable entity id so a list
-mutation between render and tap cannot show a different record. Legacy
-three-part callbacks still work.
+navigation builders. `paged_drill_btn` remains the numbered detail grid for
+the `/check` ban and appeal histories, while `check_warn_groups_btn` owns the
+warning-group buttons.
 
 ## Menus, help, and language (`menus.py`, `topics.py`, `language.py`)
 

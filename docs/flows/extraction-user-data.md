@@ -117,7 +117,7 @@ sequenceDiagram
     alt Role lookup failed
         Classify-->>Handler: raise, never degrade to user
     else Name is a placeholder
-        Classify->>Classify: prefer cached first_name, else str(target_id)
+        Classify->>Classify: use cached first_name or leave the name empty
     end
     Classify-->>Handler: Identity(kind, id, fname, username, is_bot)
 ```
@@ -126,8 +126,10 @@ The role is read fresh, because the protected-target refusal table is keyed on
 role kind: a cached `"user"` could hide an Owner for a full TTL and let an
 action reach its prompt. A role-lookup failure is raised, never degraded.
 Display names that are placeholders (`is_placeholder_name()`: an empty string,
-`User <id>`, or a bare numeric string) are replaced by the cached name, falling
-back to `str(target_id)`.
+`User <id>`, or a bare numeric string) are replaced by the cached name. When
+neither exists the identity keeps an empty name, and the renderer supplies the
+localized unknown label through `identity.display_label()` or
+`identity.display_ref()`.
 
 `identity.verify_not_bot()` returns `True` (human), `False` (bot), or `None`
 (unknown). It checks a quoted sender first, then one bounded `get_chat_member`
@@ -149,7 +151,7 @@ last_name]` triple; the all-`None` triple is the not-found sentinel.
 | `upsert_user_if_changed(...)` | Compare the full triple against the cached value and skip the DB write when unchanged. Returns whether a write happened. |
 | `harvest_user_identity(...)` | For live `User` objects only. `None` means "absent on Telegram" and is written as `""` so removals propagate. |
 | `ensure_users(sess, *ids)` | Idempotently create identity rows inside the caller's transaction so dependent writes do not fail the foreign key. |
-| `get_user_mention_data(uid)` | `(first_name, username)` through L1 to L2 to DB; converts the sentinel to `str(uid)`. |
+| `get_user_mention_data(uid)` | `(first_name, username)` through L1 to L2 to DB; returns an empty first name for the sentinel so the renderer can choose the localized fallback. |
 | `get_first_name(uid, fallback)` | Same path; returns the caller's fallback for the sentinel. |
 | `get_mention_data_batch(ids)` / `get_first_names_batch(ids)` | One L1 pass, one Redis `MGET` for misses, then one DB `IN` query for the remainder. |
 
@@ -192,6 +194,10 @@ render as text because no button can name them.
 The profile readers return an empty string for an absent or placeholder name;
 callers pass a localized `common.action.unknown_user` label where the message
 has no separate ID field, and audit logs keep the numeric ID in its own row.
+`identity.display_ref()` and `identity.display_label()` are the canonical
+wrappers for that rule: the first renders the mention button, the second a
+plain label for a quote author or an audit field. Both reject a numeric or
+legacy placeholder, so a caller-provided fallback cannot become a nickname.
 The numeric ID remains the identity key; a username is only the durable link
 when available.
 

@@ -26,14 +26,15 @@ body = """
 title = "Format waktu"
 body = """
 Tulis durasi sebelum alasan. Tanpa durasi berarti mute permanen.
+Mute terpendek adalah 60 detik; nilai lebih kecil dinaikkan menjadi 60 detik. Maksimal 366 hari; token yang lebih panjang ditolak.
 
-- `s` Detik: `30s` = 30 detik
+- `s` Detik: `60s` = 1 menit (minimum)
 - `m` Menit: `15m` = 15 menit
 - `h` Jam: `2h` = 2 jam
 - `d` Hari: `7d` = 7 hari
 - `w` Minggu: `2w` = 2 minggu
 - `mo` Bulan: `3mo` = 3 bulan
-- `ye` Tahun: `2ye` = 2 tahun"""
+- `ye` Tahun: `1ye` = 365 hari (maksimum)"""
 
 [help.examples]
 body = """
@@ -52,6 +53,7 @@ Atau balas sebuah pesan lalu jalankan `/tcm`."""
 # ints, {sample} raw group names, {applied} prebuilt applied line.
 
 [note]
+bad_duration = "{user}: durasi {dur} tidak bisa dipakai. Gunakan 60 detik sampai 366 hari; nilai di bawah satu menit dinaikkan menjadi satu menit, dan nilai yang lebih panjang ditolak."
 groups_fail = "{user} tidak bisa di-mute: daftar grup gagal dimuat dari database, jadi tidak ada grup yang disentuh. Cek log lalu coba lagi dengan /tcmute setelah database pulih."
 db_fail = "{user} tidak bisa di-mute: catatan mute gagal ditulis ke database, jadi tidak ada grup yang disentuh. Cek log lalu coba lagi dengan /tcmute setelah database pulih."
 no_mute = "{user} tidak punya mute federasi aktif."

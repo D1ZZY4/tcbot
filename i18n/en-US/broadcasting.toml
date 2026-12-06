@@ -13,9 +13,11 @@ body = "`/tcbroadcast` `/bc`"
 body = """
 Sends a message to every group currently connected to {community}.
 
-You can compose the message in two ways:
+Choose one of two ways to compose the message:
 - Type the message directly after the command. It is sent as a rich message; text is escaped automatically.
 - Reply to an existing message with `/bc` to forward that message to all groups.
+
+Supplying both typed text and a replied message is refused, so a note is never silently dropped.
 
 When the broadcast is complete, the bot shows a summary of how many groups received the message and how many deliveries failed, and posts a log entry to the federation logs channel."""
 
@@ -31,6 +33,7 @@ Or reply to a message and run `/bc` to forward it to all groups."""
 
 [send]
 no_content = "Please provide a message to broadcast, or reply to a message."
+both_content = "Please choose one form: type the message after the command, or reply to a message. Sending both is refused so no text is silently dropped."
 circuit_busy = "Telegram is slowing down right now, so the broadcast was not sent. Please try again in a moment; no group received a partial message."
 sending = "Broadcasting to {n} group(s)..."
 done = "Broadcast sent to {ok} groups. Failed: {failed}."
