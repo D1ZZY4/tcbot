@@ -124,6 +124,10 @@ _run_lock = threading.Lock()
 # * whole measurement.
 _executor: concurrent.futures.ThreadPoolExecutor | None = None
 
+# * Set at shutdown: every phase checks it at its request boundary, so an
+# * active measurement releases the worker instead of holding process exit.
+_shutdown_requested = threading.Event()
+
 
 def _speedtest_executor() -> concurrent.futures.ThreadPoolExecutor:
     """Return the dedicated speed-test worker, creating it on first use."""
@@ -137,7 +141,22 @@ def _speedtest_executor() -> concurrent.futures.ThreadPoolExecutor:
 
 def _cancelled(cancel: threading.Event | None) -> bool:
     """Return True when the run was asked to stop."""
-    return cancel is not None and cancel.is_set()
+    return _shutdown_requested.is_set() or (cancel is not None and cancel.is_set())
+
+
+async def shutdown_speedtest() -> None:
+    """Stop accepting speed-test work and release the dedicated worker.
+
+    The shutdown flag stops an active measurement at its next request
+    boundary; queued futures are cancelled. The executor is shut down
+    without waiting on the loop thread, and process exit joins the worker
+    at that same boundary.
+    """
+    global _executor
+    _shutdown_requested.set()
+    executor, _executor = _executor, None
+    if executor is not None:
+        await asyncio.to_thread(executor.shutdown, wait=False, cancel_futures=True)
 
 
 def _check_cancel(cancel: threading.Event | None) -> None:

@@ -494,6 +494,15 @@ def register_handlers(client: Client) -> None:
     client.add_handler(ErrorHandler(_error_handler))
 
 
+async def _shutdown_speedtest() -> None:
+    """Release the netspeed module's dedicated measurement worker."""
+    # * Deferred import: the module is otherwise loaded by discovery, and
+    # * importing it here keeps a plain shutdown from pulling it in twice.
+    from tcbot.modules import netspeed  # noqa: PLC0415
+
+    await netspeed.shutdown_speedtest()
+
+
 async def _shutdown_step(
     label: str, step: Callable[[], Awaitable[None]]
 ) -> BaseException | None:
@@ -540,6 +549,7 @@ async def _shutdown_subsystems() -> None:
         ("MTProto lease", mtproto_mod.stop),
         ("dispatcher", shutdown_dispatcher),
         ("MTProto park tasks", mtproto_mod.drain_park_tasks),
+        ("speedtest", _shutdown_speedtest),
         ("member cache", _member_cache_tasks.drain),
         ("startup warm-up", _startup_tasks.drain),
         ("Redis mutations", drain_redis_mutations),
