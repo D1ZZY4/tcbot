@@ -62,7 +62,7 @@ try:
         generate_latest,
         CONTENT_TYPE_LATEST,
     )
-except ImportError:
+except Exception:
     _METRICS_RESPONSE = None
 
 if _METRICS_RESPONSE is not None:
@@ -71,7 +71,12 @@ if _METRICS_RESPONSE is not None:
     @_app.route("/metrics")
     def metrics() -> tuple[bytes, int, dict[str, str]]:
         """Expose Prometheus metrics (observability extra only)."""
-        return _generate_latest(), 200, {"Content-Type": _metrics_content_type}
+        try:
+            body = _generate_latest()
+        except Exception as exc:
+            log.debug("Metrics generation failed: %s", exc)
+            return b"", 503, {"Content-Type": _metrics_content_type}
+        return body, 200, {"Content-Type": _metrics_content_type}
 
 
 @_app.route("/")
@@ -110,7 +115,7 @@ def _probe[T](name: str, probe: Callable[[], T], *, fallback: T) -> T:
 
 @_app.route("/health")
 def health() -> tuple[str, int, dict[str, str]]:
-    """Detailed health status as JSON: database, redis, scheduler, timestamp.
+    """Detailed health status as JSON: every core subsystem field plus timestamp.
 
     Returns HTTP 200 when all core subsystems are ready, 503 when degraded.
     The database and scheduler state reflect the last-known connection status
@@ -173,8 +178,8 @@ def health() -> tuple[str, int, dict[str, str]]:
         database="ok" if database_ok else "error",
         redis=redis_status,
         scheduler="ok" if scheduler_ok else "error",
-        circuit_telegram=tg_state.value,
-        circuit_database=db_state.value,
+        circuit_telegram=str(getattr(tg_state, "value", "open")),
+        circuit_database=str(getattr(db_state, "value", "open")),
         polling="ok" if polling_ok else "error",
         mtproto="ok" if mtproto_ok else "error",
         ts=utc_now().isoformat(timespec="seconds"),
@@ -189,6 +194,9 @@ def health() -> tuple[str, int, dict[str, str]]:
 
 # ──────────────────────── Server Execution ──────────────────────── #
 # * Blocking call: must run in a separate thread, never on the event loop.
+_keepalive_started: bool = False
+
+
 def _run() -> None:
     """Start the Flask server with production-safe settings."""
     _app.run(
@@ -208,6 +216,9 @@ def start_keepalive() -> None:
     only surface as a thread traceback while the bot runs on headless
     (no health checks). Fail fast at startup instead.
     """
+    global _keepalive_started
+    if _keepalive_started:
+        raise RuntimeError("Keep-alive server was already started.")
     # * Resolve the bind address first so the probe uses the same address
     # * family Werkzeug will: an AF_INET-only probe would refuse a valid
     # * IPv6 bind host before the server ever starts.
@@ -217,6 +228,8 @@ def start_keepalive() -> None:
         raise RuntimeError(
             f"Keep-alive bind host {cfg.bind_host!r} does not resolve: {exc}"
         ) from exc
+    if not infos:
+        raise RuntimeError(f"Keep-alive bind host {cfg.bind_host!r} does not resolve.")
     family, _type, _proto, _canonname, sockaddr = infos[0]
     probe = socket.socket(family, socket.SOCK_STREAM)
     try:
@@ -235,4 +248,5 @@ def start_keepalive() -> None:
         daemon=True,
     )
     t.start()
+    _keepalive_started = True
     log.info("Keep-alive server started on %s:%d", cfg.bind_host, cfg.port)
