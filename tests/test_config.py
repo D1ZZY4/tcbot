@@ -69,12 +69,13 @@ def test_owned_schemas_are_accepted(
     assert _db_schema_from_env() == schema
 
 
-def test_an_unknown_schema_falls_back_to_public(
+def test_an_unknown_schema_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A misspelled schema must never create a fourth schema at startup."""
+    """A misspelled schema must never silently select the deployment schema."""
     monkeypatch.setenv("DB_SCHEMA", "publik")
-    assert _db_schema_from_env() == "public"
+    with pytest.raises(ValueError, match="Invalid DB_SCHEMA"):
+        _db_schema_from_env()
 
 
 def test_is_primary_group_matches_negative_group_ids(

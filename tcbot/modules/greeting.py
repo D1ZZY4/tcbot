@@ -17,7 +17,7 @@ from pyrogram.types import Chat, Message, User
 from tcbot import cfg, telegram_actions
 from tcbot import database as db
 from tcbot.database.types import as_int
-from tcbot.modules.helper import buttons, decorators
+from tcbot.modules.helper import buttons, decorators, identity
 from tcbot.modules.helper.context import Ctx, bot_identity, chat_id_of, display_name
 from tcbot.modules.helper.handlers import (
     ChatJoinRequestHandler,
@@ -37,33 +37,37 @@ from tcbot.modules.helper.messages import (
     send_text,
 )
 from tcbot.modules.helper.pipelines.demote_actions import demote_before_enforcement
+from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.dispatch import (
     is_benign_telegram_error,
     is_permanent_telegram_error,
     throw_if_cancelled,
 )
-from tcbot.utils.i18n import Safe, code, t, user_ref
+from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 from tcbot.workers.enforcement import report_join_enforcement_failure
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from tcbot.database.documents import ActiveMuteDoc, BanDoc
 
 log = get_logger(__name__)
 
-# * Upper bound for concurrent per-member join handling (batch invite-link
-# * joins). Each member costs one harvest write plus ban/mute reads and a
-# * Telegram enforcement call; unbounded gather() on a large batch would
-# * spike database pool pressure (default pool max 10) and Telegram burst traffic.
-# * Matches the fan_out Telegram cap; members beyond the bound wait.
+# * Each concurrent join costs one harvest write, ban/mute reads, and a
+# * Telegram call; the bound matches the process-wide fan-out cap.
 _MAX_CONCURRENT_JOINS: int = 10
 
-# * One global bound for ALL concurrent join updates (not per-ctx): the
-# * ctx processor runs different conversations in parallel, so each
-# * new-member callback would otherwise get its own Semaphore(10), making
-# * the effective Telegram+database concurrency N*10 with no ceiling.
+# * One process-wide bound: a per-ctx semaphore would multiply the ceiling
+# * by the number of concurrent conversations.
 _join_sem = asyncio.Semaphore(_MAX_CONCURRENT_JOINS)
+
+
+def _member_ref(member: User, locale: str) -> str:
+    return identity.display_ref(
+        member.id, display_name(member), member.username, locale
+    )
 
 
 async def _queue_join_repair(
@@ -150,9 +154,9 @@ async def _send_join_ban_notices(
     group_text = t(
         "greeting.notice.banned_group",
         locale,
-        user=Safe(user_ref(member.id, display_name(member), member.username)),
+        user=Safe(_member_ref(member, locale)),
         uid=Safe(code(str(member.id))),
-        first=display_name(member),
+        first=identity.display_label(display_name(member), locale),
         last=member.last_name or "-",
         username=f"@{member.username}" if member.username else "-",
         ban=Safe(code(ban_id)) if ban_id else "-",
@@ -200,35 +204,31 @@ async def _send_join_ban_notices(
         )
 
 
-async def _ban_state_with_retry(user_id: int) -> BanDoc | None:
-    """Read the active ban once, then retry once after a brief pause.
+async def _state_with_retry[T](fetch: Callable[[int], Awaitable[T]], user_id: int) -> T:
+    """Read join-enforcement state once, then retry once after a brief pause.
 
-    A single transient pool or circuit failure must not decide moderation.
-    The retry is bounded so a join handler never blocks on a dead database.
+    Bounded so a join handler never blocks on a dead database; an open
+    circuit already proved the store unreachable, so it is not retried.
     """
     try:
-        return await db.bans_db.get_active_ban(user_id)
+        return await fetch(user_id)
     except asyncio.CancelledError:
+        raise
+    except CircuitOpenError:
         raise
     except Exception:
         await asyncio.sleep(0.1)
-        return await db.bans_db.get_active_ban(user_id)
+        return await fetch(user_id)
+
+
+async def _ban_state_with_retry(user_id: int) -> BanDoc | None:
+    """Read the active ban with one bounded retry."""
+    return await _state_with_retry(db.bans_db.get_active_ban, user_id)
 
 
 async def _mute_state_with_retry(user_id: int) -> ActiveMuteDoc | None:
-    """Read the active mute once, then retry once after a brief pause.
-
-    A transient pool or circuit failure must not silently restore full
-    posting rights to a muted member during a join. Mirrors the ban read so
-    both join-time enforcement paths tolerate the same short outage.
-    """
-    try:
-        return await db.mutes_db.get_active_mute(user_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        await asyncio.sleep(0.1)
-        return await db.mutes_db.get_active_mute(user_id)
+    """Read the active mute with one bounded retry."""
+    return await _state_with_retry(db.mutes_db.get_active_mute, user_id)
 
 
 _REPAIR_REASON: str = "Fail-closed removal: rejoin could not be delivered"
@@ -549,7 +549,7 @@ async def _handle_member(
             t(
                 "greeting.welcome.body",
                 locale,
-                user=Safe(user_ref(member.id, display_name(member), member.username)),
+                user=Safe(_member_ref(member, locale)),
                 community=cfg.community_name,
             ),
             log_label=f"Welcome for uid={member.id}",
@@ -902,12 +902,13 @@ async def on_left_member(ctx: Ctx) -> None:
 
     member = msg.left_chat_member
     if member and not member.is_bot:
+        locale = await locale_for_update(ctx)
         await reply_rich(
             msg,
             t(
                 "greeting.left.body",
-                await locale_for_update(ctx),
-                user=Safe(user_ref(member.id, display_name(member), member.username)),
+                locale,
+                user=Safe(_member_ref(member, locale)),
             ),
             log_label="left-member",
         )
@@ -980,13 +981,15 @@ async def on_chat_migration(ctx: Ctx) -> None:
 # and bot-removed/kicked (federation group auto-deactivation). No second
 # ChatMemberHandler is registered here to avoid Kurigram group-0 shadowing.
 
-_MIGRATE_FILTER = filters.create(
-    lambda _, __, ctx: bool(
+
+async def _migrate_check(_: object, __: object, ctx: object) -> bool:
+    return bool(
         getattr(ctx, "migrate_to_chat_id", None)
         or getattr(ctx, "migrate_from_chat_id", None)
-    ),
-    name="Migrate",
-)
+    )
+
+
+_MIGRATE_FILTER = filters.create(_migrate_check, name="Migrate")
 
 __handlers__ = [
     ChatJoinRequestHandler(on_join_request),

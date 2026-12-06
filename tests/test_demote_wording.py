@@ -21,7 +21,6 @@ from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import guards
 from tcbot.modules.helper.pipelines import warn_executor
-from tcbot.modules.helper.pipelines.demote_actions import Demote
 from tcbot.utils.i18n import available_locales, load_catalog, t
 
 
@@ -74,7 +73,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return cfg.warn_limit
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:
-        return "admin"
+        return "owner" if user_id == 1 else "admin"
 
     async def _locale(update: Any) -> str:
         return "en-US"
@@ -83,14 +82,14 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         bot: Any,
         target_id: int,
         target_fname: str,
-        target_role: str,
-        executor_id: int,
-        executor_fname: str,
         *,
         trigger: str | None = None,
-    ) -> bool:
+        executor_id: int | None = None,
+        executor_fname: str | None = None,
+    ) -> str:
+        _ = (executor_id, executor_fname)
         record["triggers"].append(trigger)
-        return True
+        return "admin"
 
     async def _reply(msg: Any, text: str, **kwargs: Any) -> None:
         record["replies"].append(text)
@@ -100,7 +99,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
     monkeypatch.setattr(warn_executor, "reply_rich", _reply)
-    monkeypatch.setattr(Demote, "execute", staticmethod(_fake_demote))
+    monkeypatch.setattr(warn_executor, "demote_before_enforcement", _fake_demote)
     return record
 
 

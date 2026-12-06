@@ -33,7 +33,12 @@ from tcbot.modules.helper.pipelines.demote_actions import Demote
 from tcbot.modules.helper.pipelines.promote_decision import execute_promo_decision
 from tcbot.modules.helper.pipelines.promote_steps import Promote
 from tcbot.modules.helper.pipelines.transfer_owner import execute_transfer
-from tcbot.modules.helper.targets import classify_and_load_role, resolve_executor_target
+from tcbot.modules.helper.rich.edit_msg import answer_ack
+from tcbot.modules.helper.targets import (
+    classify_and_load_role,
+    refuse_unverified_explicit_token,
+    resolve_executor_target,
+)
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, t
 from tcbot.utils.logger import get_logger
@@ -133,6 +138,10 @@ async def cmd_promote(ctx: Ctx) -> None:
     if resolved is None:
         return
     executor_role, target_id, target_fname = resolved
+    if has_explicit_target and await refuse_unverified_explicit_token(
+        msg, args[0], target_id, locale=locale, action="promote"
+    ):
+        return
     remaining_args = args[1:] if has_explicit_target else args
     role_arg = remaining_args[0].lower() if remaining_args else ""
     role = db.users_roles.ROLE_ALIASES.get(role_arg)
@@ -248,22 +257,22 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
     if q is None:
         return
     if q.data is None:
-        await q.answer()
+        await answer_ack(q)
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     locale = await locale_for_update(ctx)
     args = callback_args_optional(q, 3)
     if args is None:
-        await q.answer()
+        await answer_ack(q)
         return
     role, target_id_str = args[0], args[1]
     try:
         target_id = int(target_id_str)
     except ValueError:
-        await q.answer()
+        await answer_ack(q)
         return
     if await action_owner_mismatch(q, ctx, min_parts=3):
         return
@@ -389,7 +398,7 @@ async def on_promote_role_cancel(ctx: Ctx) -> None:
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     if await check_callback_executor(ctx, q, admin) is None:
         return
@@ -511,20 +520,20 @@ async def on_demote_confirm(ctx: Ctx) -> None:
     if q is None:
         return
     if q.data is None:
-        await q.answer()
+        await answer_ack(q)
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     args = callback_args_optional(q, 2)
     if args is None:
-        await q.answer()
+        await answer_ack(q)
         return
     try:
         target_id = int(args[0])
     except ValueError:
-        await q.answer()
+        await answer_ack(q)
         return
     locale = await locale_for_update(ctx)
     if await action_owner_mismatch(q, ctx, min_parts=2):
@@ -705,7 +714,7 @@ async def on_demote_cancel(ctx: Ctx) -> None:
         return
     admin = ctx.effective_user
     if admin is None:
-        await q.answer()
+        await answer_ack(q)
         return
     if await check_callback_executor(ctx, q, admin) is None:
         return
@@ -851,13 +860,17 @@ async def cmd_promote_list(ctx: Ctx) -> None:
     msg = ctx.effective_message
     if msg is None:
         return
-    locale = await locale_for_update(ctx)
-    pending_r, total_r = await asyncio.gather(
+    # * The render locale and the backlog reads are independent.
+    locale_r, pending_r, total_r = await asyncio.gather(
+        locale_for_update(ctx),
         db.queues_db.all_pending(),
         db.queues_db.pending_count(),
         return_exceptions=True,
     )
-    throw_if_cancelled((pending_r, total_r))
+    throw_if_cancelled((locale_r, pending_r, total_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
     if isinstance(pending_r, BaseException) or isinstance(total_r, BaseException):
         log.warning(
             "all_pending/pending_count failed during promote_list: %s / %s",

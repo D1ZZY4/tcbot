@@ -105,6 +105,10 @@ def test_display_width_counts_wide_and_zero_width_characters() -> None:
     assert display_width("漢字") == 4
     assert display_width("e\u0301") == 1
     assert display_width("a\u200db") == 2
+    # * A joined emoji is one two-column glyph, not one per code point.
+    assert display_width("👨\u200d👩\u200d👧") == 2
+    assert display_width("👍🏽") == 2
+    assert display_width("1\ufe0f\u20e3") == 1
 
 
 def test_truncate_keeps_short_text_and_marks_a_cut() -> None:
@@ -112,6 +116,12 @@ def test_truncate_keeps_short_text_and_marks_a_cut() -> None:
     assert truncate("abcdef", 5) == "ab..."
     assert truncate("漢字漢字", 6) == "漢..."
     assert truncate("abcdef", 2) == ".."
+
+
+def test_truncate_never_splits_a_grapheme_cluster() -> None:
+    family = "👨\u200d👩\u200d👧"
+    assert truncate(family * 3, 5) == f"{family}..."
+    assert truncate("e\u0301" * 5, 4) == "e\u0301..."
 
 
 def test_truncate_rejects_a_non_positive_limit() -> None:
@@ -360,6 +370,12 @@ def test_rich_values_follow_kurigram_constraints() -> None:
         rich_media.slideshow([("m0", "thinking")])
     with pytest.raises(ValueError):
         time_tag(1, "bad", "label")
+    # * Format letters are a set, not a fixed order, and an empty one is invalid.
+    for fmt in ("r", "td", "Dd", "Tt", "wDT"):
+        assert f'format="{fmt}"' in time_tag(1, fmt, "label")
+    for fmt in ("", "rr", "wr", "x"):
+        with pytest.raises(ValueError):
+            time_tag(1, fmt, "label")
     assert ordered_list(["x"], marker="bad") == "<ol><li>x</li></ol>"
 
 

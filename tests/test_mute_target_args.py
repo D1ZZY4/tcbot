@@ -30,8 +30,10 @@ class _Message:
             from_user=SimpleNamespace(id=42, username="alice")
         )
         self._first_token = first_token
+        self.replies: list[str] = []
 
-    async def reply_text(self, *args: Any, **kwargs: Any) -> object:
+    async def reply_text(self, text: str, *args: Any, **kwargs: Any) -> object:
+        self.replies.append(text)
         return SimpleNamespace(id=7, message_id=7)
 
 
@@ -83,3 +85,41 @@ def test_a_restated_reply_target_does_not_hide_the_duration(
 
     assert scope["mute_duration"] == timedelta(minutes=10)
     assert scope["mute_reason"] == "spam"
+
+
+def test_a_duration_past_the_cap_is_rejected_before_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rejected duration must not become reason text and a permanent mute."""
+    msg = _Message("2ye")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+        effective_chat=msg.chat,
+    )
+    ctx = SimpleNamespace(user_data={})
+    target = ModTarget(
+        msg=msg,  # type: ignore[arg-type]
+        admin=SimpleNamespace(id=1, first_name="Admin"),  # type: ignore[arg-type]
+        locale="en-US",
+        target_id=42,
+        target_name="Target",
+        has_explicit_target=True,
+        args=["42", "2ye", "spam"],
+        ident=Identity("user", 42, "Target", "alice"),
+    )
+
+    async def _resolve(*args: Any, **kwargs: Any) -> ModTarget:
+        return target
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        return "moderator"
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(mute.targets, "resolve_mod_target", _resolve)
+
+    result = asyncio.run(inspect.unwrap(mute.cmd_mute)(update, ctx))
+
+    assert result == mute.ConversationHandler.END
+    assert any("not usable" in reply for reply in msg.replies)
+    assert not ctx.user_data

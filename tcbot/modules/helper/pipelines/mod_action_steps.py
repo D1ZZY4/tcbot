@@ -34,6 +34,7 @@ from tcbot.modules.helper.messages import (
     send_text,
 )
 from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER, BuildProof
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert
 from tcbot.modules.helper.scope import (
     callback_is_current,
     clear_flow_scope,
@@ -177,6 +178,10 @@ class _FlowBase:
         self._prompt_chat_key = f"{action}_prompt_chat"
         self._prompt_id_key = f"{action}_prompt_id"
         self._exec_key = f"{action}_executing"
+        # * Explicit stage marker. Flattened registration makes every state
+        # * handler see every update, so handlers must refuse work from the
+        # * wrong stage instead of relying on registration order.
+        self._step_key = f"{action}_step"
 
     def _get_target(self, scope: dict[str, Any], locale: str | None) -> str:
         raw: str = (
@@ -253,6 +258,7 @@ class _FlowBase:
 
     async def _show_proof_prompt(self, ctx: Ctx, prompt_txt: str) -> int:
         """Render the proof prompt and enter the proof state."""
+        flow_scope(ctx)[self._step_key] = "proof"
         locale = await locale_for_update(ctx)
         if not await self._edit_prompt(ctx, prompt_txt, self.proof.keyboard(locale)):
             self._clear_scope(ctx)
@@ -290,7 +296,7 @@ class _FlowBase:
         if tap_user is None or tap_msg is None:
             if q is not None:
                 try:
-                    await q.answer()
+                    await answer_ack(q)
                 except Exception as exc:
                     log.debug("%s recheck q.answer failed: %s", self.action, exc)
             return False
@@ -300,7 +306,7 @@ class _FlowBase:
             return True
         if q is not None:
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("%s recheck q.answer failed: %s", self.action, exc)
         self._clear_scope(ctx)
@@ -316,7 +322,7 @@ class _FlowBase:
         self._clear_scope(ctx)
         locale = await locale_for_update(ctx)
         results = await asyncio.gather(
-            q.answer(),
+            answer_ack(q),
             safe_edit_cb(
                 q,
                 t("reason.cancel.body", locale, action=self.action, plain=True),
@@ -366,8 +372,23 @@ class _ProofStepMixin(_FlowBase):
             # * moderation flow is active. Let the owning handler see it
             # * instead of buffering it as proof for a future action.
             raise ContinuePropagation()
+        if scope.get(self._step_key) != "proof":
+            # * Media during the reason stage belongs to the reason
+            # * handlers, which reject it there instead of looking like proof.
+            raise ContinuePropagation()
         if scope.get(self._exec_key):
-            return ConversationHandler.END
+            # * Execution already claimed its proof set. Say so instead of
+            # * silently consuming media the moderator believes is included.
+            await reply_rich(
+                msg,
+                t(
+                    "proof.closed.body",
+                    await locale_for_update(ctx),
+                    plain=True,
+                ),
+                log_label=f"{self.action} proof-closed",
+            )
+            return WAITING_PROOF
         if msg.photo or msg.video or msg.animation or msg.document:
             existing: list = scope.get(self._proof_msgs_key, [])
             scope[self._proof_msgs_key] = [*existing, msg]
@@ -382,25 +403,27 @@ class _ProofStepMixin(_FlowBase):
             await self._ignore_stale_callback(ctx)
             return None
         scope = flow_scope(ctx)
+        if scope.get(self._step_key) != "proof":
+            raise ContinuePropagation()
         locale = await locale_for_update(ctx)
         msgs: list = scope.get(self._proof_msgs_key, [])
         if not msgs:
             try:
-                await q.answer(
+                await answer_alert(
+                    q,
                     t(
                         "proof.empty.body",
                         locale,
                         done=t("button.done", locale, plain=True),
                         plain=True,
                     ),
-                    show_alert=True,
                 )
             except Exception as exc:
                 log.debug("%s done-proof empty answer failed: %s", self.action, exc)
             return WAITING_PROOF
         if scope.get(self._exec_key):
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("%s done-proof dup q.answer failed: %s", self.action, exc)
             return ConversationHandler.END
@@ -414,7 +437,7 @@ class _ProofStepMixin(_FlowBase):
             scope.pop(self._exec_key, None)
             return ConversationHandler.END
         try:
-            await q.answer()
+            await answer_ack(q)
         except Exception as exc:
             log.debug("%s done-proof q.answer failed: %s", self.action, exc)
         try:
@@ -438,9 +461,11 @@ class _ProofStepMixin(_FlowBase):
             await self._ignore_stale_callback(ctx)
             return None
         scope = flow_scope(ctx)
+        if scope.get(self._step_key) != "proof":
+            raise ContinuePropagation()
         if scope.get(self._exec_key):
             try:
-                await q.answer()
+                await answer_ack(q)
             except Exception as exc:
                 log.debug("%s skip-proof dup q.answer failed: %s", self.action, exc)
             return ConversationHandler.END
@@ -451,12 +476,18 @@ class _ProofStepMixin(_FlowBase):
         if not await self._recheck_tapper(ctx):
             scope.pop(self._exec_key, None)
             return ConversationHandler.END
-        qa_result, exec_result = await asyncio.gather(
-            q.answer(),
-            self.executor(ctx),
-            return_exceptions=True,
-        )
-        throw_if_cancelled((qa_result, exec_result))
+        try:
+            qa_result, exec_result = await asyncio.gather(
+                answer_ack(q),
+                self.executor(ctx),
+                return_exceptions=True,
+            )
+            throw_if_cancelled((qa_result, exec_result))
+        except BaseException:
+            # * A cancelled Skip must not wedge the flow with its executing
+            # * flag still set; clear the scope like the Done path does.
+            self._clear_scope(ctx)
+            raise
         if isinstance(qa_result, BaseException):
             log.debug("%s skip-proof q.answer failed: %s", self.action, qa_result)
         if isinstance(exec_result, BaseException):
@@ -474,6 +505,8 @@ class _ProofStepMixin(_FlowBase):
         if not flow_scope(ctx).get(f"{self.action}_target_id"):
             # * All state handlers are registered flat, so this catch-all must
             # * not consume a message that belongs to another active flow.
+            raise ContinuePropagation()
+        if flow_scope(ctx).get(self._step_key) != "proof":
             raise ContinuePropagation()
         if ctx.effective_message:
             locale = await locale_for_update(ctx)
@@ -508,6 +541,10 @@ class _ReasonStepMixin(_FlowBase):
             # * This state handler is registered with every other handler.
             # * Without an active flow it must let another module's text
             # * handler see the update instead of capturing a reason.
+            raise ContinuePropagation()
+        if scope.get(self._step_key) == "proof":
+            # * Text during proof collection belongs to the proof handlers;
+            # * accepting it here would silently overwrite the reason.
             raise ContinuePropagation()
         if not await self._recheck_tapper(ctx):
             return ConversationHandler.END
@@ -544,11 +581,15 @@ class _ReasonStepMixin(_FlowBase):
         if not self._callback_is_live(ctx):
             await self._ignore_stale_callback(ctx)
             return None
+        if flow_scope(ctx).get(self._step_key) == "proof":
+            raise ContinuePropagation()
         if not await self._recheck_tapper(ctx):
             return ConversationHandler.END
         scope = flow_scope(ctx)
         locale = await locale_for_update(ctx)
-        scope[self._reason_key] = replies.no_reason(locale, plain=True)
+        # * A skipped reason is stored empty; readers render the localized
+        # * fallback so wording never becomes persisted moderation data.
+        scope[self._reason_key] = ""
         extra_info = scope.get(self._extra_info_key, "")
         prompt_txt = self.proof.step_prompt(
             self._get_target(scope, locale),
@@ -559,10 +600,7 @@ class _ReasonStepMixin(_FlowBase):
         )
         # * Answer the tap first; the shared proof step owns the one edit.
         # * Editing here and again in _show_proof_prompt raced the same message.
-        answer_result = await asyncio.gather(q.answer(), return_exceptions=True)
-        throw_if_cancelled(answer_result)
-        if isinstance(answer_result[0], BaseException):
-            log.debug("%s skip-reason answer failed: %s", self.action, answer_result[0])
+        await answer_ack(q)
         return await self._after_reason(ctx, prompt_txt)
 
     async def _after_reason(self, ctx: Ctx, prompt_txt: str) -> int:
@@ -572,6 +610,10 @@ class _ReasonStepMixin(_FlowBase):
     async def _on_reason_unexpected(self, ctx: Ctx) -> int:
         """Reject non-text messages during reason collection."""
         if not flow_scope(ctx).get(f"{self.action}_target_id"):
+            raise ContinuePropagation()
+        if flow_scope(ctx).get(self._step_key) == "proof":
+            # * Media during proof collection belongs to the proof handler
+            # * registered later in the flattened list.
             raise ContinuePropagation()
         if ctx.effective_message:
             locale = await locale_for_update(ctx)

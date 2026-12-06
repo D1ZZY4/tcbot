@@ -378,9 +378,6 @@ def test_threshold_ban_proceeds_when_the_exemption_demote_is_a_no_op(
         role_reads += 1
         return "moderator" if role_reads == 1 else None
 
-    async def _no_demote(*args: Any, **kwargs: Any) -> bool:
-        return False
-
     async def _no_enforcement(*args: Any, **kwargs: Any) -> str | None:
         return None
 
@@ -404,7 +401,6 @@ def test_threshold_ban_proceeds_when_the_exemption_demote_is_a_no_op(
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
     monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _no_refusal)
-    monkeypatch.setattr(warn_executor.Demote, "execute", _no_demote)
     monkeypatch.setattr(warn_executor, "demote_before_enforcement", _no_enforcement)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
@@ -450,8 +446,8 @@ def test_threshold_ban_still_exempts_a_target_that_keeps_the_role(
     async def _role_lookup(user_id: int, *, fresh: bool = False) -> str | None:
         return "moderator" if user_id in (1, 42) else None
 
-    async def _no_demote(*args: Any, **kwargs: Any) -> bool:
-        return False
+    async def _no_enforcement(*args: Any, **kwargs: Any) -> str | None:
+        return None
 
     async def _create_ban(*args: Any, **kwargs: Any) -> dict[str, Any]:
         created.append(1)
@@ -461,7 +457,7 @@ def test_threshold_ban_still_exempts_a_target_that_keeps_the_role(
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
     monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _no_refusal)
-    monkeypatch.setattr(warn_executor.Demote, "execute", _no_demote)
+    monkeypatch.setattr(warn_executor, "demote_before_enforcement", _no_enforcement)
     monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
 
     msg = _FakeMsg()

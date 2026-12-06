@@ -137,6 +137,37 @@ async def resolve_executor_target(
     return executor_role, target_id, target_fname
 
 
+async def refuse_unverified_explicit_token(
+    msg: Message,
+    token: str,
+    target_id: int,
+    *,
+    locale: str | None,
+    action: str,
+) -> bool:
+    """Reply and return True when a shaped target token failed to verify.
+
+    Resolution falls back to the replied-to user when a typed ID or
+    ``@username`` does not verify. For grant-style commands that fallback
+    would silently act on the quoted user instead of the named one, so
+    the caller refuses instead of proceeding.
+    """
+    reply_id = extraction.reply_uid(msg)
+    if reply_id is None or reply_id != target_id:
+        return False
+    reply_user = getattr(getattr(msg, "reply_to_message", None), "from_user", None)
+    if extraction.restates_reply_target(
+        token, target_id, getattr(reply_user, "username", None)
+    ):
+        return False
+    await reply_rich(
+        msg,
+        replies.err_cannot_resolve(locale, plain=True),
+        log_label=f"cmd_{action} unverified-target",
+    )
+    return True
+
+
 async def classify_and_load_role(
     bot: Client,
     admin_id: int,

@@ -19,6 +19,9 @@ body = "Send a photo, video, GIF, or file first, then tap {done}."
 [unexpected]
 body = "Please send a photo, video, GIF, or file as proof, or press {skip} / {cancel}."
 
+[closed]
+body = "This action is already executing; additional proof will not be included."
+
 [action.ban]
 verb = "ban"
 doing = "banning"

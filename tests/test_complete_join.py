@@ -23,6 +23,7 @@ from tcbot.modules.helper.pipelines.connect_replay import (
 )
 from tcbot.modules.helper.pipelines.errors.exceptions import BadRequest
 from tcbot.utils.circuit_breaker import CircuitOpenError
+from tcbot.utils.time_and_date import utc_now
 
 
 @pytest.fixture(autouse=True)
@@ -33,7 +34,12 @@ def _replay_targets_are_not_owners(monkeypatch: pytest.MonkeyPatch) -> None:
         _ = fresh
         return False
 
+    async def _owner_id(*, fresh: bool = False) -> None:
+        _ = fresh
+        return
+
     monkeypatch.setattr(db.users_roles, "is_owner", _is_owner)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id)
 
 
 def test_a_refused_join_enforcement_is_queued_for_repair(
@@ -170,17 +176,36 @@ def test_complete_join_refuses_to_activate_when_the_decision_store_is_down(
     assert activated == []
 
 
+def test_a_user_with_an_active_ban_is_not_replayed_as_a_mute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mute must not replace the ban's complete restriction at connect."""
+    mute = {
+        "user_id": 11,
+        "until_date": None,
+        "server_now": utc_now(),
+    }
+    _install_world(monkeypatch, ban_uids=[11], mute_docs=[mute])
+    bot = _FakeBot()
+
+    blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
+
+    assert blind is False
+    assert bot.banned == [11]
+    assert bot.restricted == []
+
+
 def test_a_protected_owner_is_not_replayed_into_the_new_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A decision filed before a promotion must not ban the Owner at connect."""
     queued = _install_world(monkeypatch, ban_uids=[11, 22])
 
-    async def _owner(user_id: int, *, fresh: bool = False) -> bool:
+    async def _owner_id_value(*, fresh: bool = False) -> int:
         assert fresh is True
-        return user_id == 22
+        return 22
 
-    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _owner_id_value)
     bot = _FakeBot()
 
     blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
@@ -200,11 +225,12 @@ def test_an_unverifiable_role_refuses_connect_activation(
     async def _add_group(chat_id: int, *_args: Any) -> None:
         activated.append(chat_id)
 
-    async def _broken_role(_user_id: int, *, fresh: bool = False) -> bool:
+    async def _broken_role(*, fresh: bool = False) -> None:
+        _ = fresh
         raise RuntimeError("role store unavailable")
 
     monkeypatch.setattr(db.groups_db, "add_group", _add_group)
-    monkeypatch.setattr(db.users_roles, "is_owner", _broken_role)
+    monkeypatch.setattr(db.users_roles, "get_owner_id", _broken_role)
 
     with pytest.raises(RuntimeError, match="cannot verify protected role"):
         asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", _FakeBot()))  # type: ignore[arg-type]

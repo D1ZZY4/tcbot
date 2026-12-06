@@ -428,19 +428,16 @@ def _env_or(key: str, default: str) -> str:
 def _db_schema_from_env() -> str:
     """Read the schema the application works in.
 
-    Only the three schemas the project owns are accepted. A typo would
-    otherwise create a fourth schema at startup and hide migrations that
-    never ran in the schema the deployment actually reads.
+    Only the three schemas the project owns are accepted. An unknown value
+    is refused instead of falling back to ``public``: silently working in
+    the deployment schema because of a typo would read and write the
+    wrong tenant's data.
     """
     raw = os.getenv("DB_SCHEMA", "").strip() or _DEFAULT_DB_SCHEMA
     if raw not in DB_SCHEMAS:
-        log.warning(
-            "Invalid DB_SCHEMA '%s'; using %s. Allowed schemas: %s.",
-            raw,
-            _DEFAULT_DB_SCHEMA,
-            ", ".join(sorted(DB_SCHEMAS)),
+        raise ValueError(
+            f"Invalid DB_SCHEMA {raw!r}. Allowed schemas: {', '.join(sorted(DB_SCHEMAS))}."
         )
-        return _DEFAULT_DB_SCHEMA
     return raw
 
 

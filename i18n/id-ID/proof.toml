@@ -19,6 +19,9 @@ body = "Kirim foto, video, GIF, atau file dulu, lalu ketuk {done}."
 [unexpected]
 body = "Kirim foto, video, GIF, atau file sebagai bukti, atau tekan {skip} / {cancel}."
 
+[closed]
+body = "Tindakan ini sudah berjalan; bukti tambahan tidak akan dimasukkan."
+
 [action.ban]
 verb = "ban"
 doing = "me-ban"

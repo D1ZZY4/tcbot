@@ -68,6 +68,8 @@ async def _safe_get_chat(bot: Client, ident: str | int) -> Chat | None:
     """Call ``bot.get_chat`` with a bounded timeout; returns ``None`` on failure."""
     try:
         return await asyncio.wait_for(bot.get_chat(ident), timeout=_GET_CHAT_TIMEOUT)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("get_chat(%s) failed: %s", ident, exc)
         return None
@@ -263,7 +265,7 @@ def reply_uid(msg: Message) -> int | None:
     channel sender is not an actionable target, and neither is a group
     sender (a group ID names no user).
     """
-    target_msg = msg.reply_to_message
+    target_msg = getattr(msg, "reply_to_message", None)
     if target_msg is None:
         return None
     from_user = target_msg.from_user

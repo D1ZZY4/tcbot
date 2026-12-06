@@ -308,6 +308,43 @@ def test_setrole_refuses_a_protected_target_before_the_picker(
     assert len(replies) == 1
 
 
+def test_role_change_prompt_refuses_a_target_without_a_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The picker must not claim an unroled target currently holds Moderator."""
+    replies: list[str] = []
+
+    async def _role(_uid: int, *, fresh: bool = False) -> str | None:
+        return None
+
+    async def _reply(_msg: Any, text: str, **_kwargs: Any) -> None:
+        replies.append(text)
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(role_change, "reply_rich", _reply)
+    monkeypatch.setattr(role_change.identity, "display_ref", lambda *a, **k: "Ada")
+
+    ctx = SimpleNamespace(
+        effective_message=SimpleNamespace(
+            chat=SimpleNamespace(id=-100, type="supergroup")
+        ),
+        effective_user=SimpleNamespace(id=1, first_name="Owner"),
+    )
+    asyncio.run(
+        role_change.role_change_prompt(
+            cast("Any", ctx),
+            executor_role="owner",
+            target_id=42,
+            target_fname="Ada",
+            locale="en-US",
+        )
+    )
+
+    assert len(replies) == 1
+    assert "does not hold a federation role" in replies[0]
+    assert "Moderator" not in replies[0]
+
+
 def test_role_change_button_excludes_current_role() -> None:
     markup = role_change_btn(
         42, ["admin", "developer", "moderator"], "admin", "en-US", 1

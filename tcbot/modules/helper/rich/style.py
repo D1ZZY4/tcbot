@@ -15,6 +15,75 @@ from __future__ import annotations
 
 import html
 import unicodedata
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+# * Code points that extend the preceding grapheme without adding a column:
+# * zero-width space/non-joiner/joiner, variation selectors, and the keycap.
+_ZERO_WIDTH: frozenset[str] = frozenset(
+    {"\u200b", "\u200c", "\u200d", "\ufe0e", "\ufe0f", "\u20e3"}
+)
+# * Emoji skin-tone modifiers and the variation-selector block have a combining
+# * class of zero, so unicodedata.combining() alone would count them as glyphs.
+_EMOJI_MODIFIERS: range = range(0x1F3FB, 0x1F400)
+_VARIATION_SELECTORS: range = range(0xFE00, 0xFE10)
+_ZWJ: str = "\u200d"
+# * The Bot API rich alignment vocabulary, shared by button rows and table
+# * cells. One owner so the two renderers cannot drift apart.
+ALIGNMENTS: frozenset[str] = frozenset({"left", "center", "right"})
+
+
+def _extends_previous(char: str) -> bool:
+    """Return True when ``char`` extends the preceding grapheme."""
+    code = ord(char)
+    return (
+        bool(unicodedata.combining(char))
+        or char in _ZERO_WIDTH
+        or code in _EMOJI_MODIFIERS
+        or code in _VARIATION_SELECTORS
+    )
+
+
+def _joins_next(cluster: list[str]) -> bool:
+    """Return True when a zero-width joiner chains the next base.
+
+    A joiner builds one glyph only between wide emoji bases. In plain text it
+    is zero width and a joiner between two letters still renders as two
+    letters, so the next character must start a new cluster there.
+    """
+    return any(unicodedata.east_asian_width(char) in ("W", "F") for char in cluster)
+
+
+def _graphemes(text: str) -> Iterator[str]:
+    """Split ``text`` into user-perceived clusters.
+
+    A cluster is a base code point followed by its combining marks, variation
+    selectors, and emoji modifiers; a zero-width joiner chains the next emoji
+    base into the same cluster, so a family emoji stays one unit. This is the
+    subset of UAX #29 the preview renderer needs, without a dependency.
+    """
+    cluster: list[str] = []
+    joined = False
+    for char in text:
+        if cluster and not joined and not _extends_previous(char):
+            yield "".join(cluster)
+            cluster = []
+        cluster.append(char)
+        joined = char == _ZWJ and _joins_next(cluster[:-1])
+    if cluster:
+        yield "".join(cluster)
+
+
+def _cluster_width(cluster: str) -> int:
+    """Return the display width of one grapheme cluster."""
+    width = 0
+    for char in cluster:
+        if _extends_previous(char):
+            continue
+        width = max(width, 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
+    return width
 
 
 def esc(text: object) -> str:
@@ -25,16 +94,12 @@ def esc(text: object) -> str:
 def display_width(text: object) -> int:
     """Return the number of terminal columns ``text`` occupies.
 
-    Wide and full-width characters count as two columns, combining marks and
-    zero-width joiners as zero. This is the width rule used for previews; a
-    Telegram client still lays out a rich table itself.
+    Wide and full-width characters count as two columns, and a grapheme
+    cluster counts once, so combining marks, variation selectors, and joined
+    emoji add no width of their own. This is the width rule used for previews;
+    a Telegram client still lays out a rich table itself.
     """
-    width = 0
-    for char in str(text):
-        if unicodedata.combining(char) or char in ("\u200b", "\u200d", "\ufe0f"):
-            continue
-        width += 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
-    return width
+    return sum(_cluster_width(cluster) for cluster in _graphemes(str(text)))
 
 
 def truncate(text: object, limit: int, *, marker: str = "...") -> str:
@@ -47,20 +112,24 @@ def truncate(text: object, limit: int, *, marker: str = "...") -> str:
     if limit < 1:
         raise ValueError("truncate limit must be positive")
     value = str(text)
-    if display_width(value) <= limit:
-        return value
-    if limit <= display_width(marker):
+    marker_width = display_width(marker)
+    if limit <= marker_width:
         return marker[:limit]
-    budget = limit - display_width(marker)
+    budget = limit - marker_width
+    # * One bounded pass: widths accumulate only until the limit is exceeded,
+    # * so a huge stored value costs O(limit) clusters, not a full scan.
     kept: list[str] = []
     used = 0
-    for char in value:
-        width = display_width(char)
-        if used + width > budget:
-            break
-        kept.append(char)
-        used += width
-    return "".join(kept).rstrip() + marker
+    total = 0
+    for cluster in _graphemes(value):
+        width = _cluster_width(cluster)
+        total += width
+        if total > limit:
+            return "".join(kept).rstrip() + marker
+        if used + width <= budget:
+            kept.append(cluster)
+            used += width
+    return value
 
 
 def bold(text: object) -> str:
@@ -106,6 +175,7 @@ def superscript(text: object) -> str:
 
 
 __all__ = [
+    "ALIGNMENTS",
     "bold",
     "display_width",
     "esc",
