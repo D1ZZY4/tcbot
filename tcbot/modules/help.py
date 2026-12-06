@@ -22,9 +22,11 @@ from tcbot.modules.helper.rich.edit_msg import (
     answer_and_edit,
     callback_text_of,
 )
+from tcbot.modules.helper.rich.formats import code, divider, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.table import table, table_cell
-from tcbot.utils.i18n import Safe, bold, code, divider, esc, quote, t
+from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 

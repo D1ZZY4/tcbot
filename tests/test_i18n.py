@@ -51,18 +51,16 @@ from tcbot.modules.helper.identity import can_manage_group
 from tcbot.modules.helper.locale import effective_locale, locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.appeal_review import LOCK_HOURS
+from tcbot.modules.helper.rich.formats import code, pre
+from tcbot.modules.helper.rich.style import bold, esc
 from tcbot.utils.i18n import (
     DEFAULT_LOCALE,
     I18nError,
     Safe,
     available_locales,
-    bold,
-    code,
     display_name,
-    esc,
     is_known_locale,
     load_catalog,
-    pre,
     resolve_locale,
     t,
 )

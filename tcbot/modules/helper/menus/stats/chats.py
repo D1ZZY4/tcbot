@@ -13,9 +13,10 @@ from pyrogram.types import InlineKeyboardMarkup
 from tcbot import database as db
 from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
-from tcbot.modules.helper.rich.formats import footer, paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, footer, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import code, t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import paginate
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
@@ -64,7 +65,12 @@ class ChatViews:
                     table_cell(group_title),
                     table_cell(code(str(chat_id)), align="center", raw=True),
                     table_cell(
-                        user_ref(added_by, fname or unknown, uname, mention_url=False),
+                        user_ref(
+                            added_by,
+                            fname or unknown,
+                            username=uname,
+                            mention_url=False,
+                        ),
                         raw=True,
                     ),
                     table_cell(date_or_unknown(added_at, locale), align="center"),

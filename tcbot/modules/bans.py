@@ -30,10 +30,11 @@ from tcbot.modules.helper.pipelines.mod_action_steps import (
     parse_inline_reason,
     reason_too_long_text,
 )
+from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.link import message_link
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
-from tcbot.utils.i18n import Safe, code, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
 

@@ -9,9 +9,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tcbot import cfg
-from tcbot.modules.helper.rich.formats import footer, page_title, paragraph
+from tcbot.modules.helper.rich.formats import (
+    code,
+    divider,
+    footer,
+    page_title,
+    paragraph,
+)
+from tcbot.modules.helper.rich.list import bullet_list
+from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.rich.table import table
-from tcbot.utils.i18n import bullet_list, code, divider, esc, t
+from tcbot.utils.i18n import t
 
 if TYPE_CHECKING:
     from tcbot.database.documents import GroupDoc

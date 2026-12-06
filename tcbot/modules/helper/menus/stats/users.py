@@ -13,9 +13,10 @@ from pyrogram.types import InlineKeyboardMarkup
 from tcbot import database as db
 from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
-from tcbot.modules.helper.rich.formats import footer, paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, footer, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import code, t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import clamp_page
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
@@ -64,7 +65,8 @@ class PeopleViews:
             rows.append(
                 [
                     table_cell(
-                        user_ref(uid, fname, uname, mention_url=False), raw=True
+                        user_ref(uid, fname, username=uname, mention_url=False),
+                        raw=True,
                     ),
                     table_cell(code(str(uid)), align="center", raw=True),
                     table_cell(uname or "-"),

@@ -31,9 +31,11 @@ from tcbot.modules.helper.menus.check.common import (
     status_markup,
 )
 from tcbot.modules.helper.pipelines.check_common import PAGE_SIZE, paged_records
-from tcbot.modules.helper.rich.formats import paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, paragraph
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import Safe, bold, code, t, user_ref
+from tcbot.utils.i18n import Safe, t
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

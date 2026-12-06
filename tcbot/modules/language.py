@@ -20,15 +20,14 @@ from tcbot.modules.helper.identity import can_manage_group
 from tcbot.modules.helper.locale import effective_locale
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, safe_edit_cb
-from tcbot.modules.helper.rich.formats import page_title, quote
+from tcbot.modules.helper.rich.formats import divider, page_title, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.style import esc
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import (
     Safe,
     available_locales,
     display_name,
-    divider,
-    esc,
     is_known_locale,
     t,
 )

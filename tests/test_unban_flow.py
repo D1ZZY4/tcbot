@@ -17,7 +17,8 @@ from tcbot.modules import unban
 from tcbot.modules.helper.identity import Identity
 from tcbot.modules.helper.pipelines import unban_executor
 from tcbot.modules.helper.rich.button import ANONYMOUS_BOT_ID
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.utils.i18n import Safe, t
 
 
 class _FakeMsg:

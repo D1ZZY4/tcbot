@@ -12,7 +12,8 @@ from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot.modules.helper import identity
 from tcbot.modules.helper.buttons import proof_step_btn
-from tcbot.utils.i18n import Safe, bold, t
+from tcbot.modules.helper.rich.style import bold
+from tcbot.utils.i18n import Safe, t
 
 
 def _display_reason(reason: str) -> str:

@@ -36,9 +36,10 @@ from tcbot.modules.helper.rich.formats import (
 )
 from tcbot.modules.helper.rich.list import details, ordered_list
 from tcbot.modules.helper.rich.send_msg import send_text
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import bold, code, t
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 

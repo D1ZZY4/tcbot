@@ -16,7 +16,9 @@ from tcbot.modules import check
 from tcbot.modules.helper.menus.check import Check
 from tcbot.modules.helper.menus.check import events as check_events
 from tcbot.modules.helper.menus.check import profile as check_profile
-from tcbot.utils.i18n import Safe, code, t, user_ref
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code
+from tcbot.utils.i18n import Safe, t
 
 
 def _expected_not_found(ban_id: str) -> str:

@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper import identity
+from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import (
     centered_text,
+    code,
     divider,
     footer,
     highlight,
@@ -21,9 +23,10 @@ from tcbot.modules.helper.rich.formats import (
     quote,
 )
 from tcbot.modules.helper.rich.link import message_link
+from tcbot.modules.helper.rich.style import bold, italic
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import bold, code, italic, t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
@@ -116,11 +119,14 @@ async def build_ban_detail(
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     identity_rows = [
-        [label("user"), user_ref(uid, target_label, target_uname, mention_url=False)],
+        [
+            label("user"),
+            user_ref(uid, target_label, username=target_uname, mention_url=False),
+        ],
         [label("user_id"), code(str(uid))],
         [
             label("banned_by"),
-            user_ref(aid, admin_label, admin_uname, mention_url=False),
+            user_ref(aid, admin_label, username=admin_uname, mention_url=False),
         ],
         [label("admin_id"), code(str(aid))],
     ]
@@ -214,11 +220,14 @@ async def build_ban_summary(
         return bold(t(f"checking.ban_info.table.{key}", locale, plain=True))
 
     rows = [
-        [label("user"), user_ref(user_id, user_label, user_uname, mention_url=False)],
+        [
+            label("user"),
+            user_ref(user_id, user_label, username=user_uname, mention_url=False),
+        ],
         [label("user_id"), code(str(user_id))],
         [
             label("banned_by"),
-            user_ref(aid, admin_label, admin_uname, mention_url=False),
+            user_ref(aid, admin_label, username=admin_uname, mention_url=False),
         ],
         [label("ban_id"), code(ban.get("ban_id", ""))],
         [label("date"), date_str],

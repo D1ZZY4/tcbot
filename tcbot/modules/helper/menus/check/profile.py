@@ -16,10 +16,12 @@ from tcbot.modules.helper.buttons import check_profile_btn
 from tcbot.modules.helper.identity import recognition_note
 from tcbot.modules.helper.menus.check.common import caveat_footer, panel_title
 from tcbot.modules.helper.pipelines.check_common import resolve_user_info
-from tcbot.modules.helper.rich.formats import highlight, paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, highlight, paragraph
+from tcbot.modules.helper.rich.style import bold, italic
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, code, italic, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
@@ -180,7 +182,11 @@ class CheckProfileMixin:
             [group_header("checking.profile.identity")],
             [
                 label("name"),
-                Safe(user_ref(target_id, fname or unknown, uname, mention_url=False)),
+                Safe(
+                    user_ref(
+                        target_id, fname or unknown, username=uname, mention_url=False
+                    )
+                ),
             ],
             [label("id"), Safe(code(str(target_id)))],
             [label("username"), Safe(uname_value)],

@@ -16,7 +16,8 @@ import pytest
 from tcbot import database as db
 from tcbot.modules.helper.pipelines import mute_executor
 from tcbot.modules.helper.pipelines.mute_executor import execute_unmute
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.utils.i18n import Safe, t
 
 
 @pytest.fixture(autouse=True)

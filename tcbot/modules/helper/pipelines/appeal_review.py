@@ -35,6 +35,7 @@ from tcbot.modules.helper.rich.edit_msg import (
     safe_edit_message,
     send_log,
 )
+from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, code, esc, t

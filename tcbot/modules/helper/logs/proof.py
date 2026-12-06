@@ -9,8 +9,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tcbot.modules.helper import identity
+from tcbot.modules.helper.rich.formats import code
+from tcbot.modules.helper.rich.link import link
+from tcbot.modules.helper.rich.style import bold, esc
 from tcbot.modules.helper.rich.table import table
-from tcbot.utils.i18n import bold, code, esc, link
 from tcbot.utils.time_and_date import fmt_date, fmt_time, utc_now
 
 if TYPE_CHECKING:

@@ -35,6 +35,7 @@ from tcbot.modules.helper.rich.edit_msg import (
     safe_edit_cb,
 )
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.targets import (
     classify_and_load_role,
     refuse_unverified_explicit_token,

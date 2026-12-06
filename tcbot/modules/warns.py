@@ -34,8 +34,9 @@ from tcbot.modules.helper.pipelines.warn_executor import (
     execute_warnlist,
 )
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
-from tcbot.utils.i18n import Safe, bold, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 

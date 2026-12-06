@@ -15,12 +15,23 @@ from pyrogram.types import InlineKeyboardMarkup
 from tcbot import database as db
 from tcbot.modules.helper.buttons import stats_back_close_btn, stats_main_btn
 from tcbot.modules.helper.menus.stats.common import ROSTER_ROLE_CAP, title
-from tcbot.modules.helper.rich.button import is_mentionable_user_id
-from tcbot.modules.helper.rich.formats import centered_text, footer, page_title
-from tcbot.modules.helper.rich.style import truncate
+from tcbot.modules.helper.rich.button import (
+    is_mentionable_user_id,
+)
+from tcbot.modules.helper.rich.button import (
+    mention_button as user_ref,
+)
+from tcbot.modules.helper.rich.formats import (
+    centered_text,
+    code,
+    divider,
+    footer,
+    page_title,
+)
+from tcbot.modules.helper.rich.style import bold, esc, truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, code, divider, esc, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
@@ -137,7 +148,7 @@ class OverviewViews:
                 user_ref(
                     owner_id_int,
                     owner_fname or t("common.action.unknown_user", locale, plain=True),
-                    owner_uname,
+                    username=owner_uname,
                     mention_url=False,
                 )
             )
@@ -309,7 +320,7 @@ class OverviewViews:
                 return esc(label)
             # * The roster is normally opened in a private chat, where Telegram
             # * refuses a tg://user button for someone who is not a participant.
-            return user_ref(uid, label, uname, mention_url=False)
+            return user_ref(uid, label, username=uname, mention_url=False)
 
         owner_ids = [owner_id_int] if owner_id else []
         admin_ids = [doc.get("user_id", 0) for doc in admins]

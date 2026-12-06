@@ -23,7 +23,7 @@ from tcbot.modules.helper.decorators import ratelimit
 from tcbot.modules.helper.menus.stats import Stats
 from tcbot.modules.helper.rich import block as rich_text
 from tcbot.modules.helper.rich import media as rich_media
-from tcbot.utils import i18n
+from tcbot.modules.helper.rich.button import is_valid_username
 from tcbot.utils.errors.redaction import scrub_sentry_event
 
 
@@ -155,8 +155,8 @@ def test_blocks_do_not_wrap_block_level_elements_in_paragraphs() -> None:
 
 def test_safe_username_rejects_a_trailing_newline() -> None:
     """A newline after a username must not pass the shape check."""
-    assert i18n.safe_username("abcde") == "abcde"
-    assert i18n.safe_username("abcde\n") is None
+    assert is_valid_username("abcde")
+    assert not is_valid_username("abcde\n")
 
 
 def test_stats_header_is_not_bold_twice(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,8 +10,8 @@ from typing import Any, Literal
 
 from tcbot import cfg
 from tcbot.modules.helper.rich.formats import footer, highlight, panel_header
-from tcbot.modules.helper.rich.style import truncate
-from tcbot.utils.i18n import bold, italic, t
+from tcbot.modules.helper.rich.style import bold, italic, truncate
+from tcbot.utils.i18n import t
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
 
 # * A reason preview keeps one short line in a list; the full text stays in

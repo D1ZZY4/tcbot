@@ -24,14 +24,15 @@ from tcbot.modules.helper.logs.groups import group_disconnected_log
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import safe_edit, send_log
+from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
+from tcbot.modules.helper.rich.style import bold
 from tcbot.utils.dispatch import (
     fan_out,
     gather_bounded,
     is_circuit_skip,
     with_telegram_deadline,
 )
-from tcbot.utils.i18n import Safe, bold, code, t
 from tcbot.utils.errors.exceptions import API_REFUSAL_ERRORS
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args

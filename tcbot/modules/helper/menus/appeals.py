@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-from tcbot.modules.helper.rich.formats import divider, page_title
+from tcbot.modules.helper.rich.formats import divider, page_title, pre
 from tcbot.modules.helper.rich.link import message_link
 from tcbot.modules.helper.rich.list import checklist
-from tcbot.utils.i18n import pre, t
+from tcbot.utils.i18n import t
 
 
 def _example_log_link(log_channel: str, message_id: int = 1, chat_id: int = 0) -> str:

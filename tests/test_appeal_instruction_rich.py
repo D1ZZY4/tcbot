@@ -9,7 +9,8 @@ from __future__ import annotations
 import pytest
 
 from tcbot.modules.helper.menus.appeals import instruction_text
-from tcbot.utils.i18n import Safe, link, t
+from tcbot.modules.helper.rich.link import link
+from tcbot.utils.i18n import Safe, t
 
 
 def test_instruction_text_uses_heading_and_checklist() -> None:

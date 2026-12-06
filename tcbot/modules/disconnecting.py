@@ -18,9 +18,10 @@ from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.logs.groups import group_disconnected_log
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import send_log
+from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 

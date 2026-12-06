@@ -30,6 +30,7 @@ from tcbot.modules.helper.rich.button import (
     is_mentionable_user_id,
     mention_button,
 )
+from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import (
     anchor,
     code,
@@ -60,7 +61,6 @@ from tcbot.modules.helper.rich.style import (
     underline,
 )
 from tcbot.modules.helper.rich.table import table, table_cell
-from tcbot.utils.i18n import user_ref
 
 
 class _FakeBot:
@@ -147,12 +147,12 @@ def test_user_ref_uses_native_rich_mention_buttons() -> None:
     assert user_ref(42, "Name") == (
         '<tg-button type="url" url="tg://user?id=42">Name</tg-button>'
     )
-    assert user_ref(42, "Name", "real_user") == (
+    assert user_ref(42, "Name", username="real_user") == (
         '<tg-button type="url" url="https://t.me/real_user">Name</tg-button>'
     )
     # * A pseudo-account id is never a valid profile target.
     assert user_ref(0, "Anon") == "Anon"
-    assert user_ref(0, "Anon", "cached_name") == "Anon"
+    assert user_ref(0, "Anon", username="cached_name") == "Anon"
 
 
 def test_a_refused_profile_mention_degrades_to_its_label_once() -> None:

@@ -14,9 +14,15 @@ from pyrogram import Client
 
 from tcbot import database as db
 from tcbot.modules.helper.context import Ctx, bot_identity
-from tcbot.modules.helper.rich.button import ANONYMOUS_BOT_ID, TELEGRAM_USER_ID
+from tcbot.modules.helper.rich.button import (
+    ANONYMOUS_BOT_ID,
+    TELEGRAM_USER_ID,
+)
+from tcbot.modules.helper.rich.button import (
+    mention_button as user_ref,
+)
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, t, user_ref
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
@@ -208,7 +214,7 @@ def display_ref(
     return user_ref(
         target_id,
         display_label(name, locale),
-        username,
+        username=username,
         mention_url=mention_url,
     )
 

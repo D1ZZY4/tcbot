@@ -14,7 +14,9 @@ from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.appeal_review import LOCK_HOURS
 from tcbot.modules.helper.pipelines.appeal_submit import REF_PATTERN, appeal
-from tcbot.utils.i18n import Safe, bold, pre, t
+from tcbot.modules.helper.rich.formats import pre
+from tcbot.modules.helper.rich.style import bold
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.prefixes import ALL_PREFIXES_CMD_FILTER, build_prefixed_arg_filters
 
 # ────────────────────── Module & Help Message ───────────────────── #

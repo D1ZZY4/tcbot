@@ -81,10 +81,10 @@ TCF Bot baseline recorded on 2026-11-10:
 
 Recent project additions to keep accurate when editing docs:
 
-- Smart mention system in `tcbot/utils/i18n.py`
-  (`user_ref(user_id, name, username=None, *, mention_url=True)`) which
-  delegates to the native rich mention button in
-  `modules/helper/rich/button.py`. A verified username becomes a
+- Smart mention system in `tcbot/modules/helper/rich/button.py`
+  (`mention_button(user_id, name, username=None, *, mention_url=True)`),
+  the native rich mention button; `tcbot/utils/i18n.py` owns only the
+  catalog, `t()` rendering, and locale resolution. A verified username becomes a
   `t.me/{username}` URL button, and any other addressable id uses the
   documented `tg://user?id=` mention URL. A private-chat panel that would have
   that mention refused passes `mention_url=False`, so only a known username

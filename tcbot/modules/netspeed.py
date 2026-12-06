@@ -25,10 +25,10 @@ from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import safe_edit
-from tcbot.modules.helper.rich.formats import divider, heading, page_title
+from tcbot.modules.helper.rich.formats import code, divider, heading, page_title
 from tcbot.modules.helper.rich.reply_msg import reply_rich_result
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import Safe, code, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 from tcbot.utils.time_and_date import elapsed_ms, monotonic, utc_now

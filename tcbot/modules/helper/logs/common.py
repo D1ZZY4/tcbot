@@ -9,9 +9,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tcbot import database as db
-from tcbot.modules.helper.rich.formats import divider, page_title, paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, divider, page_title, paragraph
+from tcbot.modules.helper.rich.link import link
+from tcbot.modules.helper.rich.style import bold, esc
 from tcbot.modules.helper.rich.table import table
-from tcbot.utils.i18n import bold, code, esc, link, user_ref
 from tcbot.utils.time_and_date import fmt_date, fmt_time, utc_now
 
 if TYPE_CHECKING:
@@ -83,8 +85,10 @@ class LogBuilder:
         """
         if db.users_cache.is_placeholder_name(name):
             fallback = f"@{username}" if username else unknown
-            return self.detail_field(label, user_ref(user_id, fallback, username))
-        return self.detail_field(label, user_ref(user_id, name, username))
+            return self.detail_field(
+                label, user_ref(user_id, fallback, username=username)
+            )
+        return self.detail_field(label, user_ref(user_id, name, username=username))
 
     def link_field(self, label: str, text: str, url: str) -> LogBuilder:
         """Append one label/value row whose value is a hyperlink."""

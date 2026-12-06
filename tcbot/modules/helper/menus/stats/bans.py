@@ -22,9 +22,10 @@ from tcbot.modules.helper.menus.stats.common import (
     REASON_PREVIEW_LEN,
     title,
 )
-from tcbot.modules.helper.rich.formats import footer, paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, footer, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import code, t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import clamp_page
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
@@ -68,7 +69,9 @@ class BanViews:
             banned_at = ban.get("timestamp")
             rows.append(
                 [
-                    table_cell(user_ref(uid, name, uname, mention_url=False), raw=True),
+                    table_cell(
+                        user_ref(uid, name, username=uname, mention_url=False), raw=True
+                    ),
                     table_cell(code(str(uid)), align="center", raw=True),
                     table_cell(
                         code(str(ban.get("ban_id") or "-")),

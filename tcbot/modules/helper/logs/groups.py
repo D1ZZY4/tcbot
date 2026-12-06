@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
-from tcbot.utils.i18n import esc, link, safe_username
+from tcbot.modules.helper.rich.button import is_valid_username
+from tcbot.modules.helper.rich.link import link
+from tcbot.modules.helper.rich.style import esc
 
 
 def group_connected_log(
@@ -19,7 +21,7 @@ def group_connected_log(
     chat_username: str | None = None,
 ) -> str:
     """Return a new federation-connected-group audit-log message."""
-    uname = safe_username(chat_username)
+    uname = chat_username if is_valid_username(chat_username) else None
     if uname:
         group_display = link(chat_title, f"https://t.me/{uname}")
     else:

@@ -29,10 +29,10 @@ from tcbot.modules.helper.pipelines.appeal_post import clear_appeal_state, post_
 from tcbot.modules.helper.pipelines.appeal_review import AppealReviewMixin
 from tcbot.modules.helper.rich.edit_msg import answer_ack, safe_edit_cb
 from tcbot.modules.helper.rich.link import display as display_community_link
-from tcbot.modules.helper.rich.link import message_link
+from tcbot.modules.helper.rich.link import link, message_link
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope
-from tcbot.utils.i18n import Safe, link, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import (
     ALL_PREFIXES_CMD_FILTER,

@@ -22,9 +22,10 @@ from tcbot.modules.helper.menus.stats.common import (
     SEARCH_LIMIT,
     title,
 )
-from tcbot.modules.helper.rich.formats import paragraph
+from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper.rich.formats import code, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.i18n import code, t, user_ref
+from tcbot.utils.i18n import t
 from tcbot.utils.time_and_date import date_or_unknown, monotonic, time_or_unknown
 
 if TYPE_CHECKING:
@@ -127,7 +128,9 @@ class SearchViews:
             name = fname or unknown
             rows.append(
                 [
-                    table_cell(user_ref(uid, name, uname, mention_url=False), raw=True),
+                    table_cell(
+                        user_ref(uid, name, username=uname, mention_url=False), raw=True
+                    ),
                     table_cell(code(str(uid)), align="center", raw=True),
                     table_cell(
                         code(str(ban.get("ban_id") or "-")),

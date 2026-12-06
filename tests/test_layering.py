@@ -115,19 +115,10 @@ def _imported_names(path: Path, root: Path = _TCBOT_ROOT) -> set[str]:
     return names
 
 
-# * The i18n engine renders rich HTML with the leaf formatting modules. Those
-# * imports are lazy (inside helper functions) to avoid a cycle, and the rich
-# * modules are the single source of truth for the HTML shapes, including the
-# * divider and the bulleted-list tags.
-_I18N_RICH_LEAVES = (
-    "tcbot.modules.helper.rich.button",
-    "tcbot.modules.helper.rich.style",
-    "tcbot.modules.helper.rich.formats",
-    "tcbot.modules.helper.rich.link",
-    "tcbot.modules.helper.rich.list",
-)
-
-
+# * The i18n engine escapes placeholder values with the rich style leaf. The
+# * rich package is the single source of truth for the HTML shapes, and the
+# * style module imports no i18n code, so the dependency stays one-way.
+_I18N_RICH_LEAVES = ("tcbot.modules.helper.rich.style",)
 
 
 def _offenders(root: Path, forbidden: tuple[str, ...]) -> list[str]:

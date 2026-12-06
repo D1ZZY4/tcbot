@@ -31,8 +31,9 @@ from tcbot.modules.helper.rich.edit_msg import (
 )
 from tcbot.modules.helper.rich.formats import centered_text, page_title, paragraph
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.style import bold
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, bold, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 

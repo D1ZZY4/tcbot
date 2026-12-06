@@ -6,21 +6,16 @@
 
 from __future__ import annotations
 
-from tcbot.utils.i18n import (
-    bold,
-    bullet_list,
-    code,
-    divider,
-    esc,
-    italic,
-    link,
-    pre,
-    safe_username,
-    section,
-    strike,
-    underline,
-    user_ref,
+from tcbot.modules.helper.rich.button import (
+    is_valid_username,
 )
+from tcbot.modules.helper.rich.button import (
+    mention_button as user_ref,
+)
+from tcbot.modules.helper.rich.formats import code, pre
+from tcbot.modules.helper.rich.link import link
+from tcbot.modules.helper.rich.list import bullet_list
+from tcbot.modules.helper.rich.style import bold, esc, italic, strike, underline
 
 
 def test_esc_escapes_html_metacharacters() -> None:
@@ -62,7 +57,7 @@ def test_user_ref_prefers_a_verified_username() -> None:
     assert user_ref(123, "A_B") == (
         '<tg-button type="url" url="tg://user?id=123">A_B</tg-button>'
     )
-    assert user_ref(123, "Ann", "ann_x") == (
+    assert user_ref(123, "Ann", username="ann_x") == (
         '<tg-button type="url" url="https://t.me/ann_x">Ann</tg-button>'
     )
 
@@ -72,10 +67,10 @@ def test_user_ref_without_an_addressable_account_renders_plain_text() -> None:
 
 
 def test_safe_username_shape() -> None:
-    assert safe_username("valid_name123") == "valid_name123"
-    assert safe_username("ab") is None
-    assert safe_username("has space") is None
-    assert safe_username(None) is None
+    assert is_valid_username("valid_name123")
+    assert not is_valid_username("ab")
+    assert not is_valid_username("has space")
+    assert not is_valid_username(None)
 
 
 def test_esc_keeps_unicode_and_newlines() -> None:
@@ -91,8 +86,5 @@ def test_underline_and_strike_escape_their_content() -> None:
     assert strike("") == ""
 
 
-def test_section_and_bullets_use_the_shared_vocabulary() -> None:
-    body = bullet_list(["one", "two"])
-    assert body == "<ul><li>one</li><li>two</li></ul>"
-    rendered = section("Heading", body)
-    assert rendered == f"<b>Heading</b>\n{divider()}\n{body}"
+def test_bullet_list_renders_items() -> None:
+    assert bullet_list(["one", "two"]) == "<ul><li>one</li><li>two</li></ul>"

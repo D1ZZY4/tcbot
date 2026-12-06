@@ -35,13 +35,14 @@ from tcbot.modules.helper.rich.edit_msg import (
 )
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.rich.send_msg import send_text
+from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.scope import (
     callback_is_current,
     clear_flow_scope,
     flow_scope,
 )
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import esc, t
+from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import (
     ALL_PREFIXES_CMD_FILTER,

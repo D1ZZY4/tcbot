@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import pytest
 
-from tcbot.utils.i18n import user_ref
+from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.utils.tasks import TaskTracker
 from tcbot.utils.time_and_date import parse_duration
 

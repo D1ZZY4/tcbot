@@ -24,11 +24,12 @@ from tcbot.modules.helper.menus.info import (
     render_groups,
 )
 from tcbot.modules.helper.rich.edit_msg import ack_and_render, answer_ack, safe_edit_cb
-from tcbot.modules.helper.rich.formats import highlight, page_title, quote
+from tcbot.modules.helper.rich.formats import divider, highlight, page_title, quote
 from tcbot.modules.helper.rich.list import bullet_list
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.modules.helper.rich.style import esc, italic
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, divider, esc, italic, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
 

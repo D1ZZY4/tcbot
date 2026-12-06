@@ -111,8 +111,10 @@ representation.
   expressed as rich buttons is dropped with an ERROR, never sent as a second
   native representation. Removing an existing keyboard is a separate,
   keyboard-only Telegram primitive that carries no message content.
-- Shared markup helpers (`esc`, `bold`, `code`, `user_ref`, and the rest) and
-  localized wording come from `tcbot/utils/i18n.py`.
+- Shared markup helpers come from their rich owners (`esc`, `bold` from
+  `rich/style.py`; `code` from `rich/formats.py`; mentions from
+  `rich/button.py`); localized wording, the catalog, and locale resolution
+  come from `tcbot/utils/i18n.py`.
 - Plain notices and callback alerts are rendered with `plain=True`, so Telegram
   shows literal characters; they still travel inside a rich HTML payload, so
   escape dynamic values before inserting them.

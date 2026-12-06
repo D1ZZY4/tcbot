@@ -18,11 +18,12 @@ from tcbot.database.types import as_int
 from tcbot.modules.helper import buttons, identity
 from tcbot.modules.helper.context import bot_identity, chat_id_of, display_name
 from tcbot.modules.helper.locale import locale_for_user
+from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.link import appeal_deep_link, message_link
 from tcbot.modules.helper.rich.reply_msg import reply_rich_result
 from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
