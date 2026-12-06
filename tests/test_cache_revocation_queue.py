@@ -146,10 +146,16 @@ def test_a_critical_op_at_the_hard_ceiling_evicts_a_droppable_op() -> None:
 
         assert task is not None
         await asyncio.sleep(0)
-        assert stale_hint.cancelled()
+        # * Eviction marks the hint skipped rather than cancelling it: its
+        # * successor waits through the FIFO chain, so a cancelled middle
+        # * task would let the revocation overtake the head operation.
+        assert stale_hint in redis_io._redis_skipped
+        assert not stale_hint.cancelled()
+        assert stale_hint not in redis_io._redis_cancellable.get(tail, [])
         assert metrics.snapshot()["evictions"] == before_evictions + 1
         assert redis_io._redis_pending[tail] == redis_io._REDIS_HARD_MAX_PENDING + 1
         task.cancel()
+        stale_hint.cancel()
         await asyncio.gather(task, stale_hint, return_exceptions=True)
 
     asyncio.run(_scenario())
