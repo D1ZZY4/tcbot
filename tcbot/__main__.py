@@ -219,10 +219,17 @@ async def _error_handler(
         text = snapshot.get("text")
         if text and not is_private:
             context_parts.append(f"Text: {str(text)[:_ERROR_CONTEXT_TEXT_LEN]}")
+        # * Private chats get the same minimization for callback data as
+        # * for message text above: identifiers stay in the conversation.
         callback_data = snapshot.get("callback_data")
-        if callback_data:
+        if callback_data and not is_private:
             context_parts.append(f"CBQ data: {callback_data}")
     context_str = scrub_text(" | ".join(context_parts)) if context_parts else None
+    if isinstance(update, CallbackQuery):
+        # * A handler that died before answering leaves the tapper's
+        # * spinner running until the client timeout. Acknowledge it
+        # * here. The acknowledgement helper re-raises only cancellation.
+        await answer_ack(update)
     await report.report_exc(exc, context=context_str)
     # * The console path scrubs the exception text the same way the
     # * shipped report is scrubbed, so a token-shaped string in an
