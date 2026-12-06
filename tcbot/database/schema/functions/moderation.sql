@@ -669,7 +669,10 @@ $$;
 -- * One authoritative writer for a revoke run and its targets. The expiry
 -- * sweep and the erasure sweep both call it, so the target scope cannot drift
 -- * between the two producers. The idempotency key stays caller-owned because
--- * it names the operation that requested the revoke.
+-- * it names the operation that requested the revoke. Reuse follows queue_run:
+-- * a cancelled run is terminal, so it raises instead of returning work no
+-- * worker can claim, a key minted for another action is refused, and the
+-- * target insert reruns so a chat that connected later gains its target.
 CREATE OR REPLACE FUNCTION %SCHEMA%.queue_revoke_enforcement(
     p_action_id bigint,
     p_idempotency_key text,
@@ -680,6 +683,9 @@ CREATE OR REPLACE FUNCTION %SCHEMA%.queue_revoke_enforcement(
     AS $$
 DECLARE
     v_run_id bigint;
+    v_existing_action_id bigint;
+    v_existing_operation text;
+    v_existing_status text;
 BEGIN
     INSERT INTO %SCHEMA%.moderation_enforcement_runs (
         action_id, operation, idempotency_key, requested_by_user_id, status
@@ -691,10 +697,28 @@ BEGIN
     RETURNING id INTO v_run_id;
 
     IF v_run_id IS NULL THEN
-        SELECT id INTO v_run_id
-          FROM %SCHEMA%.moderation_enforcement_runs
-         WHERE idempotency_key = p_idempotency_key;
-        RETURN v_run_id;
+        SELECT r.id, r.action_id, r.operation, r.status
+          INTO v_run_id, v_existing_action_id, v_existing_operation, v_existing_status
+          FROM %SCHEMA%.moderation_enforcement_runs AS r
+         WHERE r.idempotency_key = p_idempotency_key
+         FOR UPDATE;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Enforcement run was not written for idempotency key %',
+                p_idempotency_key;
+        END IF;
+
+        IF v_existing_status = 'cancelled' THEN
+            RAISE EXCEPTION 'Enforcement run % is already cancelled',
+                p_idempotency_key;
+        END IF;
+
+        IF v_existing_action_id <> p_action_id OR v_existing_operation <> 'revoke' THEN
+            RAISE EXCEPTION
+                'Enforcement run % belongs to action % operation %, not action % operation revoke',
+                p_idempotency_key, v_existing_action_id, v_existing_operation,
+                p_action_id;
+        END IF;
     END IF;
 
     INSERT INTO %SCHEMA%.moderation_enforcement_targets (run_id, chat_id)
@@ -729,14 +753,25 @@ BEGIN
          WHERE a.status = 'expired'
            AND a.action_type IN ('ban', 'mute')
            AND a.expires_at IS NOT NULL
+           -- * A cancelled revoke is terminal: it must not suppress the
+           -- * lift forever, so the next episode gets a fresh version.
            AND NOT EXISTS (
                SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
                WHERE r.action_id = a.id AND r.operation = 'revoke'
+                 AND r.status <> 'cancelled'
            )
     LOOP
         PERFORM %SCHEMA%.queue_revoke_enforcement(
             v_action_id,
-            format('moderation:%s:revoke:expire:v1', v_action_id),
+            format(
+                'moderation:%s:revoke:expire:v%s',
+                v_action_id,
+                (
+                    SELECT count(*) + 1
+                      FROM %SCHEMA%.moderation_enforcement_runs AS r
+                     WHERE r.action_id = v_action_id AND r.operation = 'revoke'
+                )
+            ),
             NULL
         );
         v_count := v_count + 1;

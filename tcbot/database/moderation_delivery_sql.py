@@ -182,7 +182,7 @@ _QUEUE_RUN = text(
 
 _RUN_BY_KEY = text(
     """
-    SELECT id, status
+    SELECT id, status, action_id, operation
       FROM moderation_enforcement_runs
      WHERE idempotency_key = :idempotency_key
     """
@@ -400,6 +400,7 @@ _COMPLETE_EMPTY_RUN = text(
     UPDATE moderation_enforcement_runs
        SET status = 'completed', finished_at = now(), updated_at = now()
      WHERE id = :run_id
+       AND status IN ('queued', 'running')
        AND NOT EXISTS (
            SELECT 1 FROM moderation_enforcement_targets WHERE run_id = :run_id
        )

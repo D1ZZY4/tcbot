@@ -11,6 +11,7 @@ live in :mod:`tcbot.database.moderation_delivery_sql`.
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -184,6 +185,16 @@ async def queue_run(
             raise RuntimeError(
                 f"the enforcement run {idempotency_key!r} is already cancelled"
             )
+        if (
+            int(existing["action_id"]) != action_id
+            or str(existing["operation"]) != operation
+        ):
+            # * A reused key must name the same action and operation, or the
+            # * caller would attach its targets to someone else's run.
+            raise RuntimeError(
+                f"the enforcement run {idempotency_key!r} belongs to another "
+                "action or operation"
+            )
         run_id = int(existing["id"])
     targets = [chat_id for chat_id in dict.fromkeys(chat_ids) if chat_id]
     if targets:
@@ -336,8 +347,12 @@ async def queue_connect_replay(
             .mappings()
             .all()
         )
-        # * One token per invocation deduplicates retries; reconnect gets fresh work.
-        event = replay_token or utc_now().strftime("%Y%m%dT%H%M%S")
+        # * One token per invocation deduplicates retries; reconnect gets fresh
+        # * work. The default carries microsecond and random parts so two
+        # * invocations inside one second never collide into one episode.
+        event = replay_token or (
+            f"{utc_now().strftime('%Y%m%dT%H%M%S%f')}-{secrets.token_hex(4)}"
+        )
         queued = 0
         for row in rows:
             action_id = int(row["id"])
