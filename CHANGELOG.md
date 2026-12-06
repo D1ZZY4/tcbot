@@ -7,7 +7,8 @@ All notable changes to this project are documented here. For workflow details, s
 This section summarizes the changes since v7.1.0 (2026-11-19). The deployment
 must apply Alembic revisions `0029_drop_stale_overloads`,
 `0030_index_active_expiry`, `0031_drop_blank_reason_check`,
-`0032_lock_run_refresh`, and `0033_drop_broadcast` on the next start.
+`0032_lock_run_refresh`, `0033_drop_broadcast`, and
+`0034_recovery_guards` on the next start.
 
 ### Added
 
@@ -252,6 +253,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **A flag emoji measures as one wide glyph** (`tcbot/modules/helper/rich/style.py`): two regional indicators now pair into one cluster of width 2, so truncation never splits a flag between its halves. Behavior changes: a cut that would land inside a flag now stops before it.
 - **Bootstrap stamping requires the full head column shape** (`tcbot/database/migrations.py`): table names alone no longer prove a schema is at head; every declared table's column set must also match the metadata, and the check runs in the configured schema, or the schema is left to the ordinary upgrade path.
 - **Kick, mute, and warn proof uploads are awaited directly** (`tcbot/modules/helper/pipelines/kick_executor.py`, `mute_executor.py`, `warn_executor.py`): the upload no longer runs as a detached task the executor must cancel on every failure path. A failed upload still degrades to the action without evidence, and cancellation propagates without leaving an orphan upload behind.
+- **A recovery revision creates missing tables and indexes** (`alembic/versions/0034_recovery_guards.py`): deployments that passed the original community-schema revision with older metadata gain every declared table and index they missed, the retired broadcast audit value is dropped only when no audit row uses it, and the canonical schema objects (including the database-side ban gate for role assignments) are reinstalled. The downgrade is a no-op, matching earlier recovery revisions.
 
 ### Removed
 
@@ -291,7 +293,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **The mention guide names the canonical placeholder gate** (`docs/flows/extraction-user-data.md`): `identity.display_ref()` and `identity.display_label()` are recorded as the two wrappers that keep a numeric fallback out of a mention or quote author.
 - **The mention guide describes the addressable-button contract** (`docs/flows/extraction-user-data.md`, `docs/reference/buttons.md`): every addressable user id becomes a mention button, a private-chat panel can pass `mention_url=False`, a refused mention degrades once at the transport, and profile readers return an empty name instead of the ID.
 - **The statistics and proof guides match the rendered tables** (`docs/flows/statistics.md`, `docs/flows/proof.md`): detail tables are headerless, record tables keep date and time in separate centred columns, and the proof caption is a label/value table.
-- **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0030_index_active_expiry` is the revision a restored database is compared against.
+- **The database guides name the new migration head** (`docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): `0034_recovery_guards` is the revision a restored database is compared against.
 - **The fan-out guide imports the shared Telegram primitives from their canonical owner** (`.agents/rules/asyncio-gather-rules.md`): the example now uses `tcbot.telegram_actions` instead of the removed pipeline module.
 - **The scheduler guides name the resolvability purge boundary** (`docs/architecture/runtime.md`, `docs/flows/persistence.md`, `docs/operations/backup-and-restore.md`): a persisted row is removed when its stored `module:function` reference no longer resolves, and the restore guide names the current purge helper.
 - **The persistence guide records the join-repair target and cancelled-retry contracts** (`docs/flows/persistence.md`): reuse re-runs the idempotent queue write, cancellation clears a retry deadline the terminal run cannot consume, and connect replay does not lift a revoked or expired decision.

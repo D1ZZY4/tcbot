@@ -120,6 +120,16 @@ def stamp_bootstrap_schema(
         }
         if declared_columns != existing_columns:
             return
+    # * Column sets alone do not prove the head shape: a schema built
+    # * from older metadata can carry the right columns but miss a later
+    # * index. Create every declared index that is absent before
+    # * stamping, so the stamped schema matches the metadata it claims.
+    # * Types and constraints are not reconciled here; a schema whose
+    # * columns merely share names with the metadata can still differ
+    # * there, which is why the column check above stays strict.
+    for table in metadata.tables.values():
+        for index in table.indexes:
+            index.create(connection, checkfirst=True)
     heads = scripts.get_heads()
     if len(heads) != 1:
         return

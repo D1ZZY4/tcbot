@@ -96,7 +96,7 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0033_drop_broadcast`). The bot applies any pending revisions at
+`0034_recovery_guards`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
 Revision `0029` has a no-op downgrade: the retired function overloads are not
 recreated. Revision `0033` is the same: the dropped broadcast tables and

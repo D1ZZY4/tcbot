@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import Index
 
 from tcbot.database import migrations
 from tcbot.database.base import metadata
@@ -105,6 +106,12 @@ def test_a_bootstrapped_schema_is_stamped_at_the_head_revision(
 ) -> None:
     """Every declared table present and no version row: stamp the head."""
     _patch_inspector(monkeypatch, _declared())
+    created: list[str | None] = []
+    monkeypatch.setattr(
+        Index,
+        "create",
+        lambda self, bind=None, checkfirst=False: created.append(self.name),
+    )
     context = _FakeMigrationContext(heads=())
     connection = object()
 
@@ -114,6 +121,7 @@ def test_a_bootstrapped_schema_is_stamped_at_the_head_revision(
 
     assert context.stamped == _FakeScripts().get_heads()
     assert _schema_applied == [connection]
+    assert created
 
 
 def test_the_legacy_index_migration_skips_a_bootstrapped_schema(

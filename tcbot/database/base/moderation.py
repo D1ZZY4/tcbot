@@ -656,7 +656,6 @@ audit_events = Table(
         "enforcement_target",
         "automation_policy",
         "automation_run",
-        "broadcast_campaign",
         "scheduled_job",
         "scheduled_job_run",
         "telegram_user",

@@ -194,6 +194,20 @@ BEGIN
      OR (NEW.expires_at IS NOT NULL AND NEW.expires_at <= NEW.assigned_at) THEN
     RAISE EXCEPTION 'New role assignments must start active, unrevoked, and not already expired';
   END IF;
+  -- * The active-ban gate lives at the database boundary: every insert
+  -- * path (application grants and direct SQL alike) is refused while a
+  -- * community ban is in force for the target.
+  IF EXISTS (
+    SELECT 1
+      FROM %SCHEMA%.moderation_actions AS ma
+     WHERE ma.target_user_id = NEW.user_id
+       AND ma.action_type = 'ban'
+       AND ma.scope_type = 'community'
+       AND ma.status = 'active'
+       AND (ma.expires_at IS NULL OR ma.expires_at > now())
+  ) THEN
+    RAISE EXCEPTION 'User % is under an active community ban and cannot hold a role', NEW.user_id;
+  END IF;
   UPDATE %SCHEMA%.role_assignments AS ra
      SET status = 'expired'
    WHERE ra.user_id = NEW.user_id
