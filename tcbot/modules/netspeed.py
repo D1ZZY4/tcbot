@@ -696,6 +696,7 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         return
     cancel = threading.Event()
     submitted = False
+    concurrent_future: concurrent.futures.Future[dict] | None = None
     future: asyncio.Future[dict] | None = None
     timeout_s = _SPEEDTEST_TIMEOUT_FULL if full else _SPEEDTEST_TIMEOUT
     try:
@@ -706,10 +707,14 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         # * request boundary, so the host's bandwidth is freed instead of
         # * staying saturated by a run nobody is waiting for.
         async with asyncio.timeout(timeout_s):
-            future = loop.run_in_executor(
-                _speedtest_executor(),
-                functools.partial(_run_speedtest_locked, cancel, full=full),
+            # * Keep the concurrent future: it is the lock ownership token
+            # * (see the finally below) that the asyncio destination cannot
+            # * express, because the destination reads cancelled even while
+            # * a running worker thread ignores cancellation.
+            concurrent_future = _speedtest_executor().submit(
+                functools.partial(_run_speedtest_locked, cancel, full=full)
             )
+            future = asyncio.wrap_future(concurrent_future, loop=loop)
             submitted = True
             result: dict = await future
     except TimeoutError:
@@ -741,10 +746,17 @@ async def cmd_speedtest(ctx: Ctx) -> None:
         )
         return
     finally:
-        # * The worker releases the lock when it ends. A submission that
-        # * never reached the executor, or a future cancelled while still
-        # * queued (so the worker never ran), leaves the lock held here.
-        if not submitted or (future is not None and future.cancelled()):
+        # * Exactly one side releases: the concurrent future's cancel()
+        # * returns True only when the work never started (worker wrapper
+        # * will never run or release), and False when it is running
+        # * (worker releases in its finally) or finished (already did).
+        if (
+            not submitted
+            or concurrent_future is None
+            or (
+                future is not None and future.cancelled() and concurrent_future.cancel()
+            )
+        ):
             _run_lock.release()
 
     async def _parse_failed() -> None:
