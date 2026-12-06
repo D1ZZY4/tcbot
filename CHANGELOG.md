@@ -25,6 +25,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Health and metrics** (`tcbot/alive.py`): `/health` reports database, cache, scheduler, circuit, and polling state, and returns 503 while a dependency is degraded. `/metrics` is available when the observability extra is installed.
 - **A command registry for conversation escapes** (`tcbot/utils/prefixes.py`): a command registered after a flow was built still reaches its own handler instead of being swallowed by the conversation fallback.
 
+- **A bulk reconnect scan re-prompts joined groups** (`tcbot/modules/connect.py`): `/tcreconnect` (Owner only) walks the bot's dialog list, skips infrastructure chats, already connected groups, and groups with a pending prompt, then re-sends the connect verification page and records the pending prompt for each one. It cannot rejoin a group the bot left; only that group's admins can add it back. The report counts joined, connected, pending, sent, and failed groups.
+
 ### Changed
 
 - **Handler concurrency follows the database pool** (`tcbot/utils/update_processor.py`): the update processor admitted 64 handlers against a 10-connection default pool, moving the queue into pool-acquisition waits. The default cap is now derived from the configured pool (two handlers per connection, floored at eight, capped at 64). Behavior changes: a small-pool deployment admits fewer simultaneous handlers instead of timing out on connections.

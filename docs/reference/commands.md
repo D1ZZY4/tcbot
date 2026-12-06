@@ -22,6 +22,7 @@ Callback-only panels are listed at the end.
 | Module | Commands | Access | Origin |
 |---|---|---|---|
 | `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group administrator; event driven | Supergroup or forum only. |
+| `connect.py` | `/tcreconnect` | Owner only | Any chat; re-prompts every joined supergroup that is not connected. |
 | `disconnecting.py` | `/tcdisconnect`, `/tcdiscon` | Group creator or federation staff; `/rmtc` is Admin and above only | In-group or numeric chat id. |
 
 ## Roles

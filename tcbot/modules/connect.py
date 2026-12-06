@@ -12,6 +12,7 @@ from pyrogram.types import ChatMember
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.database.types import as_int
 from tcbot.modules.helper import decorators
 from tcbot.modules.helper.context import Ctx, chat_id_of, display_name
 from tcbot.modules.helper.handlers import (
@@ -21,10 +22,16 @@ from tcbot.modules.helper.handlers import (
 )
 from tcbot.modules.helper.identity import is_anon_admin
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.messages import replies, reply_rich
+from tcbot.modules.helper.messages import (
+    replies,
+    reply_rich,
+    reply_rich_result,
+    safe_edit,
+    send_text,
+)
 from tcbot.modules.helper.pipelines.connect_added import connection
-from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import t
+from tcbot.utils.dispatch import fan_out, gather_bounded, throw_if_cancelled
+from tcbot.utils.i18n import Safe, code, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
@@ -277,13 +284,144 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
     )
 
 
+# ─────────── Bulk reconnect scan </tcreconnect> ─────────── #
+
+
+@decorators.ratelimiter(decorators.THROTTLE_FEDERATION)
+@decorators.owner_only
+@decorators.log_execution
+async def cmd_reconnect(ctx: Ctx) -> None:
+    """Re-send the connect prompt to joined groups that are not connected.
+
+    Enumerates every supergroup or forum the bot is still a member of from
+    its dialog list, skips infrastructure chats, already connected groups,
+    and groups with a pending prompt, then sends the same verification page
+    the add-time prompt sends. A group the bot left cannot be rejoined this
+    way: only its admins can add the bot back.
+    """
+    msg = ctx.effective_message
+    user = ctx.effective_user
+    bot = ctx.bot
+    if msg is None or user is None:
+        return
+    locale = await locale_for_update(ctx)
+    status = await reply_rich_result(
+        msg,
+        t("connecting.reconnect.started", locale, plain=True),
+    )
+    scanned = 0
+    connected = 0
+    pending = 0
+    prompted = 0
+    failed = 0
+    try:
+        chats: list[object] = []
+        async for dialog in bot.get_dialogs():
+            chat = getattr(dialog, "chat", None)
+            if chat is None:
+                continue
+            chat_type = getattr(chat.type, "value", chat.type)
+            if chat_type not in ("supergroup", "forum"):
+                continue
+            if cfg.is_infrastructure_chat(chat_id_of(chat)):
+                continue
+            chats.append(chat)
+        scanned = len(chats)
+        connected_ids = {
+            as_int(g.get("chat_id")) for g in await db.groups_db.active_groups()
+        }
+        unconnected = [c for c in chats if chat_id_of(c) not in connected_ids]
+        connected = scanned - len(unconnected)
+        pending_reads = await gather_bounded(
+            [db.groups_db.get_pending(chat_id_of(c)) for c in unconnected]
+        )
+        throw_if_cancelled(pending_reads)
+        to_prompt: list[object] = []
+        for chat, stored in zip(unconnected, pending_reads, strict=True):
+            if isinstance(stored, BaseException):
+                failed += 1
+                log.warning(
+                    "tcreconnect pending read failed for %d: %s",
+                    chat_id_of(chat),
+                    stored,
+                )
+            elif stored:
+                pending += 1
+            else:
+                to_prompt.append(chat)
+        sends = await fan_out(
+            [
+                send_text(
+                    bot,
+                    chat_id_of(chat),
+                    connection.verify_prompt(0, locale),
+                    reply_markup=connection.verify_keyboard(0, locale),
+                )
+                for chat in to_prompt
+            ]
+        )
+        throw_if_cancelled(sends)
+        prompt_rows: list[tuple[object, object]] = []
+        for chat, sent in zip(to_prompt, sends, strict=True):
+            if isinstance(sent, BaseException):
+                failed += 1
+                log.warning(
+                    "tcreconnect prompt failed for %d: %s",
+                    chat_id_of(chat),
+                    sent,
+                )
+            else:
+                prompt_rows.append((chat, sent))
+        writes = await gather_bounded(
+            [
+                db.groups_db.add_pending(
+                    chat_id_of(chat),
+                    getattr(chat, "title", None) or "",
+                    user.id,
+                    getattr(sent, "id", 0),
+                )
+                for chat, sent in prompt_rows
+            ]
+        )
+        throw_if_cancelled(writes)
+        for (chat, _sent), written in zip(prompt_rows, writes, strict=True):
+            if isinstance(written, BaseException):
+                failed += 1
+                log.error(
+                    "tcreconnect pending write failed for %d: %s",
+                    chat_id_of(chat),
+                    written,
+                    exc_info=written,
+                )
+            else:
+                prompted += 1
+    except Exception:
+        log.exception("tcreconnect scan failed")
+        failed += 1
+    summary = t(
+        "connecting.reconnect.done",
+        locale,
+        scanned=Safe(code(str(scanned))),
+        connected=Safe(code(str(connected))),
+        pending=Safe(code(str(pending))),
+        prompted=Safe(code(str(prompted))),
+        failed=Safe(code(str(failed))),
+    )
+    try:
+        await safe_edit(status, summary)
+    except Exception:
+        await reply_rich(msg, summary, log_label="tcreconnect report")
+
+
 # ──────────────────────────── Handlers ──────────────────────────── #
 
 _CONNECT_CMDS = build_prefixed_filters("tcconnect") | build_prefixed_filters("tccon")
+_RECONNECT_CMDS = build_prefixed_filters("tcreconnect")
 
 __handlers__ = [
     ChatMemberHandler(connection.on_bot_added),
     MessageHandler(_CONNECT_CMDS, cmd_tcconnect),
+    MessageHandler(_RECONNECT_CMDS, cmd_reconnect),
     CallbackQueryHandler(
         connection.on_join_decision,
         pattern=rf"^({connection.join_callback}|{connection.cancel_callback})$",

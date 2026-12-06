@@ -7,13 +7,13 @@
 overview = "Connects your group to the {community} federation so federation bans, mutes, and broadcasts are applied automatically."
 
 [help.commands]
-body = "`/tcconnect` `/tccon`"
+body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
 
 [help.who]
-body = "Group admins and creators only (checked per-group)."
+body = "Group admins and creators only for `/tcconnect` (checked per-group); `/tcreconnect` is Owner only."
 
 [help.where]
-body = "Inside the group you want to connect to {community}."
+body = "Inside the group you want to connect to {community}; `/tcreconnect` runs anywhere."
 
 [help.what]
 body = """
@@ -60,6 +60,11 @@ already_connected = "This group is already connected to {community}."
 connecting = "Connecting... applying existing federation bans and mutes. This can take a moment for large federations."
 perms_required = "Please make the bot an admin with the required permissions (delete messages, ban users, invite users) and try again."
 welcome_perm_missing = "The bot does not have the new Welcome Messages admin right. Grant it in the group's administrator settings if you want Telegram's native welcome message to be available."
+
+# Bulk rescan (connect.py cmd_reconnect). Plain notices with pre-formatted counts.
+[reconnect]
+started = "Scanning every group I am in and re-sending the connect prompt where it is missing..."
+done = "Scan finished. Joined groups: {scanned}. Already connected: {connected}. Prompt pending: {pending}. Prompt sent: {prompted}. Failed: {failed}."
 
 # Six-page verification shown when the bot is added to a group (connect_verify.py).
 # Page 0 is an orientation welcome; pages 1-3 explain the membership requirements

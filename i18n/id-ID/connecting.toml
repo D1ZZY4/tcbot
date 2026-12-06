@@ -7,13 +7,13 @@
 overview = "Menghubungkan grupmu ke federasi {community} agar ban, mute, dan broadcast federasi diterapkan otomatis."
 
 [help.commands]
-body = "`/tcconnect` `/tccon`"
+body = "`/tcconnect` `/tccon`\n`/tcreconnect`"
 
 [help.who]
-body = "Hanya admin dan pemilik grup (dicek per grup)."
+body = "Hanya admin dan pemilik grup untuk `/tcconnect` (dicek per grup); `/tcreconnect` hanya Owner."
 
 [help.where]
-body = "Di dalam grup yang ingin dihubungkan ke {community}."
+body = "Di dalam grup yang ingin dihubungkan ke {community}; `/tcreconnect` bisa dijalankan di mana saja."
 
 [help.what]
 body = """
@@ -60,6 +60,11 @@ already_connected = "Grup ini sudah terhubung ke {community}."
 connecting = "Menghubungkan... menerapkan ban dan mute federasi yang ada. Bisa perlu waktu sejenak untuk federasi besar."
 perms_required = "Jadikan bot admin dengan izin yang dibutuhkan (hapus pesan, ban pengguna, undang via tautan) lalu coba lagi."
 welcome_perm_missing = "Bot belum punya izin admin Welcome Messages yang baru. Berikan izin itu di pengaturan administrator grup jika ingin pesan sambutan native Telegram tersedia."
+
+# Pemindaian massal (connect.py cmd_reconnect). Notice plain dengan angka pra-format.
+[reconnect]
+started = "Memindai semua grup yang kuikuti dan mengirim ulang prompt connect bila belum ada..."
+done = "Pemindaian selesai. Grup yang diikuti: {scanned}. Sudah terhubung: {connected}. Prompt tertunda: {pending}. Prompt terkirim: {prompted}. Gagal: {failed}."
 
 # Enam halaman verifikasi saat bot ditambahkan ke grup (connect_verify.py).
 # Halaman 0 adalah sapaan pengenalan; halaman 1-3 menjelaskan tiga syarat
