@@ -312,7 +312,9 @@ async def _process_task(
                 _cb.telegram.record_failure(exc, probe_token=outcome_token)
             else:
                 _cb.telegram.release_probe(
-                    reached_service=is_api_refusal(exc) and not is_rate_limit(exc),
+                    reached_service=is_api_refusal(exc)
+                    and not is_rate_limit(exc)
+                    and not is_local_peer_miss_or_pagination(exc),
                     probe_token=outcome_token,
                 )
             if is_permanent_telegram_error(exc):

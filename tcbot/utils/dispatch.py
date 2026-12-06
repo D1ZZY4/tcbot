@@ -29,7 +29,6 @@ from tcbot.utils.errors.exceptions import (
     is_rate_limit,
     is_unauthorized,
 )
-from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 
@@ -338,7 +337,9 @@ async def fan_out[T](
                 # * local programming errors release the probe without
                 # * declaring the transport healthy.
                 _cb.telegram.release_probe(
-                    reached_service=is_api_refusal(exc) and not is_rate_limit(exc),
+                    reached_service=is_api_refusal(exc)
+                    and not is_rate_limit(exc)
+                    and not is_local_peer_miss_or_pagination(exc),
                     probe_token=token if token else None,
                     owns_probe=legacy_delegated,
                 )
