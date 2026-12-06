@@ -128,6 +128,9 @@ async def approve_appeal_and_queue_unban(
     reviewer_name: str,
     requested_by_user_id: int | None,
     chat_ids: Sequence[int],
+    *,
+    review_chat_id: int | None = None,
+    review_message_id: int | None = None,
 ) -> tuple[bool, int | None]:
     """Accept the pending appeal, revoke its ban, and queue the unban.
 
@@ -196,12 +199,25 @@ async def approve_appeal_and_queue_unban(
             requested_by_user_id=requested_by_user_id,
             chat_ids=chat_ids,
         )
+        # * The card closure is queued in the same transaction, so a crash
+        # * after the decision commits cannot leave live buttons behind.
+        if review_chat_id and review_message_id:
+            await notifications_db.queue_review_card_edit(
+                sess, int(action_id), review_chat_id, review_message_id
+            )
         return True, run_id
 
     return await run_transaction(_work)
 
 
-async def reject_appeal(ban_id: str, reviewer_id: int, reviewer_name: str) -> bool:
+async def reject_appeal(
+    ban_id: str,
+    reviewer_id: int,
+    reviewer_name: str,
+    *,
+    review_chat_id: int | None = None,
+    review_message_id: int | None = None,
+) -> bool:
     """Reject the pending appeal and release its review slot in one transaction.
 
     The rejection is the decision and the slot release is part of it. A
@@ -248,6 +264,12 @@ async def reject_appeal(ban_id: str, reviewer_id: int, reviewer_name: str) -> bo
             .where(moderation_actions.c.id == action_id)
             .values(metadata=_drop_review_keys())
         )
+        if review_chat_id and review_message_id:
+            # * Same in-transaction closure queue as approve: the decision
+            # * and its durable card edit commit or roll back together.
+            await notifications_db.queue_review_card_edit(
+                sess, int(action_id), review_chat_id, review_message_id
+            )
         return True
 
     return await run_transaction(_work)

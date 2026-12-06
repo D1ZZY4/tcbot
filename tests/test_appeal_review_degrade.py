@@ -67,11 +67,12 @@ def test_a_demoted_reviewer_is_refused_at_decision_time(
     assert query.answers[-1][1] is True
 
 
-def test_a_failed_reject_card_edit_queues_the_outbox_retry(
+def test_a_failed_reject_card_edit_relies_on_the_in_transaction_outbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A decided appeal must not keep a card whose edit failed."""
+    """The card closure is queued inside the decision transaction."""
     enqueued: list[tuple[int, int, int]] = []
+    reject_kwargs: dict[str, Any] = {}
 
     async def _role(user_id: int, *, fresh: bool = False) -> str:
         return "admin"
@@ -97,7 +98,8 @@ def test_a_failed_reject_card_edit_queues_the_outbox_retry(
     async def _log(*args: Any, **kwargs: Any) -> None:
         return None
 
-    async def _reject(ban_id: str, admin_id: int, admin_name: str) -> bool:
+    async def _reject(*args: Any, **kwargs: Any) -> bool:
+        reject_kwargs.update(kwargs)
         return True
 
     async def _enqueue(action_id: int, chat_id: int, message_id: int) -> None:
@@ -132,7 +134,9 @@ def test_a_failed_reject_card_edit_queues_the_outbox_retry(
     )
 
     assert decided is True
-    assert enqueued == [(5, -100, 900)]
+    assert reject_kwargs.get("review_chat_id") == -100
+    assert reject_kwargs.get("review_message_id") == 900
+    assert enqueued == []
 
 
 def test_ban_read_failure_alerts_and_keeps_card(

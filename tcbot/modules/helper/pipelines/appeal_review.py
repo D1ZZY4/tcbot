@@ -38,7 +38,7 @@ from tcbot.modules.helper.rich.edit_msg import (
 from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.send_msg import send_text
 from tcbot.utils.dispatch import throw_if_cancelled
-from tcbot.utils.i18n import Safe, code, esc, t
+from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
 from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
@@ -104,7 +104,9 @@ async def _answer_review(
     the optional placeholder of the refusal copy; templates that do not use
     it ignore the value.
     """
-    await answer_alert(q, t(key, locale, role=esc(role) if role else "", plain=True))
+    # * Callback answers are plain text (see above): the role label goes
+    # * in verbatim, never escaped for a payload that does not parse it.
+    await answer_alert(q, t(key, locale, role=role or "", plain=True))
 
 
 async def _decision_role_still_valid(
@@ -341,6 +343,8 @@ class ApproveMixin:
                 display_name(admin),
                 admin.id,
                 chat_ids,
+                review_chat_id=cfg.main_group or None,
+                review_message_id=int(ban.get("review_message_id") or 0) or None,
             )
         except asyncio.CancelledError:
             raise
@@ -451,15 +455,11 @@ class ApproveMixin:
                 "approve_appeal DM to %d failed for ban %s: %s", target_id, ban_id, dm_r
             )
         if isinstance(card_r, BaseException) or card_r is False:
+            # * The durable card closure was queued inside the decision
+            # * transaction; the worker retries the refused direct edit.
             log.warning(
                 "approve_appeal review-card edit failed for ban %s: %s", ban_id, card_r
             )
-            action_id = int(ban.get("id") or 0)
-            review_id = int(ban.get("review_message_id") or 0)
-            if action_id and review_id and cfg.main_group:
-                await db.notifications_db.enqueue_review_card_edit(
-                    action_id, cfg.main_group, review_id
-                )
         if isinstance(log_r, BaseException):
             log.warning(
                 "approve_appeal appeal-log ctx failed for ban %s: %s", ban_id, log_r
@@ -538,7 +538,11 @@ class RejectMixin:
             return False
         try:
             rejected = await db.bans_db.reject_appeal(
-                ban_id, admin.id, display_name(admin)
+                ban_id,
+                admin.id,
+                display_name(admin),
+                review_chat_id=cfg.main_group or None,
+                review_message_id=int(ban.get("review_message_id") or 0) or None,
             )
         except asyncio.CancelledError:
             raise
@@ -597,16 +601,10 @@ class RejectMixin:
             log.warning(
                 "reject_appeal review-card edit failed for ban %s: %s", ban_id, card_r
             )
-        card_ok = not (isinstance(card_r, BaseException) or card_r is False)
         if isinstance(dm_r, BaseException):
             log.warning("reject_appeal DM to %d failed: %s", target_id, dm_r)
-        if not card_ok:
-            action_id = int(ban.get("id") or 0)
-            review_id = int(ban.get("review_message_id") or 0)
-            if action_id and review_id and cfg.main_group:
-                await db.notifications_db.enqueue_review_card_edit(
-                    action_id, cfg.main_group, review_id
-                )
+        # * A refused direct edit is retried from the outbox row queued
+        # * inside the rejection transaction.
         await _update_or_send_log(
             bot,
             lc,
@@ -827,6 +825,11 @@ class AppealReviewMixin(AppealVerdictsMixin):
             raise
         except Exception:
             log.exception("claim_appeal_decision failed for ban %s", ban_id)
+            # * The claim may have committed server-side before the failure
+            # * reached this process. Restore hands the slot back when it is
+            # * free and is a no-op while the claim never landed, so the
+            # * pending appeal is never stranded behind an empty slot.
+            await _restore_review_slot(ban_id, review_msg_id, review_ts)
             try:
                 await answer_alert(q, t("appeals.review.db_retry", locale, plain=True))
             except Exception as exc:

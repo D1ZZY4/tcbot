@@ -117,6 +117,9 @@ def _wire_approve(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         reviewer_name: str,
         requested_by: int | None,
         chat_ids: list[int],
+        *,
+        review_chat_id: int | None = None,
+        review_message_id: int | None = None,
     ) -> tuple[bool, int | None]:
         record["deactivated"].append(ban_id)
         return True, 77
@@ -603,8 +606,8 @@ def test_reject_refuses_a_target_the_reviewer_does_not_outrank(
     )
 
 
-def test_review_alerts_escape_a_role_label() -> None:
-    """A legacy stored role must not inject markup into a plain alert."""
+def test_review_alerts_send_the_role_label_verbatim() -> None:
+    """A plain alert shows the stored role label exactly as stored."""
     query = _FakeQuery("appeal_approve_abc_1")
     asyncio.run(
         appeal_review._answer_review(
@@ -613,5 +616,5 @@ def test_review_alerts_escape_a_role_label() -> None:
     )
     text, alert = query.answers[-1]
     assert alert is True
-    assert "&lt;b&gt;admin&lt;/b&gt;" in text
-    assert "<b>admin</b>" not in text
+    assert "<b>admin</b>" in text
+    assert "&lt;b&gt;admin&lt;/b&gt;" not in text
