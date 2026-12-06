@@ -128,22 +128,15 @@ async def execute_kick(
         return
 
     # * Optional proof is archived with the decision, so it has to land
-    # * before the audit row. The upload starts here and is awaited once;
-    # * a failed upload degrades to a kick without evidence.
-    proof_task: asyncio.Task[ProofUpload] | None = None
+    # * before the audit row; a failed upload degrades to a kick without
+    # * evidence.
+    proof_upload: ProofUpload | None = None
     if proof_msgs:
-        proof_task = asyncio.create_task(
-            upload_proof_for_action(
+        try:
+            proof_upload = await upload_proof_for_action(
                 ctx.bot, proof_msgs, target_id, admin_id, admin_fname
             )
-        )
-    proof_upload: ProofUpload | None = None
-    if proof_task is not None:
-        try:
-            proof_upload = await proof_task
         except asyncio.CancelledError:
-            proof_task.cancel()
-            await asyncio.gather(proof_task, return_exceptions=True)
             raise
         except Exception:
             log.warning("Kick proof upload skipped for target=%d", target_id)
@@ -466,9 +459,6 @@ async def execute_kick(
             # * The ban RPC was in flight. Its outcome is uncertain, exactly
             # * like a timeout, so treat it as landed and unban defensively.
             ban_landed = True
-        if proof_task is not None and not proof_task.done():
-            proof_task.cancel()
-            await asyncio.gather(proof_task, return_exceptions=True)
         if kick_action_id is not None and not kick_delivered:
             try:
                 await db.kicks_db.mark_kick_failed(kick_action_id)
@@ -483,11 +473,6 @@ async def execute_kick(
             await _queue_unban_repair()
         raise
     except Exception as exc:
-        # * Ban failed while the proof upload may still be in flight: cancel
-        # * it so no orphan upload outlives this executor.
-        if proof_task is not None and not proof_task.done():
-            proof_task.cancel()
-            await asyncio.gather(proof_task, return_exceptions=True)
         # * An unaddressable target or lost right is an expected outcome.
         # * It stays visible in the failed audit row without an Error Report.
         if is_permanent_telegram_error(exc):

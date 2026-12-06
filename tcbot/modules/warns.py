@@ -48,6 +48,7 @@ _WARN_KEYS = (
     "warn_target_name",
     "warn_prompt_chat",
     "warn_prompt_id",
+    "warn_step",
 )
 
 
@@ -169,6 +170,7 @@ async def cmd_warn(ctx: Ctx) -> int:
             )
             scope["warn_prompt_chat"] = chat_id_of(msg.chat)
             scope["warn_prompt_id"] = prompt.id
+            scope["warn_step"] = "proof"
         except Exception as exc:
             log.debug("cmd_warn proof-prompt reply failed: %s", exc)
             for key in (*_WARN_KEYS, "warn_reason"):

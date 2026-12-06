@@ -51,6 +51,7 @@ _MUTE_KEYS = (
     "mute_prompt_id",
     "mute_reason",
     "mute_extra_info",
+    "mute_step",
 )
 
 
@@ -224,6 +225,7 @@ async def cmd_mute(ctx: Ctx) -> int:
                 reply_markup=proof.keyboard(locale),
             )
             scope["mute_prompt_id"] = prompt.id
+            scope["mute_step"] = "proof"
         except Exception as exc:
             log.debug("cmd_mute proof-prompt send failed: %s", exc)
             for key in _MUTE_KEYS:

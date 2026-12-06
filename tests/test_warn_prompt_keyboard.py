@@ -53,12 +53,14 @@ def _flow() -> tuple[Any, _Query, Any]:
     flow.action = "warn"
     flow.executor = _exec
     flow._exec_key = "warn_executing"
+    flow._step_key = "warn_step"
     flow._proof_msgs_key = "warn_proof_msgs"
     flow._prompt_chat_key = "warn_prompt_chat"
     flow._prompt_id_key = "warn_prompt_id"
     flow._callback_is_live = _live  # type: ignore[method-assign]
     flow._recheck_tapper = _recheck  # type: ignore[method-assign]
     ctx.user_data["warn_proof_msgs"] = [object()]
+    ctx.user_data["warn_step"] = "proof"
     return flow, q, ctx
 
 

@@ -87,20 +87,13 @@ async def execute_warn(
             log_label="execute_warn rank-refusal",
         )
         return
-    proof_task: asyncio.Task[ProofUpload] | None = None
+    proof_upload: ProofUpload | None = None
     if proof_msgs:
-        proof_task = asyncio.create_task(
-            upload_proof_for_action(
+        try:
+            proof_upload = await upload_proof_for_action(
                 ctx.bot, proof_msgs, target_id, admin_id, admin_fname
             )
-        )
-    proof_upload: ProofUpload | None = None
-    if proof_task is not None:
-        try:
-            proof_upload = await proof_task
         except asyncio.CancelledError:
-            proof_task.cancel()
-            await asyncio.gather(proof_task, return_exceptions=True)
             raise
         except Exception:
             log.warning("Warn proof upload skipped for target=%d", target_id)

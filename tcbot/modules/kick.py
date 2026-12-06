@@ -37,6 +37,7 @@ _KICK_KEYS = (
     "kick_target_name",
     "kick_prompt_chat",
     "kick_prompt_id",
+    "kick_step",
 )
 
 
@@ -148,6 +149,7 @@ async def cmd_kick(ctx: Ctx) -> int:
                 reply_markup=proof.keyboard(locale),
             )
             scope["kick_prompt_id"] = prompt.id
+            scope["kick_step"] = "proof"
         except Exception as exc:
             log.debug("cmd_kick proof-prompt reply failed: %s", exc)
             for key in (*_KICK_KEYS, "kick_reason"):

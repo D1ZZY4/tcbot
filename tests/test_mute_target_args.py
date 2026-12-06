@@ -85,6 +85,9 @@ def test_a_restated_reply_target_does_not_hide_the_duration(
 
     assert scope["mute_duration"] == timedelta(minutes=10)
     assert scope["mute_reason"] == "spam"
+    # * The inline entry lands in the proof stage, so the stage marker must
+    # * be set or the proof handlers refuse the moderator's media and taps.
+    assert scope["mute_step"] == "proof"
 
 
 def test_a_duration_past_the_cap_is_rejected_before_state(

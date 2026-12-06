@@ -137,18 +137,13 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         )
         return
     groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,))
-    proof_task: asyncio.Task[ProofUpload] | None = None
-    if proof_msgs:
-        proof_task = asyncio.create_task(
-            upload_proof_for_action(bot, proof_msgs, target_id, admin_id, admin_fname)
-        )
     proof_upload: ProofUpload | None = None
-    if proof_task is not None:
+    if proof_msgs:
         try:
-            proof_upload = await proof_task
+            proof_upload = await upload_proof_for_action(
+                bot, proof_msgs, target_id, admin_id, admin_fname
+            )
         except asyncio.CancelledError:
-            proof_task.cancel()
-            await asyncio.gather(proof_task, return_exceptions=True)
             raise
         except Exception:
             log.warning("Mute proof upload skipped for target=%d", target_id)
