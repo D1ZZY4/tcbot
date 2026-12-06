@@ -264,7 +264,7 @@ async def execute_warn(
                     reply_markup=proof_btn,
                 )
                 return
-            if demoted_role is not None and demoted_role == target_role:
+            if demoted_role is not None:
                 await reply_rich(
                     msg,
                     t(
@@ -273,7 +273,7 @@ async def execute_warn(
                         user=Safe(
                             identity.display_ref(target_id, target_name, locale=locale)
                         ),
-                        role=target_role,
+                        role=demoted_role,
                     ),
                     log_label="Warn threshold staff exemption",
                     reply_markup=proof_btn,
@@ -374,9 +374,26 @@ async def execute_warn(
                 reply_markup=proof_btn,
             )
             return
-        already_banned = (
-            not isinstance(existing_ban, BaseException) and existing_ban is not None
-        )
+        if isinstance(existing_ban, BaseException):
+            # * An unverifiable ban state must not degrade into "not
+            # * banned": filing a duplicate decision would race the
+            # * winner and report this warn as the ban's owner. Abort
+            # * like the groups-fetch failure; the warn stays recorded.
+            log.error(
+                "Warn threshold ban active-ban read failed for target=%d: %s; "
+                "filing no ban",
+                target_id,
+                existing_ban,
+                exc_info=existing_ban,
+            )
+            await reply_rich(
+                msg,
+                replies.err_db_retry(locale, plain=True),
+                log_label="Warn threshold ban-read-fail",
+                reply_markup=proof_btn,
+            )
+            return
+        already_banned = existing_ban is not None
         groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,), chat_id)
         ban_id: str | None = None
         ban_run_id: int | None = None
@@ -675,6 +692,23 @@ async def execute_unwarn(
     warn_limit = cfg.warn_limit
     admin = ctx.effective_user
     if admin is None:
+        return
+    # * The entry gate preceded the count reads; repeat it immediately
+    # * before the removal so a demotion landing during those reads
+    # * cannot still remove the warning.
+    refusal = await guards.enforcement_refusal(
+        admin.id,
+        target_id,
+        min_role="moderator",
+        action="Unwarn",
+        locale=locale,
+    )
+    if refusal is not None:
+        await reply_rich(
+            msg,
+            refusal,
+            log_label="execute_unwarn rank-refusal-final",
+        )
         return
     try:
         removed = await db.warns_db.remove_last_warn(target_id, chat_id)

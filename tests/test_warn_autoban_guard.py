@@ -237,11 +237,19 @@ def test_threshold_ban_rechecks_the_executor_before_the_demote(
         created.append(1)
         return {"ban_id": "b1"}
 
+    async def _groups() -> list[dict[str, Any]]:
+        return [{"chat_id": 5, "title": "Group"}]
+
+    async def _no_ban(user_id: int) -> None:
+        return None
+
     monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
     monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _refusal)
     monkeypatch.setattr(warn_executor, "demote_before_enforcement", _demote)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
     monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
 
     msg = _FakeMsg()

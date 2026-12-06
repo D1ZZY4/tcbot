@@ -220,6 +220,43 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
+    # * The active-ban read at entry predates the proof upload and the
+    # * demote gate. A ban filed in that window must refuse this mute
+    # * before the decision is recorded, exactly as the kick executor
+    # * rechecks before its write: channels.editBanned replaces the
+    # * complete restriction, so recording the mute would contradict
+    # * the ban even though the worker refuses to apply it.
+    try:
+        active_ban = await db.bans_db.get_active_ban(target_id)
+    except Exception:
+        log.exception(
+            "execute_mute late active-ban read failed for target=%d", target_id
+        )
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            replies.err_db_retry(locale, plain=True),
+            log_level="debug",
+            log_label="execute_mute late ban-read-fail",
+            catch_all=True,
+        )
+        return
+    if active_ban is not None:
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            t(
+                "muting.note.banned",
+                locale,
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
+            ),
+            log_level="debug",
+            log_label="execute_mute late banned-target",
+            catch_all=True,
+        )
+        return
 
     # * The decision lands before the fan-out: no group is touched on a
     # * database failure. The decision and the live state are one record,
@@ -487,6 +524,23 @@ async def execute_unmute(
     chat_ids = [
         int(grp.get("chat_id", 0)) for grp in groups if int(grp.get("chat_id", 0) or 0)
     ]
+    # * The entry gate preceded three reads; repeat it immediately
+    # * before the revoke so a demotion landing during those reads
+    # * cannot still lift the mute.
+    refusal = await guards.enforcement_refusal(
+        admin.id,
+        target_id,
+        min_role="moderator",
+        action="Unmute",
+        locale=locale,
+    )
+    if refusal is not None:
+        await reply_rich(
+            msg,
+            refusal,
+            log_label="execute_unmute rank-refusal-final",
+        )
+        return
     try:
         revoked, run_id = await db.mutes_db.revoke_mute_and_queue_unmute(
             target_id,

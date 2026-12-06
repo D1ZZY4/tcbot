@@ -84,12 +84,14 @@ async def execute_ban_record(
     proof_items: Sequence[EvidenceItemDoc] | None,
     proof_expected_count: int,
     enforcement_chat_ids: Sequence[int],
-) -> tuple[int, bool, str, int | None]:
+) -> tuple[int, bool, str, int | None, str]:
     """Write the ban record and post the federation log.
 
     The fresh-ban and re-ban paths differ only in the log template, the
     previous-proof link, and the database write. Returns
-    ``(log_message_id, db_ok, canonical_ban_id, enforcement_run_id)``.
+    ``(log_message_id, db_ok, canonical_ban_id, enforcement_run_id, reason)``
+    where *reason* is the canonical stored reason (the race winner's when
+    this insert lost).
     The record is written first so a concurrent insert race names the
     surviving record in the log, the appeal link, and the target button.
     """
@@ -149,18 +151,31 @@ async def execute_ban_record(
             )
     except Exception:
         log.exception("Ban record write failed for ban_id=%s", ban_id)
-        return 0, False, ban_id, None
+        return 0, False, ban_id, None, reason
+    if written is None:
+        # * update_ban reports a missing record as None; that is a failed
+        # * write, not a success to log and summarize.
+        log.error("Ban record write returned no record for ban_id=%s", ban_id)
+        return 0, False, ban_id, None, reason
     # * The canonical id lives on the stored record: a concurrent ban that
     # * won the insert race owns the record now.
-    canonical_ban_id = str(written.get("ban_id") or ban_id) if written else ban_id
-    enforcement_run_id = (
-        int(written.get("enforcement_run_id") or 0) if written else 0
-    ) or None
+    canonical_ban_id = str(written.get("ban_id") or ban_id)
+    enforcement_run_id = int(written.get("enforcement_run_id") or 0) or None
     if canonical_ban_id != ban_id:
         log.warning(
             "Ban %s lost the insert race to %s; logging the canonical record",
             ban_id,
             canonical_ban_id,
+        )
+        # * The winner's reason and proof are canonical for the log, the
+        # * proof button, and the caller's summary and DM: this executor's
+        # * reason and slideshows lost the insert race and own no row.
+        reason = str(written.get("reason") or reason)
+        winner_proof_id = int(written.get("proof_message_id") or 0)
+        proof_link = (
+            message_link(proof_chat, winner_proof_id, proof_thread)
+            if winner_proof_id
+            else None
         )
     if existing is not None:
         log_text = ban_update_log(
@@ -199,10 +214,10 @@ async def execute_ban_record(
         log_msg = await send_log(bot, log_text, reply_markup=kb)
     except Exception:
         log.exception("Ban log send failed for ban_id=%s", canonical_ban_id)
-        return 0, True, canonical_ban_id, enforcement_run_id
+        return 0, True, canonical_ban_id, enforcement_run_id, reason
     log_msg_id = log_msg.id
     log.info("Ban log posted: ban_id=%s msg_id=%s", canonical_ban_id, log_msg_id)
-    return log_msg_id, True, canonical_ban_id, enforcement_run_id
+    return log_msg_id, True, canonical_ban_id, enforcement_run_id, reason
 
 
 def _origin_scope_id(prompt_chat_id: int) -> int:
@@ -441,6 +456,49 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                     catch_all=True,
                 )
             return
+        # * Verify the demote landed before the decision is written. A
+        # * failed demote is otherwise invisible on this path: the banned
+        # * user cannot rejoin to trigger join-time repair, so a staff
+        # * role surviving beside the ban would need a manual demote. A
+        # * failed verify read keeps the documented best-effort demote
+        # * semantics (the outage that broke the read breaks the write
+        # * too); a successful read that still finds a role refuses.
+        try:
+            live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning(
+                "Ban demote verify read failed for target=%d; proceeding best-effort",
+                target_id,
+            )
+            live_role = None
+        if live_role:
+            log.warning(
+                "Ban refused: target=%d still holds role %s after the demote gate",
+                target_id,
+                live_role,
+            )
+            if prompt_msg_id and prompt_chat_id:
+                await safe_edit_message(
+                    bot,
+                    prompt_chat_id,
+                    prompt_msg_id,
+                    t(
+                        "identity.refuse.ban.owner",
+                        locale,
+                        line=Safe(
+                            identity.display_ref(target_id, target_fname, locale=locale)
+                        ),
+                    )
+                    if live_role == "owner"
+                    else replies.err_db_retry(locale, plain=True),
+                    reply_markup=None,
+                    log_level="debug",
+                    log_label="Ban demote verify refusal",
+                    catch_all=True,
+                )
+            return
         # * The demote gate performs a role read, a role write, a log send and a
         # * DM send. None of those awaits was covered by the gate above, so a
         # * moderator demoted in that window could still file a federation ban.
@@ -464,7 +522,13 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                     catch_all=True,
                 )
             return
-        log_msg_id, db_ok, ban_id, enforcement_run_id = await execute_ban_record(
+        (
+            log_msg_id,
+            db_ok,
+            ban_id,
+            enforcement_run_id,
+            reason,
+        ) = await execute_ban_record(
             bot,
             meta,
             existing=existing if is_update else None,
