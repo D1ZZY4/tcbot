@@ -165,7 +165,12 @@ def test_the_claim_is_a_single_atomic_update(
     sql = compile_sql(rec.statements[0])
     assert sql.startswith("UPDATE mtproto_state SET owner=")
     assert "mtproto_state.owner = " in sql
-    assert "mtproto_state.expires_at <" in sql
+    assert "mtproto_state.expires_at <=" in sql
+    # * Lease expiry comes from the database clock, with NULL arms matching
+    # * mtproto_state_claim so a corrupt row cannot brick the namespace.
+    assert "clock_timestamp()" in sql
+    assert "mtproto_state.owner IS NULL" in sql
+    assert "mtproto_state.expires_at IS NULL" in sql
     assert "RETURNING mtproto_state.id" in sql
 
 
@@ -222,10 +227,9 @@ def test_the_refresh_fences_the_other_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only the holder can renew the lease."""
-    rec = _Recorder()
-    rec.affected = 1
+    rec = _Recorder([[{"expires_at": 123}]])
     monkeypatch.setattr(mtproto_store, "db_call", identity_db_call)
-    monkeypatch.setattr(mtproto_store, "run", rec.run)
+    monkeypatch.setattr(mtproto_store, "run_returning", rec.run_returning)
 
     held = _run(
         mtproto_store.refresh_owner(PostgresStorage("test-ns"), "a", ttl_s=90.0)
@@ -235,6 +239,9 @@ def test_the_refresh_fences_the_other_owner(
     sql = compile_sql(rec.statements[0])
     assert "mtproto_state.owner = " in sql
     assert "expires_at=" in sql
+    # * Expiry is computed by the database clock, never the host clock.
+    assert "clock_timestamp()" in sql
+    assert "RETURNING mtproto_state.expires_at" in sql
 
 
 def test_the_release_removes_only_its_own_row(

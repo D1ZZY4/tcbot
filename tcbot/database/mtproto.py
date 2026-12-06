@@ -409,16 +409,25 @@ async def _fence_leased_client(c: Client) -> None:
     client makes is_available() false before that can happen.
     """
     global _client, _lease_owner
-    try:
-        await c.stop()
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        log.debug("MTProto fenced-stop failed (non-fatal): %s", exc)
+    # * Detach first: is_available() goes false immediately, and a wedged
+    # * stop (bounded below like every other stop path) cannot resurrect
+    # * the refs or delay the fatal signal past lease expiry.
     if _client is c:
         _client = None
     _lease_owner = None
     request_fatal_shutdown("the MTProto owner lease was lost or could not be renewed")
+    try:
+        await asyncio.wait_for(c.stop(), timeout=_START_STOP_TIMEOUT_S)
+    except asyncio.CancelledError:
+        raise
+    except TimeoutError:
+        log.exception(
+            "MTProto fenced stop timed out after %.0fs; client detached "
+            "without a confirmed disconnect.",
+            _START_STOP_TIMEOUT_S,
+        )
+    except Exception as exc:
+        log.debug("MTProto fenced-stop failed (non-fatal): %s", exc)
 
 
 async def _heartbeat_lease(

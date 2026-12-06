@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import msgspec
 from pyrogram.storage import Storage, UpdateState
 from pyrogram.storage.sqlite_storage import SQLiteStorage, get_input_peer
-from sqlalchemy import ARRAY, Text, func, literal, or_, select
+from sqlalchemy import ARRAY, BigInteger, Text, extract, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as SAPoolTimeout
@@ -26,6 +26,8 @@ from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Iterator
+
+    from sqlalchemy.sql import ColumnElement
 
 log = get_logger(__name__)
 
@@ -201,6 +203,21 @@ def _like_escape(value: str) -> str:
 # ──────────────────────── Single-owner lease ───────────────────── #
 
 
+def _db_now_seconds() -> ColumnElement[int]:
+    """Return the database-clock epoch second as a SQL expression.
+
+    Lease expiry is computed by PostgreSQL, never from the application
+    wall clock: a host clock behind the database would otherwise store an
+    already-expired lease that any peer can steal from a live holder.
+    """
+    return extract("epoch", func.clock_timestamp()).cast(BigInteger)
+
+
+def _db_expires_at(ttl_s: float) -> ColumnElement[int]:
+    """Return the database-clock lease expiry for a TTL in seconds."""
+    return _db_now_seconds() + int(ttl_s)
+
+
 async def claim_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bool:
     """Atomically claim the single-owner lease for *owner*.
 
@@ -211,7 +228,6 @@ async def claim_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bo
     propagates; every other failure returns False so callers degrade
     instead of sharing one auth key twice.
     """
-    now = time.time()
     lease_id = store._lease_id()
 
     async def _take() -> Any:
@@ -224,12 +240,16 @@ async def claim_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bo
                     # * plus the re-check of the predicate after a
                     # * concurrent commit makes the update atomic, so
                     # * two claimants can never both take the lease.
+                    # * NULL arms mirror mtproto_state_claim: an unowned or
+                    # * expiry-less row is claimable, never a permanent brick.
                     or_(
                         mtproto_state.c.owner == owner,
-                        mtproto_state.c.expires_at < now,
+                        mtproto_state.c.owner.is_(None),
+                        mtproto_state.c.expires_at.is_(None),
+                        mtproto_state.c.expires_at <= _db_now_seconds(),
                     ),
                 )
-                .values(owner=owner, expires_at=now + ttl_s)
+                .values(owner=owner, expires_at=_db_expires_at(ttl_s))
                 .returning(mtproto_state.c.id)
             )
         )
@@ -256,7 +276,7 @@ async def claim_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bo
         return await db_call(
             lambda: run_returning(
                 pg_insert(mtproto_state)
-                .values(id=lease_id, owner=owner, expires_at=now + ttl_s)
+                .values(id=lease_id, owner=owner, expires_at=_db_expires_at(ttl_s))
                 # * The primary key makes the loser of the race skip the
                 # * insert instead of raising, so no lease is ever held
                 # * by two owners. The RETURNING clause reports the
@@ -279,17 +299,22 @@ async def claim_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bo
 
 
 async def refresh_owner(store: PostgresStorage, owner: str, *, ttl_s: float) -> bool:
-    """Renew the lease; False when someone else owns it (fencing)."""
+    """Renew the lease; False when someone else owns it (fencing).
+
+    No expiry predicate on purpose: an expired-but-unstolen lease must
+    still refresh (slow-start recovery depends on it), and exceptions keep
+    propagating so the heartbeat can tell a missed beat from a lost lease.
+    """
     lease_id = store._lease_id()
-    expires_at = time.time() + ttl_s
-    affected = await db_call(
-        lambda: run(
+    rows = await db_call(
+        lambda: run_returning(
             mtproto_state.update()
             .where(mtproto_state.c.id == lease_id, mtproto_state.c.owner == owner)
-            .values(expires_at=expires_at)
+            .values(expires_at=_db_expires_at(ttl_s))
+            .returning(mtproto_state.c.expires_at)
         )
     )
-    return affected > 0
+    return bool(rows)
 
 
 async def release_owner(store: PostgresStorage, owner: str) -> None:
