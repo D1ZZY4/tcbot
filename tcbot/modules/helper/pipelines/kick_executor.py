@@ -172,14 +172,16 @@ async def execute_kick(
         nonlocal repair_queued
         if kick_action_id is None or not ban_landed or kick_delivered or repair_queued:
             return
-        repair_queued = True
         try:
             repair_run = await db.moderation_delivery.queue_kick_unban_repair(
                 kick_action_id, chat_id, admin_id
             )
         except Exception:
+            # * The flag stays unset: the repair is not durable, and the
+            # * failure must stay visible instead of claiming queued.
             log.exception("Kick repair queue failed for action=%s", kick_action_id)
         else:
+            repair_queued = True
             if repair_run is not None:
                 log.warning(
                     "Kick left target=%d banned in %d; repair run %s queued",
@@ -396,6 +398,31 @@ async def execute_kick(
                         )
                     await _queue_unban_repair()
         kick_delivered = not isinstance(unban_result, BaseException)
+        if kick_delivered and kick_action_id is not None:
+            # * The pair landed: close the audit row and retire the dormant
+            # * reconcile run queued with it. Either step failing leaves the
+            # * durable run to finish both (its unban is benign and its
+            # * close is the same transition), so failures are logged here
+            # * instead of failing a kick that already landed.
+            try:
+                await db.kicks_db.mark_kick_completed(kick_action_id)
+            except Exception:
+                log.exception("Kick completion failed for action=%s", kick_action_id)
+            try:
+                dormant_run = await db.moderation_delivery.run_id_by_idempotency_key(
+                    f"moderation:{kick_action_id}:kick-unban:v1"
+                )
+                if dormant_run is not None:
+                    await db.moderation_delivery.cancel_run(
+                        dormant_run,
+                        error_detail="kick completed by the executor",
+                        expected=True,
+                    )
+            except Exception:
+                log.exception(
+                    "Kick dormant reconcile cancel failed for action=%s",
+                    kick_action_id,
+                )
         if isinstance(log_send_result, BaseException):
             log.error(
                 "Kick log send failed: %s", log_send_result, exc_info=log_send_result

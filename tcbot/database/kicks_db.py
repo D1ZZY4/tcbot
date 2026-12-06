@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from tcbot.database import moderation_db
+from tcbot.database import moderation_db, moderation_delivery
 from tcbot.database.base import moderation_actions
 from tcbot.database.documents import ActionStatus, KickDoc
 from tcbot.database.engine import (
@@ -74,6 +74,14 @@ async def log_kick(
     Proof is optional for a kick. When the moderator supplied it, the
     landed items are archived with the decision so the audit record points
     at the real media rather than only at a channel message.
+
+    The row starts ``failed`` with a dormant reconcile run queued in the
+    same transaction (the insert guard requires ``completed`` for a kick,
+    so the status flips within the transaction, mirroring
+    :func:`log_repair_kick`). The executor flips it back to ``completed``
+    and cancels the run only after the ban+unban pair lands; a crash in
+    between leaves the worker a durable unban to deliver instead of a
+    stranded ban behind a completed audit row.
     """
     now = utc_now()
 
@@ -118,11 +126,25 @@ async def log_kick(
         )
         if row is None:
             raise RuntimeError("the kick decision was not written")
+        action_id = int(row["id"])
+        await sess.execute(
+            moderation_actions.update()
+            .where(moderation_actions.c.id == action_id)
+            .values(status="failed")
+        )
         # * The investigation ends with its decision: an open case is
         # * picked up by the next decision about the same user, so the
         # * history would collapse into one case per user.
         await moderation_db.close_case(sess, case_id, admin_id)
-        return int(row["id"])
+        await moderation_delivery.queue_run(
+            sess,
+            action_id=action_id,
+            operation="reconcile",
+            idempotency_key=f"moderation:{action_id}:kick-unban:v1",
+            requested_by_user_id=admin_id,
+            chat_ids=(chat_id,),
+        )
+        return action_id
 
     return await run_transaction(_work)
 
