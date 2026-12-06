@@ -230,6 +230,8 @@ async def clear_markup(bot: Client, chat_id: int | str, message_id: int) -> None
                 message_id=message_id,
                 reply_markup=InlineKeyboardMarkup([]),
             )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         if is_edit_target_gone_error(exc) or is_edit_not_modified_error(exc):
             return
@@ -241,6 +243,8 @@ async def clear_markup_cb(q: CallbackQuery) -> None:
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
             await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([]))
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         if is_edit_target_gone_error(exc) or is_edit_not_modified_error(exc):
             return
@@ -252,6 +256,8 @@ async def answer_alert(q: CallbackQuery, text: str) -> None:
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
             await q.answer(text, show_alert=True)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("callback alert answer failed: %s", exc)
 
@@ -261,6 +267,8 @@ async def answer_ack(q: CallbackQuery) -> None:
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
             await q.answer()
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("callback ack failed: %s", exc)
 

@@ -536,6 +536,8 @@ async def _ship_throttled(payload: dict[str, Any]) -> None:
                 text_message(summary),
                 message_thread_id=_thread_id,
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             # * The summary is best effort, but its count is not: a failed
             # * rollover send must not erase the incidents it summarised.
@@ -550,6 +552,8 @@ async def _ship_throttled(payload: dict[str, Any]) -> None:
             payload,
             message_thread_id=_thread_id,
         )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         # * A report that never reached Telegram is not a sent report: it
         # * releases its reserved slot and stays in the rollover count.
@@ -582,6 +586,8 @@ async def send_to_owner(
         from tcbot.modules.helper.rich.send_msg import send_rich  # noqa: PLC0415
 
         await send_rich(_bot, _owner_id, payload)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.warning("Failed to send owner DM: %s", exc)
         # * An infra-only alert must not vanish because the owner DM is

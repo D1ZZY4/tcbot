@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from tcbot.modules.helper.rich.block import _message_with_buttons, text_message
@@ -60,6 +61,8 @@ async def reply_rich(
             ),
             label=log_label,
         )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         if is_edit_target_gone_error(exc):
             log.debug("%s reply skipped: %s", log_label, exc)

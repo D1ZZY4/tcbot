@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 from typing import TYPE_CHECKING, Any
 
@@ -39,16 +40,18 @@ def log_execution[R](
         # * IDs into the next (contextvars are task-local per ctx).
         chat = getattr(ctx, "effective_chat", None)
         user = getattr(ctx, "effective_user", None)
-        bind_request_context(
-            update_id=getattr(ctx, "update_id", None),
-            user_id=getattr(user, "id", None),
-            chat_id=getattr(chat, "id", None),
-        )
         log.debug("[%s] uid=%s enter", name, uid)
         try:
+            bind_request_context(
+                update_id=getattr(ctx, "update_id", None),
+                user_id=getattr(user, "id", None),
+                chat_id=getattr(chat, "id", None),
+            )
             result = await func(ctx)
             log.debug("[%s] uid=%s ok (%.1fms)", name, uid, elapsed_ms(t0))
             return result
+        except asyncio.CancelledError:
+            raise
         except ContinuePropagation:
             # * Dispatcher hand-off, not a failure: the next handler owns the
             # * update. Keep the trace at DEBUG like every other exit line.
