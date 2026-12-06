@@ -21,7 +21,7 @@ Memeriksa status ban federasimu.
 body = """
 Menarik profil federasi lengkap pengguna mana pun: identitas, peran, ban aktif, riwayat ban, peringatan (per grup), kick, mute, dan banding.
 
-Tiap bagian membuka keyboard drill-down inline agar kamu bisa memeriksa tiap catatan satu per satu."""
+Memerlukan peran Moderator atau di atasnya. Tiap bagian membuka keyboard drill-down inline agar kamu bisa memeriksa tiap catatan satu per satu."""
 
 [help.examples]
 body = """
@@ -140,7 +140,7 @@ status_done = "Selesai"
 status_pending = "Tertunda"
 duration_label = "Durasi"
 stored_label = "Tersimpan"
-kick_failed = "Kick ini belum selesai: langkah pengangkatan ban masih tertunda."
+kick_failed = "Kick ini belum selesai: tahap bergabung kembali masih tertunda."
 no_reason = "~tanpa alasan~"
 
 [ban_info]

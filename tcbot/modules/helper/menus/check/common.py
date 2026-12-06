@@ -15,8 +15,10 @@ from tcbot.utils.i18n import t
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
 
 # * A reason preview keeps one short line in a list; the full text stays in
-# * the detail card.
-REASON_PREVIEW_LEN = 80
+# * the detail card. The check default (80) intentionally differs from the
+# * stats list preview (60 in menus/stats/common.py) and the check ban-list
+# * preview (60 below): histories carry more context per row than stats bars.
+CHECK_REASON_PREVIEW_LEN = 80
 BAN_LIST_REASON_LEN = 60
 
 # * How a status label is emphasized: a marked active state, a bold approved
@@ -55,7 +57,7 @@ def caveat_footer(locale: str | None) -> str:
 
 
 def reason_markup(
-    stored: object, locale: str | None, limit: int = REASON_PREVIEW_LEN
+    stored: object, locale: str | None, limit: int = CHECK_REASON_PREVIEW_LEN
 ) -> str:
     """Render a stored reason as one italic preview, or the no-reason fallback."""
     text = " ".join(str(stored).split()) if stored is not None else ""

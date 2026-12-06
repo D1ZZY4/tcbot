@@ -13,9 +13,10 @@ from pyrogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.modules.helper import buttons, decorators, extraction
+from tcbot.modules.helper import buttons, decorators, extraction, guards
 from tcbot.modules.helper.ban_info import build_ban_detail, build_ban_summary
 from tcbot.modules.helper.context import Ctx, display_name
+from tcbot.modules.helper.guards import StaffAccess
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
@@ -354,6 +355,36 @@ async def on_checkme_back(ctx: Ctx) -> None:
 # ───────────────────────── Profile (/check) ────────────────────────── #
 
 
+async def _gated_locale(ctx: Ctx, q: CallbackQuery) -> str | None:
+    """Resolve locale and moderator access together for /check surfaces.
+
+    History drill-downs are staff surfaces like ``/warns`` and the stats
+    ban lists, so a non-staff tap is refused with one alert and no render.
+    The locale and access reads are independent and run in one gather.
+    """
+    tapper = ctx.effective_user
+    locale_r, access_r = await asyncio.gather(
+        locale_for_update(ctx),
+        guards.staff_access(
+            tapper.id if tapper is not None else None, min_role="moderator"
+        ),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, access_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if access_r is StaffAccess.ALLOWED:
+        return locale
+    # * A failed lookup (including a captured exception) is a retry, never a
+    # * rank denial; only a proven insufficient tier is a denial.
+    if access_r is StaffAccess.DENIED:
+        await answer_alert(q, replies.refuse_rank_insufficient(locale, plain=True))
+    else:
+        await answer_alert(q, replies.refuse_role_lookup(locale, plain=True))
+    return None
+
+
 @decorators.ratelimiter(decorators.THROTTLE_READ)
 @decorators.log_execution
 async def cmd_check(ctx: Ctx) -> None:
@@ -361,8 +392,26 @@ async def cmd_check(ctx: Ctx) -> None:
     msg = ctx.effective_message
     if msg is None:
         return
-    locale = await locale_for_update(ctx)
     user = ctx.effective_user
+    locale_r, access_r = await asyncio.gather(
+        locale_for_update(ctx),
+        guards.staff_access(
+            user.id if user is not None else None, min_role="moderator"
+        ),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, access_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if access_r is not StaffAccess.ALLOWED:
+        notice = (
+            replies.refuse_rank_insufficient(locale, plain=True)
+            if access_r is StaffAccess.DENIED
+            else replies.refuse_role_lookup(locale, plain=True)
+        )
+        await reply_rich(msg, notice, log_label="check access-denied")
+        return
     args = parse_cmd_args(msg.text)
     # * Read-only view: a typed target always beats the quoted message,
     # * so /check shows who was asked about, never who was quoted. When
@@ -417,7 +466,9 @@ async def on_check_main(ctx: Ctx) -> None:
         return
     target_id = numbers[0]
     tapper = ctx.effective_user
-    locale = await locale_for_update(ctx)
+    locale = await _gated_locale(ctx, q)
+    if locale is None:
+        return
     await ack_and_render(
         q,
         Check.profile(
@@ -451,7 +502,9 @@ async def _render_paged_list(
         await answer_ack(q)
         return
     target_id, page = numbers
-    locale = await locale_for_update(ctx)
+    locale = await _gated_locale(ctx, q)
+    if locale is None:
+        return
     await ack_and_render(q, render(target_id, page, locale))
 
 
@@ -479,7 +532,9 @@ async def on_check_ban_item(ctx: Ctx) -> None:
         await answer_ack(q)
         return
     ban_id = args[1]
-    locale = await locale_for_update(ctx)
+    locale = await _gated_locale(ctx, q)
+    if locale is None:
+        return
     await ack_and_render(q, Check.ban_detail(target_id, ban_id, locale))
 
 
@@ -495,7 +550,9 @@ async def on_check_warns(ctx: Ctx) -> None:
         await answer_ack(q)
         return
     target_id = numbers[0]
-    locale = await locale_for_update(ctx)
+    locale = await _gated_locale(ctx, q)
+    if locale is None:
+        return
     await ack_and_render(q, Check.warns_by_group(target_id, locale))
 
 
@@ -511,7 +568,9 @@ async def on_check_warn_chat(ctx: Ctx) -> None:
         await answer_ack(q)
         return
     target_id, chat_id, page = numbers
-    locale = await locale_for_update(ctx)
+    locale = await _gated_locale(ctx, q)
+    if locale is None:
+        return
     await ack_and_render(
         q,
         Check.warns_in_group(target_id, chat_id, page, locale),

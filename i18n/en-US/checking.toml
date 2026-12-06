@@ -21,7 +21,7 @@ Checks your own federation ban status.
 body = """
 Pulls a full federation profile for any user: identity, role, active ban, ban history, warnings (by group), kicks, mutes, and appeals.
 
-Each section opens a drill-down inline keyboard so you can inspect every record individually."""
+Requires the Moderator role or above. Each section opens a drill-down inline keyboard so you can inspect every record individually."""
 
 [help.examples]
 body = """

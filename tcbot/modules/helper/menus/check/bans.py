@@ -218,6 +218,7 @@ async def _ban_list_render(
                     active_emphasis=active_emphasis,
                     inactive_emphasis=inactive_emphasis,
                 ),
+                align="center",
                 raw=True,
             ),
         ]
