@@ -85,7 +85,9 @@ credited to the moderator, and a notes table (ban ID, status, date, time). The
 status is marked while active and italic once lifted.
 
 Warning groups render as a two-column table (group, warnings) with one drill-in
-button per group. A failed title lookup renders the localized unknown-group
+button per shown group, capped at 20 groups (`_WARN_GROUPS_CAP`); the header
+still names the true warn and group totals, and an overflow notice names the
+unshown remainder. A failed title lookup renders the localized unknown-group
 label, never the numeric chat id as the group name. Warnings inside a group
 render one collapsible `details` card per record whose summary names the warning
 and its number, and whose body carries the date, time, reason, and actor on
@@ -126,12 +128,15 @@ flowchart TD
 ```
 
 Every stats pane opens with the same centered header, `Title · Community`, built
-by `rich/formats.py::page_title()`. The overview then renders the Owner row, a
+by `rich/formats.py::panel_header()` (the shared `page_title()` plus divider).
+The overview then renders the Owner row, a
 `Staff` section table, and a `Details` section table; a degraded read marks only
 the affected values and closes with a footer. The staff roster opens with the
 title, a centered staff count, and one compact table per role whose first row is
-a centered `Role (n)` header. It ends with Back and Close and has no duplicate
-count footer. The roster uses the full `Developer` label, and the user list
+a centered `Role (n)` header. Each role table shows at most 40 sorted members
+(`ROSTER_ROLE_CAP`) plus an overflow notice naming the unshown remainder; the
+caption and subtitle still count every member. It ends with Back and Close and
+has no duplicate count footer. The roster uses the full `Developer` label, and the user list
 labels its activity columns `Last seen date` and `Last seen time`.
 
 Each list is one rich table with a page footer. A row carries the whole record,
@@ -144,11 +149,11 @@ username is a tappable link and every other name is plain text instead of a
 | Pane | Callback | Renderer |
 |---|---|---|
 | Overview | `stats_main` | `menus/stats/overview.py::OverviewViews.main` |
-| Staff roster | `stats_admins` | `OverviewViews.staff_roster` (one table per role, sorted names) |
+| Staff roster | `stats_admins` | `OverviewViews.staff_roster` (one table per role, sorted names, capped at 40 per role with a more-notice) |
 | Cached users | `stats_users:<page>` | `PeopleViews.users_list` (User, ID, Username, Last date, Last time) |
 | Connected groups | `stats_chats:<page>` | `ChatViews.chats_list` (Group, ID, Connected by, Date, Time) |
 | Active bans | `stats_bans:<page>` | `BanViews.bans_list` (User, ID, Ban ID, Reason, Date, Time) |
-| Ban search | `stats_bans_search` | `SearchViews.open_search`, `search_run`, `search_results` (User, ID, Ban ID, Reason) |
+| Ban search | `stats_bans_search` | `SearchViews.open_search`, `search_run`, `search_results` (User, ID, Ban ID, Reason, Date, Time) |
 | Search back | `stats_search_back` | `SearchViews.search_results` |
 
 `stats_main_btn(show_staff=..., show_users=...)` hides drill-down buttons when
@@ -261,7 +266,8 @@ a `(text, InlineKeyboardMarkup)` pair; handlers never build text themselves.
 
 Staff rows whose cached name is only a numeric fallback are resolved live with
 a bounded lookup so the roster stays readable. `buttons/check.py` caps a group
-title in a warn button at `_WARN_GROUP_TITLE_MAX = 24` characters.
+title in a warn button at `_WARN_GROUP_TITLE_MAX = 24` characters, and the
+warns-by-group list caps shown groups at 20.
 
 ## Access tiers
 

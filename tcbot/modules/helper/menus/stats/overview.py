@@ -14,9 +14,10 @@ from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import database as db
 from tcbot.modules.helper.buttons import stats_back_close_btn, stats_main_btn
-from tcbot.modules.helper.menus.stats.common import title
+from tcbot.modules.helper.menus.stats.common import ROSTER_ROLE_CAP, title
 from tcbot.modules.helper.rich.button import is_mentionable_user_id
 from tcbot.modules.helper.rich.formats import centered_text, footer, page_title
+from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
 from tcbot.utils.i18n import Safe, bold, code, divider, esc, t, user_ref
@@ -300,7 +301,10 @@ class OverviewViews:
             """Build a mention only for an account Telegram can address."""
             if uid in live_identity:
                 fname, uname = live_identity[uid]
-            label = fname or unknown
+            # * A stored first name is unbounded text; truncating the label
+            # * keeps the capped roster inside the rich-message limit even
+            # * for escape-heavy names.
+            label = truncate(fname or unknown, 32)
             if uid in absent_ids:
                 return esc(label)
             # * The roster is normally opened in a private chat, where Telegram
@@ -353,7 +357,23 @@ class OverviewViews:
                     ]
                 )
             else:
-                rows.extend(_member_row(uid) for uid in sorted(ids, key=_sort_key))
+                ordered_ids = sorted(ids, key=_sort_key)
+                rows.extend(_member_row(uid) for uid in ordered_ids[:ROSTER_ROLE_CAP])
+                if len(ordered_ids) > ROSTER_ROLE_CAP:
+                    rows.append(
+                        [
+                            table_cell(
+                                t(
+                                    "stats.roster.more",
+                                    locale,
+                                    n=len(ordered_ids) - ROSTER_ROLE_CAP,
+                                    plain=True,
+                                ),
+                                colspan=2,
+                                align="center",
+                            )
+                        ]
+                    )
             return table([], rows, compact=True, striped=True, default_valign="middle")
 
         subtitle = t(

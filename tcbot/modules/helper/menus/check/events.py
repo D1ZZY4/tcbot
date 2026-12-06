@@ -52,6 +52,11 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+# * One row and one button per warned group would grow without bound as the
+# * federation does; twenty keep the message and keyboard inside client
+# * limits, with the true totals still named in the header.
+_WARN_GROUPS_CAP: int = 20
+
 
 def _titled_notice(
     title_text: str,
@@ -127,9 +132,10 @@ class CheckEventsMixin:
             log.debug("Group titles fallback for check view: %s", exc)
             titles = {}
         total = sum(c for _, c in groups)
+        shown_groups = groups[:_WARN_GROUPS_CAP]
         warn_groups: list[tuple[str, int, int]] = []
         rows: list[list[str]] = []
-        for cid, count in groups:
+        for cid, count in shown_groups:
             group_title = _group_title(titles, cid, locale)
             rows.append([Safe(esc(group_title)), Safe(bold(str(count)))])
             warn_groups.append((group_title, count, cid))
@@ -156,6 +162,17 @@ class CheckEventsMixin:
             ),
             footer(t("checking.warns.groups_footer", locale, plain=True)),
         ]
+        if len(groups) > _WARN_GROUPS_CAP:
+            parts.insert(
+                3,
+                paragraph(
+                    t(
+                        "checking.warns.more",
+                        locale,
+                        n=len(groups) - _WARN_GROUPS_CAP,
+                    )
+                ),
+            )
         return "\n".join(parts), check_warn_groups_btn(
             target_id, warn_groups, locale=locale
         )

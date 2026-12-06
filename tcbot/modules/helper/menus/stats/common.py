@@ -18,6 +18,10 @@ SEARCH_LIMIT: int = 30
 # * so a long reason cannot stretch the table past a phone screen; the full
 # * text stays in the ban detail card.
 REASON_PREVIEW_LEN: int = 60
+# * The roster renders every role into one message. Forty rows per role keep
+# * the four tables together inside Telegram's 32768-character rich limit;
+# * a larger staff is counted in the caption and named in the more-notice.
+ROSTER_ROLE_CAP: int = 40
 
 
 def title(locale: str | None, key: str) -> str:

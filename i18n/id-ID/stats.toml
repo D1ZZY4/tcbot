@@ -14,10 +14,10 @@ body = "Menampilkan ringkasan federasi live: Owner, total staf per peran, jumlah
 [help.drills]
 title = "Rincian"
 body = """
-*Daftar Staf*: satu tabel berkelompok berisi Owner, Admin, Developer, dan Moderator, diikuti jumlah tiap peran.
+*Daftar Staf*: satu tabel ringkas per peran (Owner, Admin, Developer, dan Moderator) dengan subjudul jumlah staf.
 *Pengguna*: tabel semua pengguna yang di-cache per halaman dengan ID, username, dan aktivitas terakhir (hanya Owner, tombol dan tabelnya disembunyikan dari yang lain).
-*Chat Terhubung*: tabel semua grup aktif per halaman dengan ID, penghubung, dan tanggal terhubung.
-*Ban Pengguna*: tabel semua ban aktif per halaman dengan ID, alasan, dan tanggal, plus pintasan *Cari* untuk mencari pengguna via nama atau ID.
+*Chat Terhubung*: tabel semua grup aktif per halaman dengan ID, penghubung, dan tanggal serta waktu terhubung.
+*Ban Pengguna*: tabel semua ban aktif per halaman dengan ID, alasan, dan tanggal serta waktu ban, plus pintasan *Cari* untuk mencari pengguna via nama atau ID.
 
 Tiap tabel di halaman dengan *Sblm* dan *Lanjut* serta diakhiri tombol *Kembali* ke ringkasan utama."""
 
@@ -84,6 +84,7 @@ admins = "Admin"
 developers = "Developer"
 moderators = "Moderator"
 empty = "Belum ada staf"
+more = "… dan {n} lainnya"
 
 [users]
 title = "Pengguna"

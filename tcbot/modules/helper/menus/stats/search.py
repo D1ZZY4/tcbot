@@ -25,7 +25,7 @@ from tcbot.modules.helper.menus.stats.common import (
 from tcbot.modules.helper.rich.formats import paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import code, t, user_ref
-from tcbot.utils.time_and_date import monotonic
+from tcbot.utils.time_and_date import date_or_unknown, monotonic, time_or_unknown
 
 if TYPE_CHECKING:
     from tcbot.database.documents import BanDoc
@@ -136,16 +136,41 @@ class SearchViews:
                     ),
                     table_cell(
                         reason_markup(ban.get("reason"), locale, REASON_PREVIEW_LEN),
+                        valign="top",
                         raw=True,
+                    ),
+                    table_cell(
+                        date_or_unknown(ban.get("timestamp"), locale), align="center"
+                    ),
+                    table_cell(
+                        time_or_unknown(ban.get("timestamp"), locale), align="center"
                     ),
                 ]
             )
         body = table(
             [
-                t("stats.table.user", locale, plain=True),
-                t("stats.table.id", locale, plain=True),
-                t("stats.table.ban", locale, plain=True),
-                t("stats.table.reason", locale, plain=True),
+                table_cell(t("stats.table.user", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.id", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(
+                    t("stats.table.ban", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(t("stats.table.reason", locale, plain=True), header=True),
+                table_cell(
+                    t("stats.table.date", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
+                table_cell(
+                    t("stats.table.time", locale, plain=True),
+                    header=True,
+                    align="center",
+                ),
             ],
             rows,
             compact=True,
