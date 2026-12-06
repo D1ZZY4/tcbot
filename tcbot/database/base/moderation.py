@@ -368,7 +368,8 @@ moderation_actions = Table(
     enum_check(
         "ck_moderation_actions_type", "action_type", "warn", "mute", "ban", "kick"
     ),
-    CheckConstraint("btrim(reason) <> ''", name="ck_moderation_actions_reason"),
+    # * No non-blank check on reason: a skipped reason is stored empty and
+    # * rendered per reader, so the application contract allows blank.
     CheckConstraint(
         "duration_seconds IS NULL OR duration_seconds >= 0",
         name="ck_moderation_actions_duration",
@@ -411,6 +412,13 @@ Index(
     "ix_moderation_actions_type_status",
     moderation_actions.c.action_type,
     moderation_actions.c.status,
+)
+# * The expiry sweep and the in-force reads filter active rows by deadline.
+# * A partial index keeps permanent and settled decisions out of that scan.
+Index(
+    "ix_moderation_actions_active_expiry",
+    moderation_actions.c.expires_at,
+    postgresql_where=text("status = 'active' AND expires_at IS NOT NULL"),
 )
 Index(
     "ix_moderation_actions_target_time",
