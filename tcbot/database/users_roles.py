@@ -34,6 +34,7 @@ from tcbot.database.engine import (
     run,
     run_transaction,
 )
+from tcbot.database.ownership_guards import assert_successor_eligible
 from tcbot.database.users_cache import ensure_users
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
@@ -264,16 +265,34 @@ async def ensure_initial_owner(initial_id: int) -> None:
             .values(user_id=initial_id, created_at=utc_now(), updated_at=utc_now())
             .on_conflict_do_nothing(index_elements=["user_id"])
         )
-        await sess.execute(
-            pg_insert(role_assignments)
-            .values(
-                user_id=initial_id,
-                role_key=_OWNER_ROLE,
-                status="active",
-                assigned_at=utc_now(),
-            )
-            .on_conflict_do_nothing()
+        inserted = cast(
+            "CursorResult[Any]",
+            await sess.execute(
+                pg_insert(role_assignments)
+                .values(
+                    user_id=initial_id,
+                    role_key=_OWNER_ROLE,
+                    status="active",
+                    assigned_at=utc_now(),
+                )
+                .on_conflict_do_nothing()
+            ),
         )
+        if inserted.rowcount == 0:
+            # * A lock-bypassing writer landed an owner between the check above
+            # * and this insert. Never report the configured id as owner then:
+            # * return the real one, or raise so the outer handler re-reads.
+            real_owner = await sess.scalar(
+                select(role_assignments.c.user_id)
+                .where(
+                    role_assignments.c.role_key == _OWNER_ROLE, *_active_assignment()
+                )
+                .order_by(role_assignments.c.user_id)
+                .limit(1)
+            )
+            if real_owner is None:
+                raise RuntimeError("owner seed lost its insert and no owner exists")
+            return int(real_owner)
         return initial_id
 
     try:
@@ -425,17 +444,22 @@ async def transfer_ownership(previous_owner_id: int, new_owner_id: int) -> None:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
             {"scope": advisory_scope(cfg.db_schema, _OWNER_TRANSFER_LOCK_NAME)},
         )
+        # * The expiry predicate matches _fetch_owner_id: an expired-but-active
+        # * row is no owner, so a stale prompt cannot transfer past it.
         current_owner = await sess.scalar(
-            select(role_assignments.c.user_id).where(
-                role_assignments.c.role_key == _OWNER_ROLE,
-                role_assignments.c.status == "active",
-            )
+            select(role_assignments.c.user_id)
+            .where(role_assignments.c.role_key == _OWNER_ROLE, *_active_assignment())
+            .order_by(role_assignments.c.user_id)
+            .limit(1)
         )
         if current_owner != previous_owner_id:
             raise RuntimeError(
                 "Ownership changed while the transfer prompt was open; "
                 "no role was modified"
             )
+        # * The command layer checked these states in separate transactions;
+        # * repeat them here, in the transfer transaction and under the lock.
+        await assert_successor_eligible(sess, new_owner_id)
         await ensure_users(sess, previous_owner_id, new_owner_id)
         # * A user holds one active role, so the new owner's assignments are
         # * revoked before the owner row is written.
