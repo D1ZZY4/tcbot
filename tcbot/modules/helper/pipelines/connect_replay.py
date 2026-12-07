@@ -280,6 +280,13 @@ class ConnectionReplayMixin:
             raise RuntimeError(
                 f"cannot read federation decisions for chat {chat_id}"
             ) from mute_docs
+        # * Snapshot taken before activation: anything filed afterwards must be
+        # * detected by the post-activation re-read below, because a decision
+        # * committed before ``add_group`` did not see this group in its own
+        # * fan-out and is absent from this replay.
+        snapshot_user_ids = set(ban_uids) | {
+            int(doc.get("user_id", 0)) for doc in mute_docs
+        }
         protected = await _protected_user_ids(
             list(ban_uids) + [int(doc.get("user_id", 0)) for doc in mute_docs]
         )
@@ -320,6 +327,30 @@ class ConnectionReplayMixin:
             await db.groups_db.remove_pending(chat_id)
         except Exception:
             log.exception("remove_pending failed for chat %d after connect", chat_id)
+        # * Close the activation race: re-read the decision set now that the
+        # * group is active and queue the delta as durable work. A read failure
+        # * is reported, not hidden: the window stays possible but visible.
+        delta_user_ids: list[int] = []
+        delta_read_failed = False
+        try:
+            post_ban_uids, post_mute_docs = await asyncio.gather(
+                db.bans_db.active_ban_user_ids(),
+                db.mutes_db.active_mute_docs(),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            delta_read_failed = True
+            log.exception(
+                "Connect replay delta read failed for chat %d; a decision filed "
+                "during activation may be missing",
+                chat_id,
+            )
+        else:
+            post_ids = set(post_ban_uids) | {
+                int(doc.get("user_id", 0)) for doc in post_mute_docs
+            }
+            delta_user_ids = sorted(post_ids - snapshot_user_ids)
         chat_username: str | None = (
             getattr(chat_result, "username", None)
             if not isinstance(chat_result, BaseException)
@@ -328,7 +359,9 @@ class ConnectionReplayMixin:
         admins_list = (
             list(admins_result) if not isinstance(admins_result, BaseException) else []
         )
-        replay_blind = False
+        # * A failed delta read leaves the activation window unverified, so
+        # * the owner must see the blind warning, not a clean success.
+        replay_blind = delta_read_failed
         queued = 0
         # * One token per connect invocation: every retry of its queue write
         # * reuses the same idempotency key, while a later reconnect gets a new
@@ -378,6 +411,7 @@ class ConnectionReplayMixin:
             dict.fromkeys(
                 pending_ban_uids
                 + [int(doc.get("user_id", 0)) for doc in pending_mute_docs]
+                + delta_user_ids
             )
         )
         if pending_user_ids:
