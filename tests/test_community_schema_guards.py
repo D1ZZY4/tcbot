@@ -740,6 +740,7 @@ async def test_the_job_registry_carries_the_known_jobs(community: str) -> None:
         "role.expire",
         "enforcement.reconcile",
         "scheduler.drift",
+        "user.deletion_sweep",
         "user.erasure",
         "retention.sweep",
     }

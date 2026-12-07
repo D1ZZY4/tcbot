@@ -13,7 +13,7 @@ Callback-only panels are listed at the end.
 | `unban.py` | `/tcunban`, `/tcunb` | Developer and above | Bot DM, connected or primary supergroup/forum. |
 | `kick.py` | `/tckick`, `/tck` | Moderator and above | Connected or primary supergroup/forum. |
 | `mute.py` | `/tcmute`, `/tcm`, `/tcunmute`, `/tcunm`, `/tcum` | Moderator and above | Connected or primary supergroup/forum. |
-| `warns.py` | `/tcwarn`, `/tcw`, `/tcunwarn`, `/tcunw`, `/warns`, `/warnlist`, `/resetwarns`, `/clearwarns` | Moderator and above | Connected or primary supergroup/forum for writes; history is read-only. |
+| `warns.py` | `/tcwarn`, `/tcw`, `/tcunwarn`, `/tcunw`, `/warns`, `/warnlist`, `/resetwarns`, `/clearwarns` | Moderator and above | Connected or primary supergroup/forum. |
 | `check.py` | `/checkme`, `/cme` | Anyone | Any chat. |
 | `check.py` | `/check`, `/c`, and the history drill-down callbacks | Moderator and above | Any chat; the profile of another user is a staff surface. |
 | `appeals.py` | `/start appeal_<ref>` deep link, `#appeal` in the main group, appeal review callbacks | Banned member or staff reviewer | Deep link is private; group tag requires the primary group. |
@@ -22,7 +22,7 @@ Callback-only panels are listed at the end.
 
 | Module | Commands | Access | Origin |
 |---|---|---|---|
-| `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group administrator; event driven | Supergroup or forum only. |
+| `connect.py` | `/tcconnect`, `/tccon`, plus `MY_CHAT_MEMBER` events | Group owner; event driven | Supergroup or forum only. |
 | `connect.py` | `/tcreconnect` | Owner only | Any chat; re-prompts every joined supergroup that is not connected. |
 | `disconnecting.py` | `/tcdisconnect`, `/tcdiscon` | Group creator or federation staff; `/rmtc` is Admin and above only | In-group or numeric chat id. |
 

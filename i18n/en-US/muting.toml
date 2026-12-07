@@ -34,7 +34,7 @@ The shortest finite mute is 60 seconds; a smaller value is raised to 60 seconds.
 - `d` Days: `7d` = 7 days
 - `w` Weeks: `2w` = 2 weeks
 - `mo` Months: `3mo` = 3 months
-- `ye` Years: `1ye` = 365 days (maximum)"""
+- `ye` Years: `1ye` = 365 days"""
 
 [help.examples]
 body = """

@@ -47,9 +47,9 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant Sched as APScheduler
     Main->>Config: load environment and validate required secrets
-    Main->>KUR: discover modules and register handlers
     Main->>DB: connect engine and apply Alembic migrations in a worker thread
     Main->>DB: seed owner and destinations, then prime caches
+    Main->>KUR: discover modules and register handlers
     Main->>KUR: start client and connect Redis and the bot session
     Main->>KUR: read MAIN_GROUP with the startup budget and validate it
     Main->>Sched: register expiry retention and reconciliation jobs

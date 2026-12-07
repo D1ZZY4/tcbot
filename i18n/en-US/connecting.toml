@@ -74,13 +74,13 @@ done = "Scan finished. Joined groups: {scanned}. Already connected: {connected}.
 # uses rich blocks, and ends with a step footer and Prev/Next navigation; Connect
 # appears only on the last page.
 [verify]
-welcome_title = "Connected to {community}"
+welcome_title = "Welcome to {community}"
 welcome_intro = "I was added here to help keep {community} safe. Connecting this group means federation bans and mutes are enforced here automatically, while kicks and warnings stay local. Before anything changes, the group owner reviews a few points about membership."
 welcome_points_title = "What we will check together"
 welcome_point_1 = "This group's admin approval is on record with the coordinators or the official channel."
 welcome_point_2 = "The group is listed among the federation members."
 welcome_point_3 = "That approval is still in force and has not been withdrawn."
-welcome_hint = "Only the group owner can continue. Nothing is connected until you tap `Connect`."
+welcome_hint = "Only the group owner can continue. Use Next to review the requirements, then tap `Connect` on the last page."
 why = "Why this matters"
 step = "Step {current} of {total}"
 page_1_title = "Approval on record"

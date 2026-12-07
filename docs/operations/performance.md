@@ -108,8 +108,8 @@ attempts and the same retry interval. Both pause on an open circuit and admit
 one probe in half-open state.
 
 APScheduler runs maintenance jobs with a SQLAlchemy job store. pg_cron can own
-the pure-database expiry, role-expiry, and reconciliation jobs when
-`PG_CRON_ENABLED` is set and the extension exists; Telegram-dependent jobs
+the pure-database expiry, role-expiry, reconciliation, and drift-report jobs
+when `PG_CRON_ENABLED` is set and the extension exists; Telegram-dependent jobs
 stay with APScheduler. The handoff removes all owned pg_cron jobs on a partial
 failure so two owners never run the same sweep.
 

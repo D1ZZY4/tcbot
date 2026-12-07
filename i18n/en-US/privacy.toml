@@ -13,7 +13,7 @@ item_3 = "*Warnings and mutes*: counts, reasons, and expiry times per group."
 item_4 = "*Kick logs*: a short staff record of the action and its reason."
 item_5 = "*Appeals*: what you write and any files you attach when you appeal a ban."
 item_6 = "*Promotion requests*: your application and its review outcome."
-visibility = "Ban, warn, mute, and kick records can be looked up by anyone with `/check` or `/checkme`; changing anything still requires the proper staff rank."
+visibility = "Staff can look up ban, warn, mute, and kick records with `/check`; anyone can check their own ban status with `/checkme`. Changing anything still requires the proper staff rank."
 policy_hint = "Tap *Privacy Policy* below ↴ for the full policy, organized by section."
 
 [index]
@@ -47,8 +47,8 @@ tail = "We do not use data for advertising, profiling, or anything outside feder
 
 [section.access]
 label = "Who Can Access It"
-lead = "Reading enforcement history is open. Changing it is not."
-item_1 = "`/check` and `/checkme` let anyone look up bans, warnings, mutes, and kicks, so enforcement stays transparent."
+lead = "Reading enforcement history is a staff surface. Changing it needs rank."
+item_1 = "`/check` (Moderator and above) looks up bans, warnings, mutes, and kicks; `/checkme` shows anyone their own ban status."
 item_2 = "Banning, muting, promoting, and connecting groups require the proper {community} staff rank, re-checked on every command."
 item_3 = "Log and appeal destinations are deployment-owned chats; only staff can act on what they contain."
 tail = "No data is sold, rented, or shared with third parties."
@@ -57,10 +57,10 @@ tail = "No data is sold, rented, or shared with third parties."
 label = "How Long We Keep It"
 lead = "Different records have different lifetimes:"
 item_1 = "*Bans*: kept indefinitely as part of the federation log, so cross-group enforcement and appeal review keep working."
-item_2 = "*Identity cache*: refreshed on each interaction and pruned automatically after 90 days without activity."
+item_2 = "*Identity records*: kept as reference data until erased on request. The group membership cache is pruned after 90 days without activity."
 item_3 = "*Mutes and warnings*: timed mutes expire automatically. Warnings expire when the operator enables warn expiry; otherwise they stay until cleared."
 item_4 = "*Appeals and promotion requests*: retained after a decision for reference and audit."
-tail = "Removing cached identity data does not erase ban records needed for active enforcement."
+tail = "Removing cached membership data does not erase ban records needed for active enforcement."
 
 [section.rights]
 label = "Your Rights"

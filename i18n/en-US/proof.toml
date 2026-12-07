@@ -8,7 +8,7 @@
 
 [prompt]
 step = "Reason noted; {gerund} {target}{suffix}.\n*Reason:* {reason}\n\nGot any proof? Send photos, videos, GIFs, or files, then tap {done}{skip_hint}."
-noted = "{Doing} {target}{suffix}.\nReason: {reason}\n\nGot any proof? Send photos, videos, GIFs, or files, then tap {done}{skip_hint}."
+noted = "{Doing} {target}{suffix}.\n*Reason:* {reason}\n\nGot any proof? Send photos, videos, GIFs, or files, then tap {done}{skip_hint}."
 
 [hint]
 skip = ", or tap {label} to proceed"

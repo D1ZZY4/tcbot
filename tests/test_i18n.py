@@ -1312,7 +1312,7 @@ def test_muting_help_golden() -> None:
         "- <code>d</code> Days: <code>7d</code> = 7 days\n"
         "- <code>w</code> Weeks: <code>2w</code> = 2 weeks\n"
         "- <code>mo</code> Months: <code>3mo</code> = 3 months\n"
-        "- <code>ye</code> Years: <code>1ye</code> = 365 days (maximum)"
+        "- <code>ye</code> Years: <code>1ye</code> = 365 days"
     )
 
 

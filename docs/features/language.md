@@ -96,13 +96,14 @@ as rich markup. Module display names stay English identifiers.
 - Every locale must define every key; catalog parity is enforced by the test
   suite. A key missing everywhere logs an error and renders as a bracketed key.
 - A stale locale in a callback is checked against the actual scope and refused.
-- A locale change in one process reaches the others through the Redis L2 cache.
+- A locale change in one process reaches the others through the Redis L2 cache when Redis is configured and reachable; without it, each process keeps its own value until the L1 TTL (300 s).
 
 ## Validation
 
 ```bash
-uv run pytest tests/ -q -k i18n
+uv run pytest tests/test_i18n.py tests/test_catalog_parity.py tests/test_keyboard_locale_contract.py -q
 ```
 
-`tests/test_i18n.py` checks placeholder sets and markup balance, and
+`tests/test_i18n.py` checks placeholder sets and markup balance,
+`tests/test_catalog_parity.py` checks locale key and placeholder parity, and
 `tests/test_keyboard_locale_contract.py` checks button labels.

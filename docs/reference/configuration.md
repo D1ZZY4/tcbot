@@ -3,12 +3,13 @@
 Configuration is loaded once from environment variables by
 `tcbot/__init__.py`. For local development `python-dotenv` loads `config.env`,
 falling back to `.env`. The immutable `Configs` model is built on first access,
-so importing most submodules does not read credentials. `tcbot.modules` is the
-exception: module discovery reads `MODULES_LOAD` and `MODULES_NO_LOAD`, so
-importing it (or a module beneath it) needs the mandatory settings. A missing
-required value fails at load time with an actionable message; a malformed shape
-warns or fails at its first use, and the API credentials are checked at boot.
-The template is `config.env.example`.
+so a module that imports `cfg` at module level (most of the application,
+including `tcbot.modules` discovery, which reads `MODULES_LOAD` and
+`MODULES_NO_LOAD`) needs the mandatory settings at import time, while modules
+that defer the read stay importable without credentials. A missing required
+value fails at load time with an actionable message; a malformed shape warns or
+fails at its first use, and the API credentials are checked at boot. The
+template is `config.env.example`.
 
 ## Required values
 
@@ -70,7 +71,7 @@ through `rich/link.py`; no static URL variables remain.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ALBUM_DEBOUNCE_SECONDS` | `4` | Proof silence window, minimum 1. Proof collection is independently capped at 60 seconds, so a larger value still flushes within that window. |
+| `ALBUM_DEBOUNCE_SECONDS` | `4` | Proof silence window, minimum 1. Ban proof collection is independently capped at 60 seconds, so a larger value still flushes that ban within the cap. |
 | `WARN_LIMIT` | `3` | Per-group warn threshold, minimum 1. |
 | `WARN_EXPIRY_DAYS` | `0` | Days after which a warning stops counting toward the threshold; 0 disables expiry. Maximum 365000; a larger value falls back to 0 because the deadline cannot be represented. Warning history is kept and never deleted. |
 | `FED_WARN_LIMIT` | `0` | Federation-wide threshold; 0 disables it. |

@@ -1,9 +1,11 @@
 # Buttons
 
-This page is the reference for every inline keyboard builder in TCF Bot. All
-builders live in `tcbot/modules/helper/buttons/`. Most are re-exported by the
-package `__init__.py`, so existing dotted imports keep working; builders in
-`common.py` are reached through their own submodule. Exact
+This page is the reference for every inline keyboard builder in TCF Bot.
+Keyboard builders live in `tcbot/modules/helper/buttons/`; the rich button
+primitives they feed (`button`, `mention_button`, `button_row`) live in
+`rich/button.py`. Most builders are re-exported by the package `__init__.py`,
+so existing dotted imports keep working; builders in `common.py` are reached
+through their own submodule. Exact
 callback payloads and `WAITING_*` states are in [callbacks.md](callbacks.md);
 how the messages that carry these keyboards are rendered is in
 [Transport](../flows/transport.md).
@@ -90,21 +92,17 @@ both catalogs so the same action looks the same in every locale.
 | Symbol | Meaning | Buttons |
 |---|---|---|
 | `⤎` | go back | Back |
-| `↤` / `↦` | previous / next, continue | Prev, Continue, Connect, Next |
+| `↤` / `↦` | previous / next, continue | Prev; Next, Continue, Connect |
 | `↧` / `↥` | expand / collapse | Details, Simple |
-| `🗸` / `🗶` | confirm / refuse | Done, Confirm, Approve, Agree; Cancel, Reject, Delete, Close |
+| `🗸` / `🗶` | confirm / refuse | Done, Confirm, Approve; Cancel, Reject, Close |
 | `↷` | defer | Skip |
 | `🗩` | respond to a decision | Appeal, Submit Appeal, View Appeal |
-| `↝` / `🖈` | open elsewhere / pinned evidence | View Log, Open in PM, community links; View Proof, Proof id |
+| `↝` / `🖈` | open elsewhere / pinned evidence | View Log, Open in PM, Logs Channel; View Proof, Proof, Proof id |
 | `⤎` + `🗶` | leave a panel | Back (green) and Close (red) on read-only menus, including help sections |
-| `⇧` / `⌫` | create / remove | Publish, Discard |
-| `✎` | edit | Edit Draft, Rename |
-| `↑` / `↓` | reorder | Up, Down |
-| `+` / `☳` / `☶` | add / more / extra | Add Category, Add Item, More, Additional |
-| `🗟` | document preview | Preview |
+| `☶` | additional | Additional |
 | `🕬` / `🗪` / `🗫` | announcement / discussion / appeals channel | Main Channel, Discussion Group, Appeals Channel |
 | `⌕` | search | Search, New Search |
-| `ⓘ` / `◈` | information | Help, Privacy Policy, Preview; About, Privacy |
+| `ⓘ` / `◈` | information | Help, Privacy Policy; About, Privacy |
 | `⌘` | locale | Language |
 
 Read-only menus (stats main, help index and section, privacy index) carry a
@@ -120,7 +118,9 @@ and the marker's parentheses are stripped from the cell.
 
 ### Label ownership
 
-Every localized label lives exactly once in `i18n/<locale>/button.toml`.
+Shared button labels live in `i18n/<locale>/button.toml`, and each label is
+defined once. A domain panel may keep its own labels in that domain's catalog
+(`stats.toml` `[button]`, `checking.toml` `[profile.button]`).
 Locale-dependent builders take an explicit `locale` argument. Role names in the
 promotion picker are canonical English identifiers from `ROLE_LABEL`, not
 translated prose. `help_topics_menu_btn` and `help_topics_btn` take a `locale`
@@ -143,15 +143,16 @@ are reached through their submodule rather than the package root.
 
 | Builder | Emits | Style |
 |---|---|---|
-| `ban_log_btn` | Proof and appeal URLs, one per row | blue |
+| `ban_log_btn` | Proof and appeal URLs, one per row, plus an optional previous-proof URL row | blue |
 | `ban_update_confirm_btn` | View Log / View Proof URLs (blue), `ban_cancel` (red), `ban_continue` (blue) | mixed |
 | `appeal_button_btn` | Appeal deep link URL | blue |
 | `action_proof_btn` | Proof URL | blue |
 | `join_ban_btn` | View Log / View Proof URLs (blue), appeal URL (blue) on its own row | blue |
-| `detail_btn` | Proof / appeal URLs plus a Back callback | blue + none |
-| `reason_step_btn(action, skip_allowed)` | `<action>_skip_reason` (blue), `<action>_cancel` (red) | mixed |
-| `proof_step_btn(action, skip_allowed)` | `<action>_skip_proof` (blue), `<action>_done_proof` (green), `<action>_cancel` (red) | mixed |
+| `detail_btn` | Proof / appeal URLs plus a Back callback | blue + green |
+| `reason_step_btn(action, *, skip_allowed)` | `<action>_skip_reason` (blue), `<action>_cancel` (red) | mixed |
+| `proof_step_btn(action, *, skip_allowed)` | `<action>_skip_proof` (blue), `<action>_done_proof` (green), `<action>_cancel` (red) | mixed |
 | `connect_join_btn` | `tc_join` (blue), `tc_cancel` (red) | mixed |
+| `connect_verify_btn(step, …, total_steps)` | `tc_verify_<step>` navigation (green), `tc_join` on the last page (blue), `tc_cancel` on its own row (red) | mixed |
 
 Ban proof is mandatory, so the ban flow uses `skip_allowed=False` and emits no
 Skip button. Kick, mute, and warn allow Skip. Done and Skip claim the
@@ -163,7 +164,7 @@ Skip button. Kick, mute, and warn allow Skip. Done and Skip claim the
 |---|---|---|
 | `promote_role_btn(target_id, roles, executor_id)` | `promo_role:<role>:<target>[:<executor>]` and `promo_role_cancel:...` | role buttons blue, Cancel red |
 | `role_change_btn(target, roles, current, executor_id)` | `role_change:<role>:<target>[:<executor>]` and `role_change_cancel:...` | role buttons blue, Cancel red |
-| `demote_confirm_btn(target_id, executor_id)` | `demote_confirm:<target>[:<executor>]` (red), `demote_cancel:...` (red) | mixed |
+| `demote_confirm_btn(target_id, executor_id)` | `demote_confirm:<target>[:<executor>]` (red), `demote_cancel:...` (red) | red |
 | `promo_decision_btn(request_id)` | `promo_approve:<id>` (green), `promo_reject:<id>` (red) | mixed |
 
 The optional executor segment lets a handler refuse a different tapper. Legacy
@@ -186,8 +187,8 @@ appeal; a legacy payload without the suffix falls back to the tapped message id.
 | `check_profile_btn` | Bans, Appeals, Warnings, Kicks, Mutes drill-downs | blue |
 | `check_warn_groups_btn` | `check_warn_chat:<target>:<chat>:0` | blue |
 | `checkme_ban_btn` | Details, Proof URL, Appeal URL | blue |
-| `checkme_detail_back_btn` | Proof URL, Back | blue + none |
-| `stats_main_btn(show_staff, show_users)` | Users first (blue, Owner only), then Roster and Bans, then Chats (blue, staff only) | mixed |
+| `checkme_detail_back_btn` | Proof URL, Back | blue + green |
+| `stats_main_btn(*, show_users, show_staff)` | Users first (blue, Owner only), then Roster and Bans, then Chats (blue, staff only), then Close (red) | mixed |
 | `stats_search_row` | `stats_bans_search` | blue |
 | `stats_search_panel_btn` | `stats_search_cancel` | red |
 | `paged_drill_btn` | Numbered detail grid plus Prev/Next, used by the `/check` ban and appeal histories | mixed |
@@ -206,11 +207,12 @@ warning-group buttons.
 | `main_menu_btn` | About, Help, Additional, Privacy, Language | blue |
 | `group_start_btn` | Open PM URL, `help_menu_group` | blue |
 | `open_pm_btn(bot_username, start, locale)` | Shared Open in PM button; the caller chooses the deep-link target | blue |
-| `additional_menu_btn` | Main Channel URL alone, then Discussion Group and Appeals URLs, then Logs URL, then Back | blue + none |
+| `additional_menu_btn` | Main Channel URL alone, then Discussion Group and Appeals URLs, then Logs URL, then Back | blue + green |
+| `back_to_start_btn` | `back_to_start` | green |
 | `groups_menu_btn` | Detailed/Simple toggle | blue |
 | `help_topics_menu_btn`, `help_topics_btn`, `module_help_btn` | `helpc_*`, `helps_<module>:<index>` | blue |
 | `back_to_module_btn(callback, locale, close=False)` | module callback plus `close_msg` when the help section opts in | green + red |
-| `privacy_btn`, `privacy_policy_sections_btn` | `privacy_policy_menu`, `privacy_section_<n>`, Back | blue + none |
+| `privacy_btn`, `privacy_policy_sections_btn` | `privacy_policy_menu`, `privacy_section_<n>`, Back and Close | blue + green + red |
 | `about_sections_btn`, `back_to_about_btn` | `about_section_<n>` and the About index | blue + green |
 | `back_to_help_btn`, `back_to_help_cmd_btn`, `back_to_privacy_policy_btn` | Help and privacy return rows | green |
 | `stats_back_btn`, `stats_back_close_btn`, `check_back_markup`, `check_back_row`, `check_paged_markup`, `check_warns_back_row` | Stats and check return rows; the Close variant adds `close_msg` | green + red |

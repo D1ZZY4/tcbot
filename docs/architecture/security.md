@@ -107,7 +107,7 @@ documented demote unreachable.
 
 | Gate | Policy | Used by |
 |---|---|---|
-| `demote_before_enforcement` | Best effort. A lookup or demote failure is logged and enforcement still runs. | Ban, kick, mute, join enforcement, connect replay. |
+| `demote_before_enforcement` | Best effort. A lookup or demote failure is logged and enforcement still runs. | Ban, kick, mute, warn threshold, join enforcement, connect replay. |
 | `demote_before_unban` | Fail closed. A failed or no-op demote while the role still resolves blocks the action. | `/tcunban`, appeal approval. |
 
 The best-effort rule exists because a transient database failure must not block

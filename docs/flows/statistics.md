@@ -13,8 +13,8 @@ The callback registry is in [reference/callbacks.md](../reference/callbacks.md).
 | `/check` | `/c` | `check.py::cmd_check` | `THROTTLE_READ` |
 | `/tcstats` | `/tcs` | `stats.py::cmd_stats` | `THROTTLE_READ` |
 
-All three commands are available to any user. The overview counts in `/tcstats`
-are public; the drill-down panes are gated when opened, as described in
+`/checkme` and the overview counts in `/tcstats` are available to any user.
+`/check` and the stats drill-down panes are gated, as described in
 [Access tiers](#access-tiers).
 
 `/checkme` reads the caller role and active ban in parallel with
@@ -273,7 +273,8 @@ warns-by-group list caps shown groups at 20.
 
 | Pane | Requirement | Enforcement |
 |---|---|---|
-| `/check`, `/checkme`, overview counts | Any user | No authorization decorator; only `THROTTLE_READ` and `log_execution`. |
+| `/checkme`, overview counts | Any user | No authorization decorator; only `THROTTLE_READ` and `log_execution`. |
+| `/check` | Moderator or higher | `cmd_check` resolves `guards.staff_access(user_id, min_role="moderator")` and fails closed. |
 | `/checkme` detail and back callbacks | The ban must belong to the tapping user | `on_checkme_detail` and `on_checkme_back` compare `ban["target_user_id"]` with `q.from_user.id`. |
 | Stats staff panes (`stats_admins`, `stats_chats`, `stats_bans`, search callbacks) | Moderator or higher | `_require_staff_pane` delegates to `_gated_locale`, which gathers the locale and `guards.staff_access(user_id, min_role="moderator")` together. |
 | Stats free-text ban search | Moderator or higher | `_require_staff_input` calls the same gate and replies with a plain notice. |

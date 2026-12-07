@@ -34,7 +34,7 @@ Mute terpendek adalah 60 detik; nilai lebih kecil dinaikkan menjadi 60 detik. Ma
 - `d` Hari: `7d` = 7 hari
 - `w` Minggu: `2w` = 2 minggu
 - `mo` Bulan: `3mo` = 3 bulan
-- `ye` Tahun: `1ye` = 365 hari (maksimum)"""
+- `ye` Tahun: `1ye` = 365 hari"""
 
 [help.examples]
 body = """

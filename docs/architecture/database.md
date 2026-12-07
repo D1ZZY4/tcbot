@@ -40,7 +40,10 @@ exporter reads them to regenerate the committed schema files.
   handler can query.
 - `db_call(op, timeout=20.0)` runs one operation through the `postgres`
   circuit breaker and an `asyncio.timeout`. Every read and write goes through
-  it, so a dead database fails fast for every caller.
+  it, so a dead database fails fast for every caller. It also admits the call
+  through one process-wide gate sized to the configured pool; a nested call
+  inside an already admitted operation bypasses that gate, so concurrent
+  handlers queue at one observable point instead of inside connection checkout.
 - `run_transaction(op)` runs a callback on one session; all statements commit
   or roll back together. It already uses `db_call`, so callers must not nest another.
 - `read_connection()` is an autocommit read path.
@@ -132,9 +135,10 @@ with its messages and appeal. Status values are `active`, `completed`, `revoked`
 `rejected`, `cancelled`, and `expired`.
 
 Enforcement uses three tables: one row per run, one per target chat, and one per
-delivery attempt. The target trigger accepts only `in_progress` to `succeeded`,
-`skipped`, or `failed`; a retry is a failed row with a due deadline and never a
-return to `pending`. The trigger reads the inactive primary chat from
+delivery attempt. The target trigger admits the initial `pending` to
+`in_progress` claim, a `failed` row back to `in_progress` once its retry deadline
+passed, and `in_progress` to `succeeded`, `skipped`, or `failed`; a retry is a
+failed row with a due deadline and never a return to `pending`. The trigger reads the inactive primary chat from
 `community_settings.primary_chat_id`; the application does not publish a session
 GUC. The canonical stale-recovery function is shared by the worker and pg_cron.
 

@@ -36,7 +36,7 @@ def test_verify_prompt_shows_requirements_scope_then_confirmation() -> None:
     flow = connect_added.BuildConnection("TCF")
     welcome = flow.verify_prompt(0, "en-US")
     assert welcome.startswith('<table><tr><td align="center"><b>')
-    assert "Connected to TCF" in welcome
+    assert "Welcome to TCF" in welcome
     assert "What we will check together" in welcome
     assert "<ol>" in welcome
     for step in range(1, connect_verify.VERIFY_STEPS):
@@ -59,8 +59,8 @@ def test_verify_prompt_shows_requirements_scope_then_confirmation() -> None:
 def test_welcome_page_follows_the_reader_locale() -> None:
     """The first-add page uses the localized catalog, not the default text."""
     flow = connect_added.BuildConnection("TCF")
-    assert "Connected to TCF" in flow.verify_prompt(0, "en-US")
-    assert "Terhubung ke TCF" in flow.verify_prompt(0, "id-ID")
+    assert "Welcome to TCF" in flow.verify_prompt(0, "en-US")
+    assert "Selamat datang di TCF" in flow.verify_prompt(0, "id-ID")
 
 
 def test_non_owner_cannot_advance_the_verification(

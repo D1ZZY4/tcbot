@@ -74,13 +74,13 @@ done = "Pemindaian selesai. Grup yang diikuti: {scanned}. Sudah terhubung: {conn
 # judul tengah tebal, memakai blok rich, dan ditutup footer langkah serta
 # navigasi Prev/Next; Connect hanya muncul di halaman terakhir.
 [verify]
-welcome_title = "Terhubung ke {community}"
+welcome_title = "Selamat datang di {community}"
 welcome_intro = "Saya ditambahkan di sini untuk menjaga keamanan {community}. Menghubungkan grup ini membuat ban dan mute federasi ditegakkan otomatis di sini, sementara kick dan peringatan tetap di grup. Sebelum ada perubahan, pemilik grup meninjau beberapa poin keanggotaan."
 welcome_points_title = "Yang akan kita periksa bersama"
 welcome_point_1 = "Persetujuan admin grup ini tercatat di koordinator atau kanal resmi."
 welcome_point_2 = "Grup ini tercantum dalam daftar anggota federasi."
 welcome_point_3 = "Persetujuan itu masih berlaku dan belum ditarik."
-welcome_hint = "Hanya pemilik grup yang bisa melanjutkan. Belum ada yang terhubung sampai kamu mengetuk `Hubungkan`."
+welcome_hint = "Hanya pemilik grup yang bisa melanjutkan. Gunakan Lanjut untuk meninjau persyaratan, lalu ketuk `Hubungkan` di halaman terakhir."
 why = "Mengapa ini penting"
 step = "Langkah {current} dari {total}"
 page_1_title = "Persetujuan tercatat"
@@ -113,5 +113,5 @@ perm_invite = "Undang pengguna"
 perm_invite_why = "Membuat tautan grup yang dipakai federasi."
 page_6_title = "Siap menghubungkan"
 page_6_body = "Kamu telah meninjau poin keanggotaan, cakupan moderasi, dan izin yang dibutuhkan bot. Menghubungkan akan mendaftarkan grup ini, memutar ulang ban dan mute aktif, serta menyalakan penegakan federasi mulai sekarang."
-page_6_detail = "Putaran ulang dibatasi. Jika sebagian pembatasan belum bisa diterapkan, bot mengantreannya dan terus mencoba; catatan koneksi mencatat hasilnya."
+page_6_detail = "Putaran ulang dibatasi. Jika sebagian pembatasan belum bisa diterapkan, bot mengantrekannya dan terus mencoba; catatan koneksi mencatat hasilnya."
 page_6_note = "Hanya pemilik grup yang bisa menekan Hubungkan. Batal membiarkan grup ini apa adanya."

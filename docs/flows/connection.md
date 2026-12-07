@@ -25,7 +25,7 @@ flowchart TD
     INFRA -->|no| ANON{Anonymous admin}
     ANON -->|yes| NO
     ANON -->|no| CHECKS["gather member, is_connected, pending, bot member"]
-    CHECKS --> ROLE{Sender admin or creator}
+    CHECKS --> ROLE{Sender is the group owner}
     ROLE -->|no| NO
     ROLE -->|yes| PRIM{Primary group}
     PRIM -->|yes| NO
@@ -49,11 +49,11 @@ native welcome message.
 | Chat type | `cmd_tcconnect` | A basic group gets the upgrade notice; a channel or other type gets the group-only reply. |
 | Infrastructure chat | `cfg.is_infrastructure_chat` | Refuse; log, proof, appeal, and main destinations are not managed groups. |
 | Anonymous admin | `identity.is_anon_admin` | Refuse; the placeholder name cannot be attributed. |
-| Sender role | `get_chat_member` with lookup timeout | Administrator or Owner required. |
+| Sender role | `get_chat_member` with lookup timeout | Group Owner required (an Administrator is refused). |
 | Primary group | `cfg.is_primary_group` | Refuse; already an enforcement destination. |
 | Connection state | `groups_db.is_connected(fresh=True)` | Fail closed on a database error. |
 | Pending state | `groups_db.get_pending` | Fail closed on a database error. |
-| Bot rights | `BuildConnection.check_perms` | Refuse and add a pending row for later retry. |
+| Bot rights | `BuildConnection.check_perms` | `/tcconnect` refuses with the required-rights notice; the join prompt's Connect tap stores a pending row so a later retry can complete it. |
 
 ## Bot-added flow
 
@@ -74,21 +74,25 @@ flowchart TD
     PRIM -->|yes| ENSURE[ensure_primary_group registry row]
     PRIM -->|no| INFRA{Infrastructure chat}
     INFRA -->|yes| IGNORE
-    INFRA -->|no| PENDING{Pending row with owner and admin rights}
+    INFRA -->|no| PENDING{Pending row, bot admin rights, actor is group owner}
     PENDING -->|yes| AUTO[complete_join auto-complete]
     PENDING -->|no| DUP{Already connected or pending}
     DUP -->|yes| IGNORE
     DUP -->|no| PROMPT[Send welcome page and add_pending]
-    PROMPT --> V1["tc_verify_1: approval on record"]
+    PROMPT --> V0["tc_verify_0: welcome"]
+    V0 --> V1["tc_verify_1: approval on record"]
     V1 --> V2["tc_verify_2: listed with the federation"]
     V2 --> V3["tc_verify_3: approval still stands"]
-    V3 --> SCOPE["tc_verify_4: moderation scope page"]
-    SCOPE --> FINAL["tc_verify_5: final confirmation page"]
+    V3 --> SCOPE["tc_verify_4: moderation scope"]
+    SCOPE --> PERMS["tc_verify_5: bot admin rights"]
+    PERMS --> FINAL["tc_verify_6: final confirmation"]
     FINAL --> CONNECT["tc_join: owner-only Connect button"]
+    V1 -->|Prev| V0
     V2 -->|Prev| V1
     V3 -->|Prev| V2
     SCOPE -->|Prev| V3
-    FINAL -->|Prev| SCOPE
+    PERMS -->|Prev| SCOPE
+    FINAL -->|Prev| PERMS
 ```
 
 An anonymous add stores owner `0` and leaves the verification pages for the group

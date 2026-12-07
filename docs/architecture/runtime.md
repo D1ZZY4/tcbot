@@ -41,8 +41,10 @@ builtin `TimeoutError` do. Cancellation always propagates.
 `gather_bounded()` serves pure database bursts without breaker interaction. Its
 default limit is derived from `DB_POOL_SIZE` plus `DB_MAX_OVERFLOW`, capped at
 five, leaves at least one connection for an interactive handler, and is enforced
-by one process-wide gate per event loop. Both dispatchers create slot tasks in
-bounded chunks and await their cancellation unwind before propagating.
+by one process-wide gate per event loop. Both dispatchers run their slots
+through a fixed worker pool, so the task count follows the concurrency budget
+rather than the input size, and both await their cancellation unwind before
+propagating.
 
 Both breakers use `failure_threshold = 5` and `recovery_timeout = 60` seconds.
 `HALF_OPEN` admits a single probe. A probe that reaches the service closes the
@@ -58,7 +60,9 @@ admit, which the enforcement worker uses to size its claims. See
 and monotonic measurement. All database timestamps are stored
 in UTC, and naive values are assumed UTC before arithmetic. `parse_duration()`
 accepts `s`, `m`, `h`, `d`, `w`, `mo`, and `ye` suffixes with a 366-day cap,
-which stays inside Telegram's finite restriction limit.
+which stays inside Telegram's finite restriction limit; it rejects a zero,
+negative, or overflowing value and raises a finite value below 60 seconds to
+that floor.
 
 `utils/transport.py` owns the application-level deadlines
 `TELEGRAM_LOOKUP_TIMEOUT = 3.0`, `TELEGRAM_STARTUP_LOOKUP_TIMEOUT = 30.0`, and
@@ -151,7 +155,10 @@ pg_cron is opt-in through `PG_CRON_ENABLED` and only used when the extension
 exists. Its job names match the `scheduled_jobs` registry keys. When pg_cron owns
 the expiry work, the scheduled-job registry claim is the duplicate guard; the
 APScheduler expiry job is removed on a successful hand-off. A partial failure
-removes all owned pg_cron jobs so the two owners never run the same sweep.
+removes all owned pg_cron jobs so the two owners never run the same sweep. The
+Python job is also what invalidates expired role cache entries, so with pg_cron
+owning the sweep a cached role display can lag an expiry by at most the cache
+TTL; authorization reads always pass `fresh=True`.
 
 ## Cache mechanics
 

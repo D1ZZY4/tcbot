@@ -61,7 +61,8 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
 1. Set up logging and initialize Sentry when a DSN is configured.
 2. Start the Flask keep-alive server on `cfg.bind_host` and `cfg.port`. The port
    is probed first so a bind failure fails fast.
-3. `_run_polling()` builds the single Kurigram client and calls
+3. `_run_polling()` reads the single shared Kurigram client from
+   `mtproto_mod.client()` and calls
    `init_shared_subsystems()`: it loads the catalog off the event loop, connects
    PostgreSQL (migrations run inside `connect()`), then in parallel seeds the
    Owner, registers infrastructure destinations, registers the primary group,
@@ -70,9 +71,9 @@ See [Database](database.md), [Security](security.md), and [Runtime](runtime.md).
    member-cache harvester at group `-1`, the modules, a last-responder callback
    handler at group `20`, and the error handler), so the dispatcher can never
    consume an update handlerless, and starts the Kurigram session.
-5. After the session is up it reads and validates `MAIN_GROUP` with the startup
-   budget, reads the live Owner, caches the bot identity, and attaches the error
-   reporter. `_run_polling()` then configures both workers, syncs pg_cron
+5. After the session is up it attaches the error reporter, then reads and
+   validates `MAIN_GROUP` with the startup budget, reads the live Owner, and
+   caches the bot identity. `_run_polling()` then configures both workers, syncs pg_cron
    schedules, starts the scheduler, spawns hot-cache warming, and enters the
    native long-polling idle loop. There is one transport in every environment.
    Per-handler `ratelimiter()` decorators provide throttling.

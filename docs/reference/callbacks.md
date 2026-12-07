@@ -13,9 +13,9 @@ were formerly in a separate button-styles reference.
 | Ban | `WAITING_UPDATE_CONFIRM` | 1 | `pipelines/ban_session.py` |
 | Kick, mute, warn | `WAITING_REASON` | 0 | `pipelines/mod_action_steps.py` |
 | Kick, mute, warn | `WAITING_PROOF` | 1 | `pipelines/mod_action_steps.py` |
-| Appeal | `WAITING_APPEAL` | 0 | `pipelines/appeal_submit.py` |
+| Appeal | `WAITING_APPEAL` | 0 | `pipelines/appeal_submit.py` and `appeal_post.py` |
 
-The `menus/check/` and `menus/stats/` surfaces, `check_common.py`, and other flows define no `WAITING_*` state.
+The `menus/check/` and `menus/stats/` surfaces, `menus/check/common.py`, and other flows define no `WAITING_*` state.
 Stats search uses `ctx.user_data` keys instead.
 
 ## Callback namespace by domain
@@ -85,12 +85,11 @@ two-part shapes remain valid.
 | `help_menu`, `help_menu_group`, `helpc_main`, `help_<module>`, `helpc_<module>`, `helps_<module>:<index>`, `helpcs_<module>:<index>` | `help.py`. |
 | `privacy_menu`, `privacy_policy_menu`, `privacy_section_<n>` | `privacy.py`. |
 | `back_to_start`, `close_msg`, `menu_groups`, `menu_groups_simple`, `menu_groups_details` | `start.py`. |
-| `groups_details`, `groups_simple` | `groups.py`. |
 | `language_menu`, `lang:list:(user|group)`, `lang:set:<scope>:<code>` | `language.py`. |
 
 ### Connection
 
-`tc_verify_0` through `tc_verify_5` are the Prev/Next steps of the six-page
+`tc_verify_0` through `tc_verify_6` are the Prev/Next steps of the seven-page
 verification wizard, built by `buttons/flows.py::connect_verify_btn` and handled
 by `connect_verify.handle_verify_step`. `tc_join` and `tc_cancel` come from the
 same builder: Connect appears only on the last page, while Cancel sits on its own
@@ -108,10 +107,11 @@ This page stays focused on the payload grammar and the state registry.
 ## Parsing and freshness
 
 `rich/edit_msg.py` owns `callback_args`, `callback_args_optional`, and
-`callback_numbers`; all validate segment counts before indexing. `callback_is_current()`
-compares `query.message.chat.id` and `query.message.message_id` with the values
-recorded at flow entry and fails closed when no integer identity was recorded.
-Stale taps are answered and discarded.
+`callback_numbers`; all validate segment counts before indexing.
+`scope.callback_is_current()` in `helper/scope.py` compares
+`query.message.chat.id` and `query.message.id` with the values recorded at flow
+entry and fails closed when no integer identity was recorded. Stale taps are
+answered and discarded.
 
 | Call site | Freshness keys |
 |---|---|

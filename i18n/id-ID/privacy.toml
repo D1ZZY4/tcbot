@@ -13,7 +13,7 @@ item_3 = "*Peringatan dan mute*: jumlah, alasan, dan waktu kedaluwarsa per grup.
 item_4 = "*Log kick*: catatan singkat untuk staf tentang tindakan dan alasannya."
 item_5 = "*Banding*: tulisanmu dan lampiran apa pun saat kamu mengajukan banding atas ban."
 item_6 = "*Permintaan promosi*: lamaranmu dan hasil tinjauannya."
-visibility = "Catatan ban, peringatan, mute, dan kick bisa dilihat siapa pun dengan `/check` atau `/checkme`; mengubah apa pun tetap butuh peran staf yang sesuai."
+visibility = "Staf bisa menelusuri catatan ban, peringatan, mute, dan kick dengan `/check`; siapa pun bisa mengecek status ban sendiri dengan `/checkme`. Mengubah apa pun tetap butuh peran staf yang sesuai."
 policy_hint = "Ketuk *Kebijakan Privasi* di bawah ↴ untuk kebijakan lengkap, per bagian."
 
 [index]
@@ -47,8 +47,8 @@ tail = "Kami tidak memakai data untuk iklan, profiling, atau keperluan apa pun d
 
 [section.access]
 label = "Yang Bisa Mengakses"
-lead = "Membaca riwayat penegakan terbuka. Mengubahnya tidak."
-item_1 = "`/check` dan `/checkme` membiarkan siapa pun melihat ban, peringatan, mute, dan kick, agar penegakan tetap transparan."
+lead = "Membaca riwayat penegakan adalah wewenang staf. Mengubahnya butuh peran."
+item_1 = "`/check` (Moderator ke atas) menelusuri ban, peringatan, mute, dan kick; `/checkme` menampilkan status ban sendiri untuk siapa pun."
 item_2 = "Menge-ban, mem-mute, mempromosikan, dan menghubungkan grup butuh peran staf {community} yang sesuai, dicek ulang di tiap perintah."
 item_3 = "Tujuan log dan banding adalah chat milik deployment; hanya staf yang bisa bertindak atas isinya."
 tail = "Tidak ada data yang dijual, disewakan, atau dibagikan ke pihak ketiga."
@@ -57,10 +57,10 @@ tail = "Tidak ada data yang dijual, disewakan, atau dibagikan ke pihak ketiga."
 label = "Berapa Lama Kami Menyimpan"
 lead = "Setiap jenis catatan punya masa berlaku berbeda:"
 item_1 = "*Ban*: disimpan tanpa batas sebagai bagian log federasi, agar penegakan lintas grup dan tinjauan banding tetap berjalan."
-item_2 = "*Cache identitas*: disegarkan tiap interaksi dan dipangkas otomatis setelah 90 hari tanpa aktivitas."
+item_2 = "*Catatan identitas*: disimpan sebagai data referensi sampai dihapus atas permintaan. Cache keanggotaan grup dipangkas setelah 90 hari tanpa aktivitas."
 item_3 = "*Mute dan peringatan*: mute berjangka kedaluwarsa otomatis. Peringatan kedaluwarsa bila operator mengaktifkannya; jika tidak, bertahan sampai dihapus."
 item_4 = "*Banding dan permintaan promosi*: disimpan setelah diputuskan untuk referensi dan audit."
-tail = "Menghapus data identitas yang di-cache tidak menghapus catatan ban yang masih dibutuhkan penegakan."
+tail = "Menghapus data keanggotaan yang di-cache tidak menghapus catatan ban yang masih dibutuhkan penegakan."
 
 [section.rights]
 label = "Hak Kamu"

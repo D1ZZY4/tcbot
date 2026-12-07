@@ -12,12 +12,11 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from tcbot.utils.i18n import t
 
 # * Button colors are semantic (see docs/reference/buttons.md): PRIMARY (blue)
-# * is the default for actions,
-# * navigation, and links; SUCCESS (green) commits a positive decision such
-# * as approve, agree, Done, or publish; DANGER (red) marks destructive or
-# * rejecting actions such as delete, discard, demote, and reject. Back,
-# * Cancel, and page navigation stay unstyled so the colored buttons lead.
-# * Older clients ignore the style field, so color is purely additive.
+# * is the default for actions and links; SUCCESS (green) marks positive
+# * navigation and commits such as Back, Prev/Next, approve, or Done; DANGER
+# * (red) marks destructive or rejecting actions such as Cancel, Close,
+# * delete, demote, and reject. Older clients ignore the style field, so
+# * color is purely additive.
 
 
 def back_button(callback_data: str, locale: str | None = None) -> InlineKeyboardButton:

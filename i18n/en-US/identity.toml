@@ -19,7 +19,7 @@ owner = "{line} runs the place, not getting kicked here."
 [refuse.mute]
 self = "Mute yourself? That's not how this works."
 this_bot = "Muting me won't do much - I don't message on my own anyway."
-telegram = "Telegram service messages aren't muteable from here."
+telegram = "Telegram service messages can't be muted from here."
 anon_admin = "Cannot mute the anonymous admin placeholder."
 owner = "{line} runs the place, muting doesn't apply here."
 
@@ -43,7 +43,7 @@ moderator = "{line} is a Moderator. Staff aren't federation-bannable, nothing to
 
 [refuse.unmute]
 self = "Can't unmute yourself - ask a mod."
-this_bot = "{line} - bots aren't muteable, nothing to undo."
+this_bot = "{line} - bots can't be muted, nothing to undo."
 telegram = "Telegram service was never muted."
 other_bot = "{line} is a bot. Bots cannot be muted, so there is nothing to undo."
 anon_admin = "Anonymous admin was never muted."
