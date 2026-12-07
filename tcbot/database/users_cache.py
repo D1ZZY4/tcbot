@@ -662,13 +662,19 @@ async def upsert_user_if_changed(
     Returns True when a DB write was performed, False when skipped.
     """
     cached = await user_mention_cache.peek(user_id)
-    # * Compare the full triple: last_name-only changes must also write.
-    if isinstance(cached, list) and _cached_triple(cached) == (
-        first_name,
-        username,
-        last_name,
-    ):
-        return False
+    placeholder = is_placeholder_name(first_name)
+    if cached is CACHE_MISS and placeholder:
+        # * A placeholder write invalidates instead of filling, so peek always misses.
+        cached = await user_mention_cache.get_or_fetch(
+            user_id, lambda: _fetch_mention_triple(user_id)
+        )
+    if isinstance(cached, list):
+        c_first, c_username, c_last = _cached_triple(cached)
+        # * Compare the full triple: last_name-only changes must also write.
+        if (c_username, c_last) == (username, last_name) and (
+            placeholder or c_first == first_name
+        ):
+            return False
     return await upsert_user(user_id, username, first_name, last_name)
 
 

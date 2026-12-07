@@ -107,8 +107,8 @@ collected module handlers, and the error handler.
 Most module handlers sit in Kurigram group `0`, where the dispatcher runs the
 first matching handler. A handler that does not own an update must hand it on
 with `ContinuePropagation` instead of returning normally; a later group does not
-suppress earlier groups. The unowned-callback responder sits in group `20`, so it
-runs only after every module handler has declined the tap. Commands are matched by
+suppress earlier groups. The unowned-callback responder sits in group `20` and
+runs after every tap. It sends an answer only when no handler before it did. Commands are matched by
 `build_prefixed_filters()` against all configured prefixes. See
 [Commands](../reference/commands.md) for the ownership table.
 
