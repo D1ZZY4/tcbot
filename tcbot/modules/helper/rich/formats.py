@@ -5,27 +5,27 @@
 """Rich block formats: headings, centered titles, text, quotes, highlights, code and footnotes.
 
 Every helper returns rich HTML inline or block markup. Untrusted text is
-escaped by ``rich.style.esc``; callers may pass trusted rendered markup only
-where a helper explicitly documents it.
+escaped by ``tcbot.utils.text.esc``; callers may pass trusted rendered markup
+only where a helper explicitly documents it.
 """
 
 from __future__ import annotations
 
-from tcbot.modules.helper.rich.style import bold, esc
-from tcbot.modules.helper.rich.table import table, table_cell
+import re
 
-# * Kurigram's date-time entity accepts these format letters in any order:
-# * relative, weekday, day, long day, time, and long time. "r" stands alone.
-_TIME_FORMAT_LETTERS: frozenset[str] = frozenset("wdDtT")
+from tcbot.modules.helper.rich.style import bold
+from tcbot.modules.helper.rich.table import table, table_cell
+from tcbot.utils.text import esc
+
+# * The documented format regex is ``r|w?[dD]?[tT]?``: "r" (relative) stands
+# * alone, otherwise an optional weekday, an optional day, and an optional time
+# * must appear in that order. The whole format is optional.
+_TIME_FORMAT_RE = re.compile(r"^(?:r|w?[dD]?[tT]?)$")
 
 
 def _valid_time_format(fmt: str) -> bool:
     """Return True when ``fmt`` is a format Telegram's date-time entity accepts."""
-    if not fmt:
-        return False
-    if fmt == "r":
-        return True
-    return "r" not in fmt and set(fmt) <= _TIME_FORMAT_LETTERS
+    return bool(_TIME_FORMAT_RE.fullmatch(fmt))
 
 
 def centered_text(text: object, *, raw: bool = False) -> str:
@@ -153,11 +153,13 @@ def time_tag(unix: int, fmt: str, label: object) -> str:
     """Render a formatted date-time entity.
 
     An invalid ``fmt`` is rejected here rather than shipping markup Telegram
-    cannot parse. Numeric attributes are escaped as well.
+    cannot parse. An empty format is valid and omits the attribute, so the
+    client picks its own display. Numeric attributes are escaped as well.
     """
     if not _valid_time_format(fmt):
         raise ValueError(f"Invalid rich date-time format: {fmt!r}")
-    return f'<tg-time unix="{esc(unix)}" format="{esc(fmt)}">{esc(label)}</tg-time>'
+    attr = f' format="{esc(fmt)}"' if fmt else ""
+    return f'<tg-time unix="{esc(unix)}"{attr}>{esc(label)}</tg-time>'
 
 
 def emoji(emoji_id: int, alt: str) -> str:

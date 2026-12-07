@@ -374,10 +374,14 @@ def test_rich_values_follow_kurigram_constraints() -> None:
         rich_media.slideshow([("m0", "thinking")])
     with pytest.raises(ValueError):
         time_tag(1, "bad", "label")
-    # * Format letters are a set, not a fixed order, and an empty one is invalid.
-    for fmt in ("r", "td", "Dd", "Tt", "wDT"):
+    # * The documented regex is r|w?[dD]?[tT]?: weekday, day, and time in that
+    # * order, and the whole format is optional.
+    for fmt in ("r", "wd", "wDT", "dT", "T"):
         assert f'format="{fmt}"' in time_tag(1, fmt, "label")
-    for fmt in ("", "rr", "wr", "x"):
+    assert "format=" not in time_tag(1, "", "label")
+    # The label is untrusted text, so it must be escaped like every other value.
+    assert "&lt;x&gt;" in time_tag(1, "r", "<x>")
+    for fmt in ("td", "Dd", "Tt", "tw", "rr", "wr", "x"):
         with pytest.raises(ValueError):
             time_tag(1, fmt, "label")
     assert ordered_list(["x"], marker="bad") == "<ol><li>x</li></ol>"
