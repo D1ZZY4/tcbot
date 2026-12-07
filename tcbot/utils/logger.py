@@ -315,7 +315,9 @@ def setup(level: int = logging.INFO) -> None:
         root.addHandler(con_handler)
     if not any(isinstance(handler, TelegramErrorHandler) for handler in root.handlers):
         root.addHandler(TelegramErrorHandler())
-    for lib in ("httpx", "telegram", "sqlalchemy", "apscheduler"):
+    # * Kurigram imports as ``pyrogram``; a ``telegram`` entry would quiet
+    # * nothing while leaving the client's own INFO lines at full volume.
+    for lib in ("httpx", "pyrogram", "sqlalchemy", "apscheduler"):
         logging.getLogger(lib).setLevel(logging.WARNING)
 
 
@@ -337,10 +339,7 @@ class _LoguruShim:
             # * Stdlib delivers this line to the same console without trying
             # * to acquire that lock again.
             std_logger = logging.getLogger(self._name)
-            if level == "exception":
-                std_logger.exception(text)
-            else:
-                getattr(std_logger, level)(text, exc_info=exc_info)
+            getattr(std_logger, level)(text, exc_info=exc_info)
             return
         bound = logger.bind(module=self._name)
         if exc_info:
