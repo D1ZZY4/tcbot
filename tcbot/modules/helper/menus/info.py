@@ -17,9 +17,9 @@ from tcbot.modules.helper.rich.formats import (
     paragraph,
 )
 from tcbot.modules.helper.rich.list import bullet_list
-from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.i18n import t
+from tcbot.utils.text import esc
 
 if TYPE_CHECKING:
     from tcbot.database.documents import GroupDoc

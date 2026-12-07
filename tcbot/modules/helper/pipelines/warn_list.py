@@ -15,9 +15,9 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.reply_msg import reply_rich
-from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
+from tcbot.utils.text import truncate
 
 log = get_logger(__name__)
 

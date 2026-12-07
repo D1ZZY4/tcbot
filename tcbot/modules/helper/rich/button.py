@@ -20,7 +20,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from tcbot.modules.helper.rich.style import ALIGNMENTS, esc
+from tcbot.modules.helper.rich.style import ALIGNMENTS
+from tcbot.utils.text import esc
 
 _STYLES = {
     "default": "",

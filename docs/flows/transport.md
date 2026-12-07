@@ -272,8 +272,8 @@ There is no application-level default parse-mode setting in `__main__.py`.
 
 User-facing wording comes from `t()` in `utils/i18n.py`, which owns the `Safe`
 marker, the catalog, and locale resolution only. Markup helpers are imported
-directly from their rich owners: `esc`, `bold`, `italic`, `underline`,
-`strike` from `rich/style.py`; `code`, `pre` from `rich/formats.py`; `link`
+directly from their owners: `esc` from `utils/text.py`; `bold`, `italic`,
+`underline`, `strike` from `rich/style.py`; `code`, `pre` from `rich/formats.py`; `link`
 from `rich/link.py`; and user mentions as `mention_button` from
 `rich/button.py`. Catalogs use
 one style convention: `` `code` `` for commands and IDs, `*bold*` for field
@@ -282,7 +282,7 @@ open with `page_title(title, community=...)`, a centered bold
 `Title · Community` line built by `rich/formats.py`; help pages keep
 `heading()`. A divider separates content from any keyboard.
 Rich HTML escaping for button labels and attributes is `esc()` in
-`rich/style.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`
+`utils/text.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`
 (`heading`, `centered_text`, `page_title`, `paragraph`, `quote` with an optional author, `pull_quote`,
 `highlight` with an optional author, `code`, `pre`, `footnote`,
 `footnote_ref`, `divider`, `footer`, `anchor`, `math`, `math_block`,

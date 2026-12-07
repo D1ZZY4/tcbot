@@ -42,12 +42,13 @@ from tcbot.modules.helper.rich.formats import (
     paragraph,
 )
 from tcbot.modules.helper.rich.list import details
-from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import clamp_page
+from tcbot.utils.text import esc
 from tcbot.utils.time_and_date import date_or_unknown, fmt_duration, time_or_unknown
 
 if TYPE_CHECKING:

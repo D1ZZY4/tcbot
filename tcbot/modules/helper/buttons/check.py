@@ -11,8 +11,8 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from tcbot.modules.helper.buttons.common import back_button, back_row
 from tcbot.modules.helper.rich.link import appeal_deep_link
-from tcbot.modules.helper.rich.style import truncate
 from tcbot.utils.i18n import Safe, t
+from tcbot.utils.text import truncate
 
 # * Warn button titles embed the group name; cap it so a long title cannot
 # * blow up the button layout.

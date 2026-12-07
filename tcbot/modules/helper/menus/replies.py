@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 from tcbot.modules.helper.rich.formats import divider, page_title
-from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.i18n import t
+from tcbot.utils.text import esc
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

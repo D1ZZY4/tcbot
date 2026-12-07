@@ -28,11 +28,11 @@ from tcbot.modules.helper.pipelines.mute_conversation import (
 from tcbot.modules.helper.pipelines.mute_executor import execute_unmute
 from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
-from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.scope import flow_scope, retire_moderation_flows
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
+from tcbot.utils.text import esc
 from tcbot.utils.time_and_date import (
     fmt_duration,
     looks_like_duration,

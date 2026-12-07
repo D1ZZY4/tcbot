@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
 from tcbot.modules.helper.rich.formats import quote
-from tcbot.modules.helper.rich.style import esc, truncate
+from tcbot.utils.text import esc, truncate
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
 if TYPE_CHECKING:

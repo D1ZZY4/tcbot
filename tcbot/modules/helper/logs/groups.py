@@ -10,7 +10,7 @@ from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
 from tcbot.modules.helper.rich.button import is_valid_username
 from tcbot.modules.helper.rich.link import link
-from tcbot.modules.helper.rich.style import esc
+from tcbot.utils.text import esc
 
 
 def group_connected_log(

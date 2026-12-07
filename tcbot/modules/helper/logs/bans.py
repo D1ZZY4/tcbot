@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
-from tcbot.modules.helper.rich.style import truncate
+from tcbot.utils.text import truncate
 
 # * A stored reason is moderator free text. The audit log keeps a generous
 # * corruption guard so one pathological value cannot reject the whole log

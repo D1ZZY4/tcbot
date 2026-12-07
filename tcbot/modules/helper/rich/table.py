@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tcbot.modules.helper.rich.style import ALIGNMENTS, esc
+from tcbot.modules.helper.rich.style import ALIGNMENTS
+from tcbot.utils.text import esc
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

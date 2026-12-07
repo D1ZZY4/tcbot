@@ -88,7 +88,8 @@ checkout, but vendor behavior and current APIs come from the documentation.
 All user-facing formatted messages are rich messages owned by the focused
 modules under `tcbot/modules/helper/rich/`: `formats.py` (headings, centered
 panel titles, text, quotes, highlights, code, footnotes, dividers), `style.py`
-(HTML escaping and bold, italic, underline, strike, spoiler), `list.py` (lists
+(bold, italic, underline, strike, spoiler; HTML escaping lives in
+`tcbot/utils/text.py`), `list.py` (lists
 and details), `table.py`, `button.py` (every rich button feature, profile
 mentions, and inline-markup conversion), `link.py` (inline links and Telegram
 URL builders), `media.py` (photo, video, slideshow, collage). `block.py` owns payload
@@ -111,10 +112,10 @@ representation.
   expressed as rich buttons is dropped with an ERROR, never sent as a second
   native representation. Removing an existing keyboard is a separate,
   keyboard-only Telegram primitive that carries no message content.
-- Shared markup helpers come from their rich owners (`esc`, `bold` from
-  `rich/style.py`; `code` from `rich/formats.py`; mentions from
-  `rich/button.py`); localized wording, the catalog, and locale resolution
-  come from `tcbot/utils/i18n.py`.
+- Shared text and markup helpers come from their owners (`esc` from
+  `tcbot/utils/text.py`; `bold` from `rich/style.py`; `code` from
+  `rich/formats.py`; mentions from `rich/button.py`); localized wording, the
+  catalog, and locale resolution come from `tcbot/utils/i18n.py`.
 - Plain notices and callback alerts are rendered with `plain=True`, so Telegram
   shows literal characters; they still travel inside a rich HTML payload, so
   escape dynamic values before inserting them.

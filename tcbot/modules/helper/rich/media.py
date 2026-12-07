@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from tcbot.modules.helper.rich.style import esc
+from tcbot.utils.text import esc
 
 _MEDIA_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _KINDS = frozenset({"photo", "video", "audio", "document", "animation"})

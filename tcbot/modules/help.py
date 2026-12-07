@@ -24,10 +24,11 @@ from tcbot.modules.helper.rich.edit_msg import (
 )
 from tcbot.modules.helper.rich.formats import code, divider, page_title, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
-from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.style import bold
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
+from tcbot.utils.text import esc
 
 log = get_logger(__name__)
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from tcbot import cfg
 from tcbot.modules.helper.logs.common import LogBuilder
-from tcbot.modules.helper.rich.style import truncate
+from tcbot.utils.text import truncate
 
 # * Same corruption guard as the ban logs: one pathological stored reason
 # * must not reject the whole audit message at the rich-message limit.

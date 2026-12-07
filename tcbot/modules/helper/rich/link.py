@@ -17,8 +17,8 @@ import time
 from pyrogram import Client
 
 from tcbot.modules.helper.rich.button import is_valid_username
-from tcbot.modules.helper.rich.style import esc
 from tcbot.utils.logger import get_logger
+from tcbot.utils.text import esc
 
 log = get_logger(__name__)
 

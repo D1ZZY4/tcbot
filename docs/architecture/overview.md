@@ -164,7 +164,8 @@ domain boundary.
 ## Runtime utilities
 
 `tcbot/utils/` owns cross-cutting behaviour without domain rules. The main
-modules are `i18n.py`, `dispatch.py`, `circuit_breaker.py`, `transport.py`,
+modules are `i18n.py`, `text.py` (`esc`, `display_width`, `truncate`),
+`dispatch.py`, `circuit_breaker.py`, `transport.py`,
 `time_and_date.py`, `prefixes.py`, `logger.py`, `metrics.py`, `tasks.py`,
 `update_processor.py`, `pagination.py`, `redaction.py`, and the `errors/`
 subpackage (exception predicates, classification, exact-secret redaction).
