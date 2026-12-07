@@ -79,9 +79,9 @@ def test_a_fresh_owned_search_still_runs(monkeypatch: Any) -> None:
     async def _staff(*_args: Any, **_kwargs: Any) -> str:
         return "en-US"
 
-    async def _search(query: str) -> list[Any]:
+    async def _search(query: str) -> tuple[list[Any], bool]:
         calls.append(query)
-        return []
+        return [], False
 
     async def _delete() -> None:
         calls.append("delete")

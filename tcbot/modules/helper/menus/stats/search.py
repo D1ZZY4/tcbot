@@ -40,6 +40,7 @@ SEARCH_QUERY_MAX: int = 100
 SEARCH_KEY = "stats_search_active"
 SEARCH_DEADLINE_KEY = "stats_search_deadline"
 RESULTS_KEY = "stats_search_results"
+CAPPED_KEY = "stats_search_capped"
 MSG_KEY = "stats_search_msg_id"
 CHAT_KEY = "stats_search_chat_id"
 
@@ -84,6 +85,7 @@ class SearchViews:
             SEARCH_KEY,
             SEARCH_DEADLINE_KEY,
             RESULTS_KEY,
+            CAPPED_KEY,
             MSG_KEY,
             CHAT_KEY,
             "stats_last_query",
@@ -91,17 +93,32 @@ class SearchViews:
             ud.pop(key, None)
 
     @classmethod
-    async def search_run(cls, query: str) -> list[BanDoc]:
-        """Resolve a search query against active bans (ID or name match)."""
+    async def search_run(cls, query: str) -> tuple[list[BanDoc], bool]:
+        """Resolve a search query against active bans (ID or name match).
+
+        Returns the matching bans and whether the name-match candidate list hit
+        its cap, so the renderer can say the result may be incomplete instead
+        of inferring it from the ban count.
+        """
         q = query.strip()
-        if q.isdigit():
-            ban = await db.bans_db.get_active_ban(int(q))
-            return [ban] if ban else []
+        # * ASCII digits only: ``isdigit()`` also accepts characters such as
+        # * superscripts that ``int()`` rejects, and an overlong token would
+        # * overflow the bigint column as a confusing database error.
+        if q.isascii() and q.isdigit():
+            if len(q) > 19:
+                return [], False
+            user_id = int(q)
+            if user_id <= 0:
+                return [], False
+            ban = await db.bans_db.get_active_ban(user_id)
+            return ([ban] if ban else []), False
         matches = await db.users_cache.search_by_name(q, limit=SEARCH_LIMIT)
         if not matches:
-            return []
+            return [], False
         uids = [u.get("user_id", 0) for u in matches if u.get("user_id")]
-        return await db.bans_db.active_bans_for_users(uids)
+        return await db.bans_db.active_bans_for_users(uids), len(
+            matches
+        ) >= SEARCH_LIMIT
 
     @classmethod
     async def search_results(
@@ -109,6 +126,8 @@ class SearchViews:
         query: str,
         results: list[BanDoc],
         locale: str | None = None,
+        *,
+        capped: bool = False,
     ) -> tuple[str, InlineKeyboardMarkup]:
         """Render search results as a table: empty state or full hits."""
         if not results:
@@ -186,7 +205,7 @@ class SearchViews:
                 paragraph(
                     t(
                         "stats.search.summary_capped"
-                        if len(results) >= SEARCH_LIMIT
+                        if capped
                         else "stats.search.summary",
                         locale,
                         query=query,

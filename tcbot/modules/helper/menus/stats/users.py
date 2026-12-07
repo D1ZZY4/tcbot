@@ -15,11 +15,11 @@ from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
 from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import code, footer, paragraph
-from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import clamp_page
+from tcbot.utils.text import truncate
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
 
 log = get_logger(__name__)
@@ -43,7 +43,12 @@ class PeopleViews:
             raise
         except Exception as exc:
             log.warning("stats users_list read failed: %s", exc)
-            return t("stats.error.db_fail", locale), stats_back_btn(locale)
+            return "\n".join(
+                (
+                    title(locale, "stats.users.title"),
+                    paragraph(t("stats.error.db_fail", locale)),
+                )
+            ), stats_back_btn(locale)
         if total == 0:
             return "\n".join(
                 (

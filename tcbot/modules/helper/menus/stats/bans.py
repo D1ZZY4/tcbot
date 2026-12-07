@@ -49,7 +49,12 @@ class BanViews:
             raise
         except Exception as exc:
             log.warning("stats bans_list read failed: %s", exc)
-            return t("stats.error.db_fail", locale), stats_back_btn(locale)
+            return "\n".join(
+                (
+                    title(locale, "stats.bans_view.title"),
+                    paragraph(t("stats.error.db_fail", locale)),
+                )
+            ), stats_back_btn(locale)
         if total == 0:
             return "\n".join(
                 (

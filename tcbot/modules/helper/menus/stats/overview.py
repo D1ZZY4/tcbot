@@ -28,11 +28,12 @@ from tcbot.modules.helper.rich.formats import (
     footer,
     page_title,
 )
-from tcbot.modules.helper.rich.style import bold, esc, truncate
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.dispatch import gather_bounded, throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
+from tcbot.utils.text import esc, truncate
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 log = get_logger(__name__)
@@ -120,6 +121,13 @@ class OverviewViews:
         if viewer_reads:
             owner_check, role_check = viewer_reads
             throw_if_cancelled((owner_check, role_check))
+            if isinstance(owner_check, BaseException) or isinstance(
+                role_check, BaseException
+            ):
+                # * A failed rank read is not "no rank": without this the
+                # * drill-down buttons would vanish exactly like a non-staff
+                # * viewer's, with no hint that the read failed.
+                degraded = True
             if isinstance(role_check, BaseException):
                 role_check = None
             show_users = (owner_check is True) or (role_check == "owner")
@@ -394,7 +402,9 @@ class OverviewViews:
         )
         parts = [
             title(locale, "stats.roster.title"),
-            centered_text(subtitle),
+            # * The subtitle is rich-mode catalog output (already escaped);
+            # * escaping it again would render a future "&" as "&amp;".
+            centered_text(subtitle, raw=True),
             _role_table(
                 t("stats.roster.owner", locale, plain=True),
                 owner_ids,

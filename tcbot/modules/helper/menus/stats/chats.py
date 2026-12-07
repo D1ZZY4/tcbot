@@ -15,11 +15,11 @@ from tcbot.modules.helper.buttons import stats_back_btn, stats_list_nav_btn
 from tcbot.modules.helper.menus.stats.common import PAGE_SIZE, title
 from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.modules.helper.rich.formats import code, footer, paragraph
-from tcbot.modules.helper.rich.style import truncate
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.pagination import paginate
+from tcbot.utils.text import truncate
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
 
 log = get_logger(__name__)
@@ -39,7 +39,16 @@ class ChatViews:
             raise
         except Exception as exc:
             log.warning("stats chats_list read failed: %s", exc)
-            return t("stats.error.db_fail", locale), stats_back_btn(locale)
+            return "\n".join(
+                (
+                    title(locale, "stats.chats.title"),
+                    paragraph(t("stats.error.db_fail", locale)),
+                )
+            ), stats_back_btn(locale)
+        # * active_groups() carries no ORDER BY; sorting before paging keeps a
+        # * row from being duplicated or skipped when the cache refreshes
+        # * between two taps.
+        groups = sorted(groups, key=lambda grp: int(grp.get("chat_id", 0)))
         chunk, total_pages, page = paginate(groups, page, PAGE_SIZE)
         if not groups:
             return "\n".join(

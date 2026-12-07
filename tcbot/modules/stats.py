@@ -19,6 +19,7 @@ from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.stats import Stats
 from tcbot.modules.helper.menus.stats.search import (
+    CAPPED_KEY,
     CHAT_KEY,
     MSG_KEY,
     RESULTS_KEY,
@@ -178,9 +179,22 @@ async def _require_staff_input(msg: Message, ctx: Ctx) -> str | None:
     because the input path has no callback query to alert on.
     """
     tapper = ctx.effective_user
-    locale = await locale_for_update(ctx)
-    access = await guards.staff_access(
-        tapper.id if tapper is not None else None, min_role="moderator"
+    locale_r, access_r = await asyncio.gather(
+        locale_for_update(ctx),
+        guards.staff_access(
+            tapper.id if tapper is not None else None, min_role="moderator"
+        ),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, access_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    # * A captured exception is a failed lookup, never a rank denial.
+    access = (
+        access_r
+        if isinstance(access_r, guards.StaffAccess)
+        else guards.StaffAccess.LOOKUP_FAILED
     )
     if access is guards.StaffAccess.LOOKUP_FAILED:
         await reply_rich(
@@ -206,6 +220,10 @@ async def cmd_stats(ctx: Ctx) -> None:
     msg = ctx.effective_message
     if msg is None:
         return
+    # * A plain command ends any armed search prompt: otherwise the next typed
+    # * line within the deadline would be deleted and rendered into the old
+    # * panel.
+    Stats.clear_search(ctx)
     user = ctx.effective_user
     text, btn = await Stats.main(
         viewer_id=user.id if user is not None else None,
@@ -237,6 +255,16 @@ async def on_bans_search_input(ctx: Ctx) -> None:
     """Free-text query message handler; only reacts when the search panel is active."""
     if ctx.user_data is None or not ctx.user_data.get(SEARCH_KEY):
         raise ContinuePropagation()
+    # * Handler groups are parallel layers, not fallbacks: this handler still
+    # * runs after a moderation conversation consumed the same plain text.
+    # * A reason typed for an active ban/kick/mute/warn flow must never be
+    # * treated as a search query (and deleted) just because a stats prompt is
+    # * open. The scope keys are the flow's own prefix namespace.
+    if any(
+        key.startswith(("ban_", "kick_", "mute_", "warn_", "appeal_"))
+        for key in ctx.user_data
+    ):
+        raise ContinuePropagation()
     deadline = ctx.user_data.get(SEARCH_DEADLINE_KEY)
     if not isinstance(deadline, int | float) or monotonic() >= deadline:
         # * A prompt from an earlier panel must not own a later group message.
@@ -264,13 +292,13 @@ async def on_bans_search_input(ctx: Ctx) -> None:
         ctx.user_data[SEARCH_KEY] = True
         return
 
-    results, _deleted = await asyncio.gather(
+    outcome, _deleted = await asyncio.gather(
         Stats.search_run(query),
         msg.delete(),
         return_exceptions=True,
     )
-    throw_if_cancelled((results, _deleted))
-    if isinstance(results, BaseException):
+    throw_if_cancelled((outcome, _deleted))
+    if isinstance(outcome, BaseException):
         # * An outage must not render as "no bans match this query": the
         # * operator would read a failed search as a clean result.
         # * The query is member-authored text. ERROR records reach the staff
@@ -278,14 +306,15 @@ async def on_bans_search_input(ctx: Ctx) -> None:
         log.error(
             "Stats search failed for a %d-character query: %s",
             len(query),
-            results,
-            exc_info=results,
+            outcome,
+            exc_info=outcome,
         )
         await _search_notice(ctx, msg, locale)
         return
+    results, capped = outcome
 
     try:
-        text, btn = await Stats.search_results(query, results, locale)
+        text, btn = await Stats.search_results(query, results, locale, capped=capped)
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -297,6 +326,7 @@ async def on_bans_search_input(ctx: Ctx) -> None:
         return
 
     ctx.user_data[RESULTS_KEY] = results
+    ctx.user_data[CAPPED_KEY] = capped
     ctx.user_data["stats_last_query"] = query
 
     chat_id = ctx.user_data.get(CHAT_KEY)
@@ -351,24 +381,20 @@ async def _search_notice(ctx: Ctx, msg: Message, locale: str) -> None:
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
 @decorators.log_execution
 async def on_stats_search_back(ctx: Ctx) -> None:
-    """Return to search results (or the open-search prompt) without re-running the query."""
+    """Leave the search results and return to the ban list.
+
+    The results keyboard is the only surface with this button, so re-rendering
+    the stored results here made Back a self-loop with no way out except New
+    Search and Cancel. Back now clears the search state like Cancel does.
+    """
     q = ctx.callback_query
     if q is None:
         return
     locale = await _require_staff_pane(q, ctx)
     if locale is None:
         return
-    results = ctx.user_data.get(RESULTS_KEY, []) if ctx.user_data else []
-    if not results:
-        text, btn = Stats.open_search(ctx, q, locale)
-        await answer_and_edit(q, text, reply_markup=btn)
-    else:
-        previous_query = (
-            ctx.user_data.get("stats_last_query", "") if ctx.user_data else ""
-        )
-        await _ack_stats(
-            q, Stats.search_results(previous_query, results, locale), locale
-        )
+    Stats.clear_search(ctx)
+    await _ack_stats(q, Stats.bans_list(0, locale), locale)
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
