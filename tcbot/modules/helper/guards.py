@@ -699,8 +699,8 @@ async def banned_target_refusal(
     A banned user must not gain federation rank. The ban is enforced per
     group by Telegram, not by the bot's own role resolution, so a banned
     holder of a staff role keeps moderating from every chat where the ban
-    did not land (including DMs). This mirrors the ownership-transfer
-    guard, which already refuses a banned successor.
+    did not land (including DMs). The same refusal applies to every path
+    that grants rank.
 
     Fails closed: a failed ban lookup refuses the action instead of
     granting rank on an unknown state. Cancellation always propagates.

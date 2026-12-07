@@ -61,7 +61,6 @@ _COMMAND_CAPABILITIES: dict[str, str] = {
     "roles.demote": "admin",
     # * The owner-only operations keep their own permission, so an Admin
     # * never inherits them through the tier comparison.
-    "roles.transfer_ownership": "owner",
     "roles.review_promotion_requests": "owner",
     "community.leave_all": "owner",
     "community.speedtest": "owner",

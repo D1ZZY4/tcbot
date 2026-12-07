@@ -94,7 +94,7 @@ same revocation as a default privilege for later functions, so the
 the platform `service_role`.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0034_recovery_guards`.
+`0036_remove_transfer_permission`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at
@@ -105,7 +105,8 @@ and functions they need. See [Backup and restore](../operations/backup-and-resto
 
 | Path | Responsibility |
 |---|---|
-| `users_roles.py` | Role vocabulary, grants, rank checks, permissions, and ownership transfer. |
+| `users_roles.py` | Role vocabulary, grants, rank checks, permissions, and owner assignment. |
+| `ownership_guards.py` | The ownership advisory lock and the in-transaction Owner check shared with owner-granting decisions. |
 | `users_cache.py` | Member profiles, mention data, batch reads, and name search. |
 | `bans_db/` | Ban decisions, appeals, review slots, and lifecycle writes. |
 | `moderation_db.py` | Shared case, evidence, and decision write path. |

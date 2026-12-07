@@ -133,7 +133,7 @@ def _check(engine: object) -> list[str]:
             )
         )
         has_perm = conn.execute(
-            text("SELECT actor_has_permission(1, 'roles.transfer_ownership')")
+            text("SELECT actor_has_permission(1, 'roles.promote')")
         ).scalar()
         if has_perm is not True:
             failures.append("the owner is missing a permission")

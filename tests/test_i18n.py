@@ -1253,15 +1253,13 @@ def test_maintenance_help_golden() -> None:
 def test_admins_help_golden() -> None:
     assert admins.__help__["overview"] == t("admins.help.overview")
     assert t("admins.help.overview") == (
-        "Promote and demote staff, transfer ownership, and manage "
-        "promotion requests across the federation."
+        "Promote and demote staff and manage promotion requests across the federation."
     )
     sections = _module_sections(admins)
     assert sections["Commands & Aliases"] == t("admins.help.commands.body")
     assert sections["Role Hierarchy"] == t("admins.help.roles.body")
     assert sections["/tcpromote"] == t("admins.help.promote.body")
     assert sections["/tcdemote"] == t("admins.help.demote.body")
-    assert sections["/transferowner"] == t("admins.help.transferowner.body")
     assert sections["Examples"] == t("admins.help.examples.body")
 
 

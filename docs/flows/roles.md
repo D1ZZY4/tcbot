@@ -1,7 +1,7 @@
-# Roles, promotion, and ownership
+# Roles and promotion
 
-Purpose: describe how federation roles are granted and revoked, how promotion
-requests reach the Owner, and how ownership moves atomically. The security
+Purpose: describe how federation roles are granted and revoked, and how
+promotion requests reach the Owner. The security
 contract is in [Permissions](permissions.md); the tier table itself is owned by
 `database/users_roles.py`.
 
@@ -164,63 +164,6 @@ outside `STAFF_ROLES` permits the unban. Manual demotion commands and callbacks
 additionally apply `guards.can_demote_admin()`: demoting an Admin requires the
 Owner, and the Owner is never a demotion target.
 
-## Ownership transfer
-
-`cmd_transfer` is Owner-only and delegates to `execute_transfer()` in
-`transfer_owner.py`. The target must resolve, classify as non-protected, verify as
-a human, and hold no active ban. `verify_not_bot()` returns `True` / `False` /
-`None`, and transfer fails closed on `None` because a bot owner would brick
-federation leadership. The executor's ownership is re-read with `fresh=True` at
-the mutation point so a stale prompt cannot act after a transfer or demotion.
-
-```mermaid
-sequenceDiagram
-    actor Owner
-    participant Flow as execute_transfer
-    participant Roles as users_roles
-    participant DB as PostgreSQL
-    participant Cache as TwoLevelCache
-    Owner->>Flow: /transferowner target
-    Flow->>Flow: resolve, classify, verify human, check ban
-    Flow->>Roles: is_owner(executor, fresh=True)
-    alt Not owner anymore
-        Roles-->>Owner: permission expired
-    else Still owner
-        Flow->>DB: transfer_ownership(previous, new)
-        Note over DB: BEGIN, pg_advisory_xact_lock(key)
-        DB->>DB: re-read current owner under lock
-        DB->>DB: revoke new owner's active role
-        DB->>DB: revoke old owner row, insert new owner and old owner as Admin
-        DB-->>Flow: COMMIT atomic swap
-        Flow->>Cache: owner_id refresh with generation guard
-        Flow->>Cache: effective_role_cache.clear_all()
-        Flow->>Flow: set error-report owner, cancel pending request for new owner
-        Flow-->>Owner: log and confirmation reply
-    end
-```
-
-`users_roles.transfer_ownership(previous_owner_id, new_owner_id)` runs in one
-transaction under the schema-scoped advisory lock named by
-`_OWNER_TRANSFER_LOCK_NAME = "tcbot:owner_transfer"` (hashed with
-`pg_advisory_xact_lock(hashtextextended(...))`):
-
-- The current owner is re-read under the lock. If it differs from the prompt's
-  opener, the transfer raises and no role is modified.
-- The new owner's active assignments are revoked before the owner row is
-  written, because a user holds one active role.
-- The old owner row is revoked and the new owner row is inserted with
-  `assigned_by_user_id = previous_owner_id`.
-- The previous Owner is granted `admin` in the same transaction, so a failure
-  cannot leave them with no role.
-
-After commit, `_publish_owner()` performs a generation-guarded
-`owner_id_cache.refresh()`, verifies exactly one active owner row, and calls
-`effective_role_cache.clear_all()` to sweep both cache layers. The generation
-guard discards a refresh that overlapped another write, so two overlapping
-transfers cannot publish out of order. If the refresh itself fails, the cache is
-invalidated instead of failing the already-committed command.
-`ensure_initial_owner()` uses the same lock when seeding the first owner.
-
 ## Promotion request expiry
 
 The queue lives in the `promotion_requests` table. One open request per target
@@ -236,14 +179,12 @@ is enforced by the `uq_promotion_requests_pending_target` partial unique index.
 
 Expiry keeps the request history readable and makes the old card visibly
 terminal. The approval path also refuses a request whose status is no longer
-`pending`, and a transfer cancels any pending request for the new owner so a
-pre-transfer card cannot be approved later.
+`pending`.
 
 ## Edge cases
 
 - A stored role outside the vocabulary is ignored by rank checks.
 - A role lookup failure never degrades a target to `"user"`.
-- A transfer cancels a pending promotion request for the new owner.
 - The Owner is never a demotion target, including through a helper call.
 - A banned target is refused in both direct and queued promotion paths.
 
@@ -257,8 +198,6 @@ pre-transfer card cannot be approved later.
 | `execute_promo_decision` | `promote_decision.py` | Owner approval or rejection. |
 | `Demote.execute` | `helper/demote_actions.py` | Role removal and DM wording. |
 | `demote_before_enforcement`, `demote_before_unban` | `helper/demote_actions.py` | The two policies. |
-| `execute_transfer` | `transfer_owner.py` | Owner-only transfer orchestration. |
-| `transfer_ownership` | `users_roles.py` | Atomic swap under advisory lock. |
 
 ```bash
 uv run pytest tests/ -q -k role

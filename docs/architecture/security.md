@@ -13,7 +13,7 @@ permission over a peer. The single source of truth is
 
 | Tier | Rank | Label | Assignable | Set membership |
 |---|---|---|---|---|
-| `owner` | 4 | Owner | No, set only by transfer or seed | `OWNER_ADMIN_ROLES` |
+| `owner` | 4 | Owner | No, set only by the seed or a direct assignment | `OWNER_ADMIN_ROLES` |
 | `admin` | 3 | Admin | Yes, by Owner only | `STAFF_ROLES`, `OWNER_ADMIN_ROLES` |
 | `developer` | 2 | Developer | Yes | `STAFF_ROLES`, `VALID_ROLES` |
 | `moderator` | 1 | Moderator | Yes | `STAFF_ROLES`, `VALID_ROLES` |
@@ -56,7 +56,6 @@ The seed catalog defines keys across the `audit`, `automation`, `community`,
 | `roles.promote` | yes | no | no | yes |
 | `roles.demote` | yes | no | no | yes |
 | `roles.review_promotion_requests` | no | no | no | yes |
-| `roles.transfer_ownership` | no | no | no | yes |
 
 Capability checks are explicit at the call site; there is no separate decorator
 gate. Current authorization uses the tier gates and executor-versus-target
@@ -97,7 +96,7 @@ the single table of refused `(action, kind)` pairs.
 | `unban` | `self`, `this_bot`, `telegram`, `anon_admin`, `owner`, `admin`, `developer`, `moderator` |
 | `unmute` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 | `promote` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner`, `admin` |
-| `demote`, `transfer`, `unwarn`, `resetwarns` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
+| `demote`, `unwarn`, `resetwarns` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 
 Special IDs are `TELEGRAM_USER_ID = 777000` and `ANONYMOUS_BOT_ID = 1087968824`.
 Lower staff roles are deliberately absent from the ban, kick, and mute rows
@@ -123,12 +122,6 @@ unban gate treats a surviving Owner as protected because the Owner row is not
 demotable. See [Roles](../flows/roles.md) and
 [Connection](../flows/connection.md).
 
-Ownership transfer applies the same protected-target bar before the swap: an
-active federation ban, an active federation mute, a pending erasure, or an
-already erased account refuses the transfer. A muted Owner could not be unmuted
-by the bot, and an erased account would remove the only Owner. The three state
-reads fail closed on an outage.
-
 Telegram stores a participant's ban and mute as one `ChatBannedRights` object.
 The application therefore refuses a mute while a ban is active, refuses an
 unmute while a ban is active, and makes a mute revoke yield to an active ban. A
@@ -146,7 +139,7 @@ mute at Telegram, and the mute row is left for its own expiry/revoke path.
 Display reads use the cached path; enforcement reads pass `fresh=True`, which
 routes through `TwoLevelCache.refresh()`. A generation guard discards a fresh
 result that overlapped a revocation. Role writes invalidate the effective-role
-cache. Ownership transfer uses a generation-guarded owner refresh, verifies
+cache. An owner assignment uses a generation-guarded owner refresh, verifies
 exactly one owner row, then clears all role cache keys.
 
 ## Cross-group isolation

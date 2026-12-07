@@ -2,7 +2,7 @@
 # © Copyright 2024 - 2026 Dizzy
 # © Copyright 2026 Ave Labs
 
-"""Admin management handlers: promote, demote, transfer ownership, and manage requests."""
+"""Admin management handlers: promote, demote, and manage promotion requests."""
 
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.promote import role_change_prompt
 from tcbot.modules.helper.pipelines import promote_steps as role_change
 from tcbot.modules.helper.pipelines.promote_steps import Promote
-from tcbot.modules.helper.pipelines.transfer_owner import execute_transfer
 from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     callback_args_optional,
@@ -57,11 +56,7 @@ def get_help(locale: str | None = None) -> replies.HelpEntry:
         name=__module_name__,
         overview=t("admins.help.overview", locale),
         commands=t("admins.help.commands.body", locale),
-        who=t(
-            "admins.help.who.body",
-            locale,
-            perm=Safe(replies.perm_owner_only(locale, plain=False)),
-        ),
+        who=t("admins.help.who.body", locale),
         where=replies.context_bot_or_group(locale),
         details=[
             (
@@ -70,7 +65,6 @@ def get_help(locale: str | None = None) -> replies.HelpEntry:
             ),
             ("/tcpromote", t("admins.help.promote.body", locale)),
             ("/tcdemote", t("admins.help.demote.body", locale)),
-            ("/transferowner", t("admins.help.transferowner.body", locale)),
         ],
         examples=t("admins.help.examples.body", locale),
     )
@@ -728,45 +722,14 @@ async def on_demote_cancel(ctx: Ctx) -> None:
     )
 
 
-# ────────────────────── Transfer command ────────────────────── #
-
-
-@decorators.ratelimiter(decorators.THROTTLE_BULK)
-@decorators.owner_only
-@decorators.log_execution
-async def cmd_transfer(ctx: Ctx) -> None:
-    """Transfer federation ownership to another user.
-
-    Validates the origin and the target and hands the transfer to
-    ``transfer_owner.execute_transfer``, which replaces the owner record
-    first and keeps the previous Owner as Admin.
-    """
-    msg = ctx.effective_message
-    if msg is None or msg.chat is None:
-        return
-    locale = await locale_for_update(ctx)
-    if not await require_federation_origin(
-        msg,
-        chat_id=chat_id_of(msg.chat),
-        chat_type=msg.chat.type,
-        locale=locale,
-        allow_private=True,
-        log_label="cmd_transfer origin",
-    ):
-        return
-    await execute_transfer(ctx)
-
-
 # ──────────────────────────── Handlers ──────────────────────────── #
 
 _PMT_CMDS = build_prefixed_filters("tcpromote") | build_prefixed_filters("tcp")
 _DMT_CMDS = build_prefixed_filters("tcdemote") | build_prefixed_filters("tcd")
-_TF_CMDS = build_prefixed_filters("transferowner") | build_prefixed_filters("tfowner")
 
 __handlers__ = [
     MessageHandler(_PMT_CMDS, cmd_promote),
     MessageHandler(_DMT_CMDS, cmd_demote),
-    MessageHandler(_TF_CMDS, cmd_transfer),
     CallbackQueryHandler(
         on_promote_role_btn, pattern=r"^promo_role:[a-z]+:\d+(:\d+)?$"
     ),

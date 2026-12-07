@@ -31,11 +31,7 @@ from tcbot.modules.helper.logs.promotions import (
     promote_rejected_log,
     promote_request_log,
 )
-from tcbot.modules.helper.logs.roles import (
-    demoted,
-    ownership_transferred,
-    promoted,
-)
+from tcbot.modules.helper.logs.roles import demoted, promoted
 from tcbot.modules.helper.menus import replies
 from tcbot.utils.time_and_date import utc_now
 
@@ -70,7 +66,6 @@ def _samples() -> dict[str, str]:
         "appeal_unban": appeal_logs.appeal_unban_log(1, "Ann", 2, "Bob", "ban-1"),
         "promoted": promoted(1, "Ann", "moderator", 2, "Bob"),
         "demoted": demoted(1, "Ann", "moderator", 2, "Bob"),
-        "ownership": ownership_transferred(1, "Ann", 2, "Bob"),
         "promote_request": promote_request_log(1, "Ann", "ann", "req-1"),
         "promote_approved": promote_approved_log(1, "Ann", 2, "Bob", "req-1"),
         "promote_rejected": promote_rejected_log(1, "Ann", 2, "Bob", "req-1"),

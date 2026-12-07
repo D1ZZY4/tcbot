@@ -58,23 +58,3 @@ def demoted(
         .date()
         .build()
     )
-
-
-def ownership_transferred(
-    new_owner_id: int,
-    new_owner_fname: str,
-    old_owner_id: int,
-    old_owner_fname: str,
-) -> str:
-    """Ownership transfer audit-log."""
-    return (
-        LogBuilder(f"{cfg.community_name} Ownership Transferred")
-        .mention_field("New Owner", new_owner_id, new_owner_fname)
-        .code_field("New Owner ID", new_owner_id)
-        .section()
-        .mention_field("Previous Owner", old_owner_id, old_owner_fname)
-        .code_field("Previous Owner ID", old_owner_id)
-        .section()
-        .date()
-        .build()
-    )

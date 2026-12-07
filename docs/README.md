@@ -49,7 +49,7 @@ state machine, database writes, Telegram delivery, failure paths, and exact name
 | [Proof](flows/proof.md) | Media filter, debounce and flush claim, upload chunking, archive. |
 | [Appeals](flows/appeals.md) | Deep link and group tag, atomic claim, reviewer windows, durable card edits. |
 | [Connection](flows/connection.md) | Connect, bounded replay, join enforcement, disconnect, primary groups. |
-| [Roles](flows/roles.md) | Promotion, queued request, demotion, atomic ownership transfer. |
+| [Roles](flows/roles.md) | Promotion, queued request, demotion. |
 | [Check and statistics](flows/statistics.md) | Drill-down trees, pagination, batched reads, access tiers. |
 
 ### Features

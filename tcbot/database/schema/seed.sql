@@ -43,7 +43,6 @@ INSERT INTO %SCHEMA%.permission_definitions (permission_key, resource, descripti
     ('roles.demote', 'roles', 'Revoke a lower-ranked federation staff role.'),
     ('roles.promote', 'roles', 'Assign a lower-ranked federation staff role.'),
     ('roles.review_promotion_requests', 'roles', 'Approve or reject promotion requests.'),
-    ('roles.transfer_ownership', 'roles', 'Transfer federation ownership.'),
     ('roles.view', 'roles', 'View staff roles, permissions, and promotion history.'),
     ('roles.view_promotion_requests', 'roles', 'List pending promotion requests.') ON CONFLICT (permission_key) DO UPDATE SET resource = EXCLUDED.resource, description = EXCLUDED.description;
 
@@ -138,7 +137,6 @@ INSERT INTO %SCHEMA%.role_permissions (role_key, permission_key) VALUES ('admin'
     ('owner', 'roles.demote'),
     ('owner', 'roles.promote'),
     ('owner', 'roles.review_promotion_requests'),
-    ('owner', 'roles.transfer_ownership'),
     ('owner', 'roles.view'),
     ('owner', 'roles.view_promotion_requests') ON CONFLICT (role_key, permission_key) DO NOTHING;
 

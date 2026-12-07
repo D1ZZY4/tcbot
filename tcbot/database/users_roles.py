@@ -9,11 +9,10 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 
-from tcbot import cfg
 from tcbot.database.base import (
     moderation_actions,
     permission_definitions,
@@ -24,7 +23,6 @@ from tcbot.database.base import (
 )
 from tcbot.database.cache import effective_role_cache, owner_id_cache
 from tcbot.database.cache.singletons import _OWNER_KEY
-from tcbot.database.connection_options import advisory_scope
 from tcbot.database.documents import AdminDoc, RoleRefDoc
 from tcbot.database.engine import (
     db_call,
@@ -34,10 +32,7 @@ from tcbot.database.engine import (
     run,
     run_transaction,
 )
-from tcbot.database.ownership_guards import (
-    assert_successor_eligible,
-    lock_owner_transfer,
-)
+from tcbot.database.ownership_guards import lock_owner_transfer
 from tcbot.database.users_cache import ensure_users
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
@@ -50,11 +45,6 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
 
 log = get_logger(__name__)
-
-# * Advisory lock name for the owner transfer. The scope adds the deployment
-# * schema at use time, so two instances sharing one PostgreSQL database but
-# * using different project schemas cannot serialize each other's transfers.
-_OWNER_TRANSFER_LOCK_NAME: str = "tcbot:owner_transfer"
 
 # ────────────────────── Role hierarchy tables ───────────────────── #
 # * Numeric ranks compare executor vs target; labels render to humans.
@@ -421,94 +411,6 @@ async def _publish_owner(user_id: int, *, action: str) -> None:
     # * to a caller, so clear_all() sweeps L1 and every Redis key under the
     # * "role" prefix. No process can read a stale "owner" role afterwards.
     await effective_role_cache.clear_all()
-
-
-async def transfer_ownership(previous_owner_id: int, new_owner_id: int) -> None:
-    """Move ownership and keep the previous Owner as Admin in one transaction.
-
-    The owner swap and the previous Owner's Admin assignment have to land
-    together. A former split committed the swap first and granted the Admin
-    role second, so a failure in the second write left the former Owner
-    with no role at all. The current owner is verified under the transfer
-    lock, so a stale transfer prompt cannot demote the wrong account.
-    """
-    if previous_owner_id == new_owner_id:
-        raise ValueError("A transfer target must differ from the current owner")
-
-    async def _work(sess: AsyncSession) -> None:
-        await sess.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
-            {"scope": advisory_scope(cfg.db_schema, _OWNER_TRANSFER_LOCK_NAME)},
-        )
-        # * The expiry predicate matches _fetch_owner_id: an expired-but-active
-        # * row is no owner, so a stale prompt cannot transfer past it.
-        current_owner = await sess.scalar(
-            select(role_assignments.c.user_id)
-            .where(role_assignments.c.role_key == _OWNER_ROLE, *_active_assignment())
-            .order_by(role_assignments.c.user_id)
-            .limit(1)
-        )
-        if current_owner != previous_owner_id:
-            raise RuntimeError(
-                "Ownership changed while the transfer prompt was open; "
-                "no role was modified"
-            )
-        # * The command layer checked these states in separate transactions;
-        # * repeat them here, in the transfer transaction and under the lock.
-        await assert_successor_eligible(sess, new_owner_id)
-        await ensure_users(sess, previous_owner_id, new_owner_id)
-        # * A user holds one active role, so the new owner's assignments are
-        # * revoked before the owner row is written.
-        await sess.execute(
-            role_assignments.update()
-            .where(
-                role_assignments.c.user_id == new_owner_id,
-                role_assignments.c.status == "active",
-            )
-            .values(status="revoked", revoked_at=utc_now())
-        )
-        await sess.execute(
-            role_assignments.update()
-            .where(
-                role_assignments.c.role_key == _OWNER_ROLE,
-                role_assignments.c.status == "active",
-            )
-            .values(status="revoked", revoked_at=utc_now())
-        )
-        await sess.execute(
-            pg_insert(role_assignments).values(
-                user_id=new_owner_id,
-                role_key=_OWNER_ROLE,
-                assigned_by_user_id=previous_owner_id,
-                assigned_at=utc_now(),
-                status="active",
-            )
-        )
-        await sess.execute(
-            pg_insert(role_assignments).values(
-                user_id=previous_owner_id,
-                role_key=_ADMIN_ROLE,
-                assigned_by_user_id=previous_owner_id,
-                assigned_at=utc_now(),
-                status="active",
-            )
-        )
-
-    try:
-        await run_transaction(_work)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception(
-            "transfer_ownership from %d to %d failed; the previous owner keeps "
-            "the role",
-            previous_owner_id,
-            new_owner_id,
-        )
-        raise
-    await _publish_owner(new_owner_id, action="transfer_ownership")
-    effective_role_cache.invalidate(previous_owner_id)
-    effective_role_cache.invalidate(new_owner_id)
 
 
 # ───────────────────────── Admin CRUD ────────────────────────── #

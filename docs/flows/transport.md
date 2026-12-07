@@ -312,7 +312,7 @@ tables. `send_log(bot, text, *, reply_markup=None)` in `rich/edit_msg.py` always
 | Ban and proof | `ban_log`, `ban_update_log`, `proof_caption_new`, `proof_caption_update`, `unban_log` |
 | Kick, mute, warn | `kick_log`, `mute_log`, `unmute_log`, `warn_log`, `unwarn_log`, `resetwarns_log` |
 | Appeals | `appeal_received_log`, `appeal_submitted_log`, `appeal_approved_edit`, `appeal_rejected_edit`, `appeal_unban_log` |
-| Roles | `promoted`, `demoted`, `ownership_transferred`, `promote_request_log`, `promote_approved_log`, `promote_rejected_log` |
+| Roles | `promoted`, `demoted`, `promote_request_log`, `promote_approved_log`, `promote_rejected_log` |
 | Groups | `group_connected_log`, `group_connection_rejected_log`, `group_disconnected_log`, `group_bot_removed_log` |
 
 `modules/helper/rich/link.py` owns every link builder:

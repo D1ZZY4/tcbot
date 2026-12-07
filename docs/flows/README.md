@@ -35,7 +35,7 @@ instead of repeating another domain's detail.
 |---|---|
 | [Appeals](appeals.md) | Deep link and group tag, atomic submit and slot claim, reviewer windows, approve/reject, durable card edits. |
 | [Connection](connection.md) | Manual connect, bot-added flow, bounded replay, join enforcement, disconnect, primary group handling. |
-| [Roles](roles.md) | Direct promotion, queued Admin request, demotion triggers, atomic ownership transfer, request expiry. |
+| [Roles](roles.md) | Direct promotion, queued Admin request, demotion triggers, request expiry. |
 | [Check and statistics](statistics.md) | `/checkme` and `/check` drill-down trees, `/tcstats` panes, pagination, batched reads, access tiers. |
 
 ## Callback and state registry
@@ -62,7 +62,7 @@ right page without opening all seventeen.
 | [Proof](proof.md) | shared by all four actions | proof sub-states | `<action>_done_proof`, `<action>_skip_proof` | `_evidence_uploads`, `_evidence_items` | session flush + archive |
 | [Appeals](appeals.md) | deep link, `#appeal`, review card | `WAITING_APPEAL` | `cancel_appeal`, `appeal_approve_*`, `appeal_reject_*` | `moderation_appeals`, notification outbox | notification worker, 5 attempts |
 | [Connection](connection.md) | `/tcconnect`, `MY_CHAT_MEMBER` | none | `tc_join`, `tc_cancel` | `connected_chats`, `join_requests`, replay runs | connect replay queue |
-| [Roles](roles.md) | `/tcpromote`, `/tcdemote`, `/transferowner` | none | `promo_role:*`, `role_change:*`, `demote_confirm:*`, `promo_approve:*` | `role_assignments`, `promotion_requests` | expiry job |
+| [Roles](roles.md) | `/tcpromote`, `/tcdemote` | none | `promo_role:*`, `role_change:*`, `demote_confirm:*`, `promo_approve:*` | `role_assignments`, `promotion_requests` | expiry job |
 | [Check and statistics](statistics.md) | `/checkme`, `/check`, `/tcstats` | none | `check_*`, `stats_*` | read-only across all domains | background identity/title refresh |
 
 Cross-cutting pages cover the rest: [permissions](permissions.md) and

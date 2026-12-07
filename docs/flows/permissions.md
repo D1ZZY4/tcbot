@@ -9,7 +9,7 @@ is in [system.md](system.md); the tier hierarchy itself is owned by
 
 | Tier | `ROLE_RANK` | `ROLE_LABEL` | Assignable | Set membership |
 |---|---|---|---|---|
-| `owner` | 4 | Owner | No, set only by transfer or seed | `OWNER_ADMIN_ROLES` |
+| `owner` | 4 | Owner | No, set only by the seed or a direct assignment | `OWNER_ADMIN_ROLES` |
 | `admin` | 3 | Admin | Yes, by Owner only | `STAFF_ROLES`, `OWNER_ADMIN_ROLES` |
 | `developer` | 2 | Developer | Yes | `STAFF_ROLES`, `VALID_ROLES` |
 | `moderator` | 1 | Moderator | Yes | `STAFF_ROLES`, `VALID_ROLES` |
@@ -57,7 +57,7 @@ Rules:
 - `owner_only` reads the owner id fresh and calls
   `users_roles.cache_effective_role(uid, "owner")`. Without that cache fill the
   rank check later in the same request could read the previous Owner's role and
-  refuse a transfer's own target.
+  refuse a target whose owner just changed.
 - All tier gates reject `identity.is_anon_admin()` before any lookup. A
   role-lookup failure sends a retry reply instead of failing silently;
   cancellation is re-raised.
@@ -87,7 +87,6 @@ resources. Representative grants:
 | `roles.promote` | yes | no | no | yes |
 | `roles.demote` | yes | no | no | yes |
 | `roles.review_promotion_requests` | no | no | no | yes |
-| `roles.transfer_ownership` | no | no | no | yes |
 
 Capability checks fail closed: a lookup exception produces the role-lookup
 refusal and the handler is not called.
@@ -156,11 +155,11 @@ table of refused `(action, kind)` pairs. A `None` return means the caller procee
 | `unban` | `self`, `this_bot`, `telegram`, `anon_admin`, `owner`, `admin`, `developer`, `moderator` |
 | `unmute` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 | `promote` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner`, `admin` |
+| `demote`, `unwarn`, `resetwarns` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 
 An indeterminate bot verdict (`verify_not_bot() is None`) is not an identity
 kind, so it is not in this table: `bot_grant_refusal()` additionally refuses
 Admin grants and Admin approvals when the target cannot be proven human.
-| `demote`, `transfer`, `unwarn`, `resetwarns` | `self`, `this_bot`, `telegram`, `other_bot`, `anon_admin`, `owner` |
 
 Special IDs: `TELEGRAM_USER_ID = 777000` (service account) and
 `ANONYMOUS_BOT_ID = 1087968824` (GroupAnonymousBot placeholder). Lower staff
@@ -196,8 +195,8 @@ demote.
 - `refresh()` only publishes when the key's generation and the cache epoch are
   unchanged. A demotion or transfer that commits while a fresh read is in flight
   discards the stale result instead of resurrecting the revoked role for a TTL.
-- Role writes call `effective_role_cache.invalidate(user_id)`. An ownership
-  transfer calls `_publish_owner()`, which uses the generation-guarded refresh,
+- Role writes call `effective_role_cache.invalidate(user_id)`. An owner
+  assignment calls `_publish_owner()`, which uses the generation-guarded refresh,
   verifies exactly one active owner row, then calls `effective_role_cache.clear_all()`.
 
 ## Cross-group isolation

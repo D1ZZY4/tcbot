@@ -41,7 +41,7 @@ Run from a checkout with `uv sync --locked`, or use the container image. Non-edi
 | `/tcwarn` (alias `/tcw`), `/tcunwarn`, `/warns`, `/resetwarns` | Per-group warnings; hitting the limit triggers an automatic federation ban. |
 | `/check`, `/checkme` | Ban-history lookup for a target or for yourself, with appeal links. |
 | `/tcconnect`, `/tcdisconnect`, `/rmtc` | Connect or remove groups; the roster lives in the stats connected-chats pane. |
-| `/tcpromote`, `/tcdemote`, `/transferowner` | Manage Owner, Admin, Developer, and Moderator roles, including changing an existing role. |
+| `/tcpromote`, `/tcdemote` | Manage Owner, Admin, Developer, and Moderator roles, including changing an existing role. |
 | `/tcstats` | Federation statistics with drill-down views. |
 | `/tcpromoterequests`, `/tcpromotelist` | Submit an Admin promotion request and list the pending ones. |
 | `/help`, `/start` | Topic help and the start menu. |

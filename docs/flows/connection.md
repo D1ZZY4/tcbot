@@ -216,7 +216,7 @@ flowchart TD
 
 `demote_before_enforcement()` returns a protected-owner verdict for the Owner
 role, which cannot be demoted. Owners are never banned or muted on join, even
-when they carry an active decision from before a transfer. The demote itself is
+when they carry an active decision from before an owner change. The demote itself is
 best effort: a role-lookup failure is logged loudly and enforcement still runs,
 so a transient database outage cannot block the moderation action. One
 exception: an empty verdict cannot separate a roleless target from a failed

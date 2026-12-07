@@ -33,7 +33,6 @@ Callback-only panels are listed at the end.
 | `admins.py` | `/tcpromote`, `/tcp`, `/tcdemote`, `/tcd` | Staff and Owner. |
 | `promote_requests.py` | `/tcpromotelist`, `/tcplist` | Staff and Owner. |
 | `promote_requests.py` | `/tcpromoterequests`, `/tcreqs` | Anyone; opens a self-request to the Owner and refuses callers who already hold a role. |
-| `admins.py` | `/transferowner`, `/tfowner` | Owner only. |
 | `promote_requests.py` | `promo_approve:*`, `promo_reject:*` callbacks | Owner. |
 | `admins.py` | `promo_role:*`, `demote_confirm:*` callbacks | Staff prompts. |
 

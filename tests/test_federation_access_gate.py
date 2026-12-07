@@ -277,7 +277,6 @@ def _undecorated(handler: Any) -> Any:
     [
         (admins.cmd_promote, "/tcpromote 42 developer"),
         (admins.cmd_demote, "/tcdemote 42"),
-        (admins.cmd_transfer, "/transferowner 42"),
     ],
 )
 def test_a_role_command_refuses_a_non_federation_group(

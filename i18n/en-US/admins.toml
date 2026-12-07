@@ -5,19 +5,17 @@
 # and *bold*, balanced and unnested.
 
 [help]
-overview = "Promote and demote staff, transfer ownership, and manage promotion requests across the federation."
+overview = "Promote and demote staff and manage promotion requests across the federation."
 
 [help.commands]
 body = """
 `/tcpromote` `/tcp`
 `/tcdemote` `/tcd`
-`/transferowner` `/tfowner`
 `/tcpromoterequests` `/tcreqs`
 `/tcpromotelist` `/tcplist`"""
 
 [help.who]
 body = """*/tcpromote*, */tcdemote*, */tcpromotelist*: Owner and Admin.
-*/transferowner*: {perm}
 */tcpromoterequests*: anyone (creates a self-request to the Owner)."""
 
 [help.roles]
@@ -44,19 +42,12 @@ Removes a user's role. A confirmation button is shown before the action executes
 - Admin can demote Developer or Moderator only.
 - When a user with a role is banned or kicked, their role is removed and they are notified by DM."""
 
-[help.transferowner]
-body = """
-Transfers federation ownership to another user. The current Owner steps down to Admin. Owner only.
-
-*Usage:* `/transferowner <target>`"""
-
 [help.examples]
 body = """
 `/tcpromote @username developer`
 `/tcpromote 123456789` shows the role selection menu
 `/tcpromote @username moderator` changes an existing role
 `/tcdemote @username`
-`/transferowner @newowner`
 `/tcpromoterequests` request promotion to Admin
 `/tcplist` list pending promotion requests"""
 
@@ -117,13 +108,11 @@ cancelled = "Cancelled. No changes were made."
 not_prompt_owner = "Only the staff member who opened this prompt can cancel it."
 not_prompt_actor = "Only the staff member who opened this prompt can act on it."
 no_pending = "No pending promotion requests."
-bot_target = "Bots cannot hold federation roles or ownership."
-banned_target = "Banned users cannot hold federation roles or ownership. Lift the ban first."
-muted_target = "Muted users cannot become Owner. Lift the federation mute first."
-erased_target = "An erased account or a pending erasure cannot become Owner."
+bot_target = "Bots cannot hold federation roles."
+banned_target = "Banned users cannot hold federation roles. Lift the ban first."
 
-# Promote/demote/transfer/list/decision UI. [role_picker]/[confirm]/
-# [transfer]/[list]/[card]/[decision.dm] render as rich HTML.
+# Promote/demote/list/decision UI. [role_picker]/[confirm]/
+# [list]/[card]/[decision.dm] render as rich HTML.
 
 [promote_ui]
 role_picker = "Choose a role to assign to {user}:"
@@ -131,10 +120,6 @@ role_picker = "Choose a role to assign to {user}:"
 [demote]
 confirm = "{user} is currently a {role}.\nConfirm to remove their role."
 done = "Done. {user} has been removed from {role}."
-
-[transfer]
-set_owner_fail = "Couldn't transfer ownership. No changes were made; please try again."
-done = "Done. {user} is now the Owner."
 
 [list]
 header = "{title}"

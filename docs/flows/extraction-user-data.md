@@ -54,7 +54,7 @@ Priority list:
 With `prefer_explicit=True`, any resolving arg wins over the reply; if it
 resolves to nobody, the reply still stands. Single-action commands
 (unban, unmute, unwarn, reset-warns, warn list) and the grant-style
-commands (promote, demote, transfer) instead refuse on a target-shaped
+commands (promote, demote) instead refuse on a target-shaped
 token (including a negative, zero, or overlong numeric one) that does not
 verify, rather than silently acting on the quoted user.
 `extract_mod_target()` wraps
@@ -144,8 +144,7 @@ refuses every tier, an indeterminate verdict refuses the Admin tier only, and
 Developer and Moderator subroles keep the best-effort positive-only
 `is_proven_bot()` gate so off-group promotions still work. Cancellation always
 propagates. See
-[Permissions](permissions.md) for how the resulting kind drives refusals and
-[Roles](roles.md) for the verified-human gate on transfer.
+[Permissions](permissions.md) for how the resulting kind drives refusals.
 
 ## User cache writes and batch reads
 

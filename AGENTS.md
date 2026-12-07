@@ -289,7 +289,7 @@ Current stack:
 │   │   ├── mute.py           /tcmute command
 │   │   ├── warns.py          /tcwarn command
 │   │   ├── appeals.py        Appeal flow (/start appeal_<ref> deep link, #appeal)
-│   │   ├── admins.py         Role commands (/tcpromote, /tcdemote, /transferowner, …)
+│   │   ├── admins.py         Role commands (/tcpromote, /tcdemote, …)
 │   │   ├── promote_requests.py Promotion queue (/tcpromoterequests, /tcpromotelist, decisions)
 │   │   ├── language.py       /language command
 │   │   ├── connect.py        /tcconnect command

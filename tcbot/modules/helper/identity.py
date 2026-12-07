@@ -511,9 +511,6 @@ _REFUSE_KEYS: dict[str, frozenset[IdentityKind]] = {
     "demote": frozenset(
         {"self", "this_bot", "telegram", "other_bot", "anon_admin", "owner"}
     ),
-    "transfer": frozenset(
-        {"self", "this_bot", "telegram", "other_bot", "anon_admin", "owner"}
-    ),
     "unwarn": frozenset(
         {"self", "this_bot", "telegram", "other_bot", "anon_admin", "owner"}
     ),

@@ -155,8 +155,8 @@ BEGIN
 
     -- * Erasing the current owner would revoke the only Owner row, and a
     -- * restart could recreate that role for the erased account. The
-    -- * operator must transfer ownership first; the sweep records the
-    -- * refused request as retained.
+    -- * operator must reassign ownership in the database first; the sweep
+    -- * records the refused request as retained.
     IF EXISTS (
         SELECT 1
           FROM %SCHEMA%.role_assignments AS ra

@@ -5,19 +5,17 @@
 # and *bold*, balanced and unnested.
 
 [help]
-overview = "Mempromosikan dan mendemosi staf, mentransfer kepemilikan, dan mengelola permintaan promosi se-federasi."
+overview = "Mempromosikan dan mendemosi staf serta mengelola permintaan promosi se-federasi."
 
 [help.commands]
 body = """
 `/tcpromote` `/tcp`
 `/tcdemote` `/tcd`
-`/transferowner` `/tfowner`
 `/tcpromoterequests` `/tcreqs`
 `/tcpromotelist` `/tcplist`"""
 
 [help.who]
 body = """*/tcpromote*, */tcdemote*, */tcpromotelist*: Owner dan Admin.
-*/transferowner*: {perm}
 */tcpromoterequests*: siapa pun (membuat permintaan sendiri ke Owner)."""
 
 [help.roles]
@@ -44,19 +42,12 @@ Mencabut peran pengguna. Tombol konfirmasi muncul sebelum tindakan dijalankan.
 - Admin hanya bisa mendemosi Developer atau Moderator.
 - Saat pengguna berperan di-ban atau di-kick, perannya dicabut dan mereka diberi tahu lewat DM."""
 
-[help.transferowner]
-body = """
-Mentransfer kepemilikan federasi ke pengguna lain. Owner saat ini turun jadi Admin. Hanya Owner.
-
-*Pemakaian:* `/transferowner <target>`"""
-
 [help.examples]
 body = """
 `/tcpromote @username developer`
 `/tcpromote 123456789` menampilkan menu pilihan peran
 `/tcpromote @username moderator` mengubah peran yang sudah ada
 `/tcdemote @username`
-`/transferowner @newowner`
 `/tcpromoterequests` minta promosi ke Admin
 `/tcplist` daftar permintaan promosi tertunda"""
 
@@ -117,13 +108,11 @@ cancelled = "Dibatalkan. Tidak ada perubahan."
 not_prompt_owner = "Hanya staf yang membuka prompt ini yang bisa membatalkannya."
 not_prompt_actor = "Hanya staf yang membuka prompt ini yang bisa bertindak atasnya."
 no_pending = "Tidak ada permintaan promosi tertunda."
-bot_target = "Bot tidak dapat memegang peran atau kepemilikan federasi."
-banned_target = "Pengguna ter-ban tidak dapat memegang peran atau kepemilikan federasi. Cabut ban dulu."
-muted_target = "Pengguna yang di-mute tidak dapat menjadi Owner. Cabut mute federasi dulu."
-erased_target = "Akun yang sudah dihapus atau sedang menunggu penghapusan tidak dapat menjadi Owner."
+bot_target = "Bot tidak dapat memegang peran federasi."
+banned_target = "Pengguna ter-ban tidak dapat memegang peran federasi. Cabut ban dulu."
 
-# Promote/demote/transfer/list/decision UI. [role_picker]/[confirm]/
-# [transfer]/[list]/[card]/[decision.dm] render sebagai rich HTML.
+# Promote/demote/list/decision UI. [role_picker]/[confirm]/
+# [list]/[card]/[decision.dm] render sebagai rich HTML.
 
 [promote_ui]
 role_picker = "Pilih peran untuk {user}:"
@@ -131,10 +120,6 @@ role_picker = "Pilih peran untuk {user}:"
 [demote]
 confirm = "{user} saat ini {role}.\nKonfirmasi untuk mencabut perannya."
 done = "Beres. {user} telah dihapus dari {role}."
-
-[transfer]
-set_owner_fail = "Tidak bisa mentransfer kepemilikan. Tidak ada perubahan; coba lagi."
-done = "Beres. {user} sekarang Owner."
 
 [list]
 header = "{title}"

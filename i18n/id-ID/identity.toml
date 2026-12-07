@@ -64,15 +64,7 @@ this_bot = "Tidak ada peran yang bisa hilang di sini."
 telegram = "Telegram tidak punya peran untuk diambil."
 other_bot = "{line} itu bot. Bot tidak bisa memegang peran federasi, tidak ada yang bisa didemosi."
 anon_admin = "Admin anonim tidak punya peran untuk diambil."
-owner = "{line} itu Owner, coba /transferowner bila serius."
-
-[refuse.transfer]
-self = "Sudah Owner, transfer ke diri sendiri tidak ada efeknya."
-this_bot = "Menggoda, tetapi aku tidak menjalankan tempat ini atas namaku sendiri."
-telegram = "Telegram tidak mau kunciku, maaf."
-other_bot = "Bot lain tidak bisa memegang kunci, khusus manusia."
-anon_admin = "Tidak bisa mentransfer kepemilikan ke admin anonim."
-owner = "{line} sudah menjalankan tempat ini - kuncinya tetap di sana."
+owner = "{line} itu Owner - perannya terlindungi dan tidak bisa diubah di sini."
 
 [refuse.unwarn]
 self = "Menghapus peringatan sendiri? Boleh juga, tanya mod."

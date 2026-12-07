@@ -11,26 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tcbot.modules.helper.pipelines import transfer_owner, warn_executor
-from tests.test_role_assignment_rules import _bot, _install_transfer, _transfer_update
-
-
-def test_transfer_delivery_cancellation_propagates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A cancelled log send must abort the transfer, not become a group failure."""
-    _install_transfer(monkeypatch)
-
-    async def _cancelled_log(*args: object, **kwargs: object) -> None:
-        raise asyncio.CancelledError
-
-    monkeypatch.setattr(transfer_owner, "send_log", _cancelled_log)
-    ctx = SimpleNamespace(bot=_bot())
-
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(
-            transfer_owner.execute_transfer(_transfer_update(), ctx)  # type: ignore[arg-type]
-        )
+from tcbot.modules.helper.pipelines import warn_executor
+from tests.test_role_assignment_rules import _bot
 
 
 def test_warn_manage_delivery_cancellation_propagates(

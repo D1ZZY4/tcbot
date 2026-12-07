@@ -64,15 +64,7 @@ this_bot = "No role to lose here."
 telegram = "Telegram has no role to take."
 other_bot = "{line} is a bot. Bots cannot hold federation roles, nothing to demote."
 anon_admin = "Anonymous admin has no role to take."
-owner = "{line} is the Owner - try /transferowner if you really mean it."
-
-[refuse.transfer]
-self = "Already the Owner, transferring to yourself is a no-op."
-this_bot = "Tempting, but I'm not running the place under my own name."
-telegram = "Telegram doesn't want my keys, sorry."
-other_bot = "Other bots can't hold the keys - humans only."
-anon_admin = "Cannot transfer ownership to the anonymous admin."
-owner = "{line} already runs the place - the keys stay where they are."
+owner = "{line} is the Owner - the role is protected and cannot be changed here."
 
 [refuse.unwarn]
 self = "Erasing your own warnings? Nice try, ask a mod."
