@@ -252,6 +252,14 @@ BEGIN
   -- * cannot be erased again. Clearing fields is always allowed, which
   -- * lets the erasure sweep itself run and be repeated.
   IF TG_OP = 'UPDATE' AND OLD.erased_at IS NOT NULL THEN
+    -- * The marker itself is one-way: clearing it would let the next
+    -- * harvest repopulate the profile the erasure just removed.
+    IF NEW.erased_at IS NULL THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '23514',
+        CONSTRAINT = 'ck_telegram_users_erased_identity',
+        MESSAGE = 'An erased user identity cannot be un-erased';
+    END IF;
     IF (NEW.username IS NOT NULL AND btrim(NEW.username) <> '')
        OR (NEW.first_name IS NOT NULL AND btrim(NEW.first_name) <> '')
        OR (NEW.last_name IS NOT NULL AND btrim(NEW.last_name) <> '')

@@ -9,6 +9,7 @@ DECLARE
   v_chat_type text;
   v_is_forum boolean;
   v_item_count bigint;
+  v_distinct_orders bigint;
   v_min_order integer;
   v_max_order integer;
   v_primary_order integer;
@@ -88,24 +89,32 @@ BEGIN
   END IF;
 
   IF NEW.status IN ('completed', 'partial', 'failed', 'cancelled') THEN
-    SELECT count(*), min(item_order), max(item_order),
+    -- * The distinct count closes a hole the min/max pair cannot: orders
+    -- * 0, 0, 2 have count 3, min 0 and max 2 but are not sequential.
+    SELECT count(*), count(DISTINCT item_order), min(item_order), max(item_order),
            min(item_order) FILTER (WHERE archive_message_id = NEW.primary_message_id)
-      INTO v_item_count, v_min_order, v_max_order, v_primary_order
+      INTO v_item_count, v_distinct_orders, v_min_order, v_max_order, v_primary_order
       FROM %SCHEMA%.moderation_evidence_items
       WHERE upload_id = NEW.id;
 
     IF NEW.status = 'completed' THEN
+      -- * IS DISTINCT FROM: a primary id that matches no item makes the
+      -- * aggregate NULL, and NULL <> 0 would let the guard pass.
       IF v_item_count <> NEW.expected_item_count
+         OR v_distinct_orders <> v_item_count
          OR v_min_order <> 0 OR v_max_order <> v_item_count - 1
-         OR NEW.primary_message_id IS NULL OR v_primary_order <> 0 THEN
+         OR NEW.primary_message_id IS NULL
+         OR v_primary_order IS DISTINCT FROM 0 THEN
         RAISE EXCEPTION
           'Completed upload requires exactly % sequential items and its first item as primary; found %',
           NEW.expected_item_count, v_item_count;
       END IF;
     ELSIF NEW.status = 'partial' THEN
       IF v_item_count < 1 OR v_item_count >= NEW.expected_item_count
+         OR v_distinct_orders <> v_item_count
          OR v_min_order <> 0 OR v_max_order <> v_item_count - 1
-         OR NEW.primary_message_id IS NULL OR v_primary_order <> 0 THEN
+         OR NEW.primary_message_id IS NULL
+         OR v_primary_order IS DISTINCT FROM 0 THEN
         RAISE EXCEPTION 'Partial upload requires sequential archived items and its first item as primary';
       END IF;
     ELSIF NEW.status IN ('failed', 'cancelled') THEN
@@ -186,7 +195,7 @@ BEGIN
         'promotion_request', 'moderation_case', 'moderation_action',
         'moderation_appeal', 'evidence_upload', 'evidence_item',
         'enforcement_run', 'enforcement_target', 'automation_policy',
-        'automation_run', 'scheduled_job_run'
+        'automation_run', 'scheduled_job_run', 'telegram_user'
     );
 
     IF v_numeric AND NEW.entity_id !~ '^-?[0-9]+$' THEN
