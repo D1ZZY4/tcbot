@@ -37,7 +37,7 @@ class AdminDoc(TypedDict, total=False):
 
     user_id: UserId
     role_key: str
-    assigned_by_user_id: UserId
+    assigned_by_user_id: UserId | None
     assigned_at: datetime
 
 
