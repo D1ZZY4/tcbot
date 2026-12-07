@@ -15,6 +15,7 @@ import pytest
 
 from tcbot.database import moderation_delivery
 from tcbot.modules import maintenance
+from tcbot.modules.helper.rich.block import blocks
 
 
 class _Message:
@@ -48,7 +49,9 @@ def _run(**overrides: Any) -> dict[str, object]:
 
 
 def test_repair_lines_name_the_run_and_the_failed_groups() -> None:
-    text = maintenance._repair_lines([_run()], "en-US")
+    # * _repair_lines returns raw lines; the transport's block converter owns
+    # * turning them into paragraphs, so convert here like the send path does.
+    text = blocks(maintenance._repair_lines([_run()], "en-US"))
 
     assert "42" in text
     assert "ban" in text

@@ -22,7 +22,6 @@ from tcbot.modules.helper.handlers import MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.logs.groups import group_disconnected_log
 from tcbot.modules.helper.menus import replies
-from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import safe_edit, send_log
 from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
@@ -524,7 +523,9 @@ def _repair_lines(runs: list[dict[str, object]], locale: str) -> str:
             )
         )
     lines.append(t("maintenance.repair.footer", locale))
-    return blocks("\n".join(lines))
+    # * The rich transport owns block conversion; converting here would run
+    # * it twice for the same text.
+    return "\n".join(lines)
 
 
 async def _reply_repair_list(msg: Message, locale: str) -> None:

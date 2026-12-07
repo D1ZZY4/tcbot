@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 from tcbot.modules import additional
+from tcbot.modules.helper.rich.block import blocks
 
 
 def test_additional_msg_renders_separate_paragraphs() -> None:
     """The heading and the hint must not collapse into one Telegram line."""
-    text = additional.additional_msg("en-US")
+    # * The transport runs this same converter over the returned text.
+    text = blocks(additional.additional_msg("en-US"))
 
     assert text.count("<p>") == 2
     assert "<b>Official Links</b>" in text

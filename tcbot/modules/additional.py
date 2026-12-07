@@ -13,7 +13,6 @@ from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler
 from tcbot.modules.helper.locale import locale_for_update
-from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import ack_and_render
 from tcbot.utils.i18n import t
 
@@ -23,11 +22,11 @@ from tcbot.utils.i18n import t
 def additional_msg(locale: str | None = None) -> str:
     """Render the additional-links menu as real rich paragraphs.
 
-    The catalog text is newline-separated. Without the block converter the
-    rich transport sends those newlines inside one HTML string, so Telegram
-    folds the heading and the hint into a single line above the buttons.
+    The catalog text is newline-separated; the rich transport's block
+    converter turns each line into its own paragraph, so this helper returns
+    the localized text and never converts it a second time.
     """
-    return blocks(t("additional.msg.body", locale, community=cfg.community_name))
+    return t("additional.msg.body", locale, community=cfg.community_name)
 
 
 # ──────────────────────── Callback Handler ──────────────────────── #
