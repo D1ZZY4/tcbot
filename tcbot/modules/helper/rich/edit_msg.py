@@ -251,8 +251,18 @@ async def clear_markup_cb(q: CallbackQuery) -> None:
         log.warning("clear markup failed: %s", exc)
 
 
+def _first_answer(q: CallbackQuery) -> bool:
+    """Return True once per query. Telegram rejects every later answer."""
+    if getattr(q, "_tcbot_answered", False):
+        return False
+    setattr(q, "_tcbot_answered", True)  # noqa: B010
+    return True
+
+
 async def answer_alert(q: CallbackQuery, text: str) -> None:
     """Answer a callback query with a plain alert; never raises."""
+    if not _first_answer(q):
+        return
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
             await q.answer(text, show_alert=True)
@@ -264,6 +274,8 @@ async def answer_alert(q: CallbackQuery, text: str) -> None:
 
 async def answer_ack(q: CallbackQuery) -> None:
     """Acknowledge a callback query without a message; never raises."""
+    if not _first_answer(q):
+        return
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
             await q.answer()

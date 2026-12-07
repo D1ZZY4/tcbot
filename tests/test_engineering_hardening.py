@@ -20,11 +20,13 @@ from tcbot import database as db
 from tcbot.database.cache import redis_io
 from tcbot.database.cache.twolevel import TwoLevelCache
 from tcbot.database.scheduler import jobs as scheduler_jobs
+from tcbot.modules import greeting
 from tcbot.modules.helper.decorators import ratelimit
 from tcbot.modules.helper.menus.stats import Stats
 from tcbot.modules.helper.rich import block as rich_text
 from tcbot.modules.helper.rich import media as rich_media
 from tcbot.modules.helper.rich.button import is_valid_username
+from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert
 from tcbot.utils.errors.redaction import scrub_sentry_event
 from tcbot.utils.time_and_date import monotonic
 
@@ -223,3 +225,106 @@ def test_the_daily_cleanup_allows_the_erasure_budget() -> None:
         scheduler_jobs._ERASURE_OP_TIMEOUT_S
     )
     assert scheduler_jobs._DAILY_CLEANUP_TIMEOUT_S > scheduler_jobs._EXPIRE_OP_TIMEOUT_S
+
+
+def test_rate_limit_notice_is_sent_once_per_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Repeated throttled commands must not each post a rate-limit reply."""
+    replies: list[str] = []
+
+    async def _check(self: Any, uid: int) -> float:
+        _ = (self, uid)
+        return 30.0
+
+    async def _exempt(uid: int) -> bool:
+        _ = uid
+        return False
+
+    async def _reply(msg: Any, text: str, **kwargs: Any) -> None:
+        _ = (msg, kwargs)
+        replies.append(text)
+
+    async def _locale(ctx: Any) -> str:
+        _ = ctx
+        return "en"
+
+    monkeypatch.setattr(ratelimit._AsyncRateLimiter, "check", _check)
+    monkeypatch.setattr(ratelimit, "_is_exempt", _exempt)
+    monkeypatch.setattr(ratelimit, "reply_rich", _reply)
+    monkeypatch.setattr(ratelimit, "locale_for_update", _locale)
+
+    @ratelimit.ratelimiter(ratelimit.THROTTLE_READ)
+    async def _handler(ctx: Any) -> str:
+        _ = ctx
+        return "ran"
+
+    update = SimpleNamespace(
+        effective_user=SimpleNamespace(id=42),
+        callback_query=None,
+        effective_message=SimpleNamespace(),
+    )
+
+    async def _run() -> None:
+        for _ in range(5):
+            assert await _handler(update) is None
+
+    asyncio.run(_run())
+    assert len(replies) == 1
+
+
+def test_a_callback_query_is_answered_once() -> None:
+    """Later layers must not send a second answerCallbackQuery."""
+    calls: list[tuple[Any, ...]] = []
+
+    class _Query:
+        async def answer(self, *args: Any, **kwargs: Any) -> None:
+            _ = kwargs
+            calls.append(args)
+
+    async def _run() -> None:
+        q = _Query()
+        await answer_ack(q)  # type: ignore[arg-type]
+        await answer_ack(q)  # type: ignore[arg-type]
+        await answer_alert(q, "late")  # type: ignore[arg-type]
+
+    asyncio.run(_run())
+    assert calls == [()]
+
+
+def test_removed_member_gets_no_left_announcement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ban or kick already posts its notice, so no extra left message."""
+    sent: list[str] = []
+
+    async def _reply(msg: Any, text: str, **kwargs: Any) -> None:
+        _ = (msg, kwargs)
+        sent.append(text)
+
+    async def _locale(ctx: Any) -> str:
+        _ = ctx
+        return "en"
+
+    monkeypatch.setattr(greeting, "reply_rich", _reply)
+    monkeypatch.setattr(greeting, "locale_for_update", _locale)
+    monkeypatch.setattr(
+        greeting, "cfg", SimpleNamespace(is_primary_group=lambda chat_id: True)
+    )
+
+    def _ctx(actor_id: int) -> Any:
+        member = SimpleNamespace(id=7, is_bot=False, first_name="A", username=None)
+        msg = SimpleNamespace(
+            left_chat_member=member, from_user=SimpleNamespace(id=actor_id)
+        )
+        return SimpleNamespace(
+            effective_message=msg,
+            effective_chat=SimpleNamespace(id=-100),
+            effective_user=SimpleNamespace(id=actor_id),
+            update_id=1,
+        )
+
+    asyncio.run(greeting.on_left_member(_ctx(actor_id=99)))
+    assert sent == []
+    asyncio.run(greeting.on_left_member(_ctx(actor_id=7)))
+    assert len(sent) == 1

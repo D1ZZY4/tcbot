@@ -858,7 +858,12 @@ async def on_left_member(ctx: Ctx) -> None:
         return
 
     member = msg.left_chat_member
-    if member and not member.is_bot:
+    # * A ban or kick posts its own notice. Only announce a voluntary leave.
+    if (
+        member
+        and not member.is_bot
+        and getattr(msg.from_user, "id", member.id) == member.id
+    ):
         locale = await locale_for_update(ctx)
         await reply_rich(
             msg,

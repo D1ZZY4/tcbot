@@ -66,6 +66,22 @@ async def test_repeated_messages_write_once(
     assert len(writes) == 1
 
 
+async def test_a_numeric_first_name_is_not_rewritten_per_message(
+    member_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A placeholder-shaped name must not cost one write per message."""
+    writes = _count_writes(monkeypatch)
+
+    results = [
+        await db.users_cache.harvest_user_identity(7, None, "12345", None)
+        for _ in range(20)
+    ]
+
+    assert results[0] is True
+    assert not any(results[1:])
+    assert len(writes) == 1
+
+
 async def test_a_changed_name_is_written_again(
     member_db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

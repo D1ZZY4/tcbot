@@ -256,6 +256,8 @@ def ratelimiter[R](
             window=throttle.period,
             prefix=f"h:{func.__module__}.{func.__name__}",
         )
+        # * One rate-limit reply per window. A reply per denied attempt is spam.
+        _notices = _RateLimiter(max_calls=1, window=throttle.period)
 
         @functools.wraps(func)
         async def _wrapper(ctx: Ctx) -> R | None:
@@ -279,6 +281,8 @@ def ratelimiter[R](
                         )
                         return None
                     if ctx.effective_message:
+                        if _notices.check(uid):
+                            return None
                         # * A rich reply renders catalog markup; only the
                         # * callback alert above needs plain text.
                         await reply_rich(
