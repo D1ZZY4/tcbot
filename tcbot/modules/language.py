@@ -22,17 +22,17 @@ from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.edit_msg import answer_ack, answer_alert, safe_edit_cb
 from tcbot.modules.helper.rich.formats import divider, page_title, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
-from tcbot.modules.helper.rich.style import esc
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import (
     Safe,
     available_locales,
+    canonical_locale,
     display_name,
-    is_known_locale,
     t,
 )
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters
+from tcbot.utils.text import esc
 
 log = get_logger(__name__)
 
@@ -65,7 +65,9 @@ __help__: replies.HelpEntry = get_help()
 # * and must match the chat type, so crafted cross-scope taps die early.
 
 _SCOPE_RE: str = r"(user|group)"
-_LOCALE_RE: str = r"([A-Za-z]{2}(?:-[A-Za-z]{2})?)"
+# * Shape only, bounded for the 64-byte callback limit: the catalog decides
+# * which locale codes actually exist, so a new locale needs no change here.
+_LOCALE_RE: str = r"([A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,2})"
 _LIST_PATTERN: str = rf"^lang:list:{_SCOPE_RE}$"
 _SET_PATTERN: str = rf"^lang:set:{_SCOPE_RE}:{_LOCALE_RE}$"
 
@@ -276,13 +278,15 @@ async def on_lang_set(ctx: Ctx) -> None:
     # * branch: Telegram accepts one answer, so an ack here would make the
     # * denial alerts impossible to show.
     tapper_locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
-    if not is_known_locale(raw_locale):
+    # * Store the catalog spelling: an alias tap ("id") must not persist a code
+    # * that a later exact-match comparison against the catalog rejects.
+    locale = canonical_locale(raw_locale)
+    if locale is None:
         try:
             await answer_alert(q, t("language.unavailable", tapper_locale, plain=True))
         except Exception as exc:
             log.debug("language unavailable answer failed: %s", exc)
         return
-    locale = raw_locale
     if scope == "group":
         if not await can_manage_group(ctx.bot, chat_id_of(chat), user.id, fresh=True):
             try:
@@ -364,8 +368,6 @@ _LANG_CMDS = (
 __handlers__ = [
     MessageHandler(_LANG_CMDS, cmd_language),
     CallbackQueryHandler(on_language_menu, pattern=r"^language_menu$"),
-    CallbackQueryHandler(on_lang_list, pattern=r"^lang:list:(user|group)$"),
-    CallbackQueryHandler(
-        on_lang_set, pattern=r"^lang:set:(user|group):[A-Za-z]{2}(?:-[A-Za-z]{2})?$"
-    ),
+    CallbackQueryHandler(on_lang_list, pattern=_LIST_PATTERN),
+    CallbackQueryHandler(on_lang_set, pattern=_SET_PATTERN),
 ]

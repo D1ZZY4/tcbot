@@ -10,8 +10,8 @@ import re
 import tomllib
 from pathlib import Path
 
-from tcbot.modules.helper.rich.style import esc
 from tcbot.utils.logger import get_logger
+from tcbot.utils.text import esc
 
 # * All formatting is rich HTML from the helper/rich modules. Callers import
 # * those helpers from their owning modules; this module owns only the
@@ -139,6 +139,16 @@ def _canonical_locale(
             if existing.lower() == alias_target.lower():
                 return existing
     return None
+
+
+def canonical_locale(locale: str | None) -> str | None:
+    """Return the catalog spelling of ``locale``, or None when unknown.
+
+    A stored preference keeps the canonical code (``id-ID``, not the alias
+    ``id``) so a later exact-match comparison against the catalog agrees with
+    the renderer's own resolution.
+    """
+    return _canonical_locale(locale, _ensure_loaded())
 
 
 def is_known_locale(
