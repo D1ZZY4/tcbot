@@ -27,6 +27,7 @@ from tcbot.database.engine import (
     run,
     run_transaction,
 )
+from tcbot.database.ownership_guards import lock_owner_transfer, owner_holds
 from tcbot.database.types import UserId, make_short_id
 from tcbot.database.users_cache import ensure_users
 from tcbot.utils.logger import get_logger
@@ -400,6 +401,13 @@ async def resolve_and_grant_admin(
     """
 
     async def _work(sess: AsyncSession) -> bool:
+        # * The Owner check at the callback entry can go stale across the
+        # * awaits before this transaction. Re-check it under the same
+        # * advisory lock the ownership transfer takes, so an account that
+        # * lost ownership meanwhile cannot still grant the Admin tier.
+        await lock_owner_transfer(sess)
+        if not await owner_holds(sess, resolved_by):
+            return False
         result = cast(
             "CursorResult[Any]",
             await sess.execute(

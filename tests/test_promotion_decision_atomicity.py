@@ -27,16 +27,23 @@ class _Result:
 class _Session:
     """Session double that records the statements inside the unit of work."""
 
-    def __init__(self, claim_rows: int) -> None:
+    def __init__(self, claim_rows: int, owner_row: int | None = 1) -> None:
         self.statements: list[Any] = []
         self.claim_rows = claim_rows
+        self.owner_row = owner_row
+        self._executed = 0
 
-    async def execute(self, statement: Any) -> _Result:
-        """Return the claim count first and a successful grant count after."""
+    async def execute(self, statement: Any, params: Any = None) -> _Result:
+        """Answer the advisory lock first, then the request claim."""
         self.statements.append(statement)
-        if len(self.statements) == 1:
-            return _Result(self.claim_rows)
-        return _Result(1)
+        self._executed += 1
+        if self._executed == 1:
+            return _Result(0)
+        return _Result(self.claim_rows)
+
+    async def scalar(self, statement: Any) -> int | None:
+        """Return the Owner row the grant transaction re-checks."""
+        return self.owner_row
 
 
 def _install(
@@ -44,6 +51,7 @@ def _install(
     *,
     claim_rows: int = 1,
     grant_error: Exception | None = None,
+    owner_row: int | None = 1,
 ) -> tuple[list[_Session], list[tuple[Any, int, int, dict[str, Any]]], list[int]]:
     """Replace the transaction owner and the role writer with doubles."""
     sessions: list[_Session] = []
@@ -53,7 +61,7 @@ def _install(
     async def _run_transaction(
         op: Callable[[Any], Awaitable[bool]],
     ) -> bool:
-        sess = _Session(claim_rows)
+        sess = _Session(claim_rows, owner_row)
         sessions.append(sess)
         return await op(sess)
 
@@ -94,7 +102,8 @@ def test_approval_and_grant_share_one_transaction(
 
     assert granted is True
     assert len(sessions) == 1
-    assert len(sessions[0].statements) == 1
+    # * The advisory lock and the request claim run in that session.
+    assert len(sessions[0].statements) == 2
     assert len(grants) == 1
     grant_session, target, reviewer, kwargs = grants[0]
     assert grant_session is sessions[0]
@@ -129,5 +138,21 @@ def test_a_lost_claim_does_not_grant_a_role(
 
     assert granted is False
     assert len(sessions) == 1
+    assert grants == []
+    assert invalidated == []
+
+
+def test_a_reviewer_who_lost_ownership_cannot_grant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transfer that landed before the transaction re-check refuses the grant."""
+    sessions, grants, invalidated = _install(monkeypatch, owner_row=None)
+
+    granted = asyncio.run(queues_db.resolve_and_grant_admin("req-1", 42, 1))
+
+    assert granted is False
+    assert len(sessions) == 1
+    # * Only the advisory lock ran; the claim was never attempted.
+    assert len(sessions[0].statements) == 1
     assert grants == []
     assert invalidated == []

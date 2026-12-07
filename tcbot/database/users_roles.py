@@ -34,7 +34,10 @@ from tcbot.database.engine import (
     run,
     run_transaction,
 )
-from tcbot.database.ownership_guards import assert_successor_eligible
+from tcbot.database.ownership_guards import (
+    assert_successor_eligible,
+    lock_owner_transfer,
+)
 from tcbot.database.users_cache import ensure_users
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
@@ -236,10 +239,7 @@ async def ensure_initial_owner(initial_id: int) -> None:
         return
 
     async def _work(sess: AsyncSession) -> int:
-        await sess.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
-            {"scope": advisory_scope(cfg.db_schema, _OWNER_TRANSFER_LOCK_NAME)},
-        )
+        await lock_owner_transfer(sess)
         existing_owner = await sess.scalar(
             select(role_assignments.c.user_id)
             .where(role_assignments.c.role_key == _OWNER_ROLE, *_active_assignment())
@@ -321,10 +321,9 @@ async def ensure_initial_owner(initial_id: int) -> None:
 async def set_owner(user_id: int) -> None:
     """Replace the current owner with user_id; clears the role cache.
 
-    Low-level assignment primitive for seeding and invariant tests. The
-    ownership command must use :func:`transfer_ownership`, which also grants
-    the previous Owner the Admin role in the same transaction. Calling
-    this helper directly would leave the previous Owner without a role.
+    Low-level assignment primitive for seeding and invariant tests. It
+    replaces the current Owner without granting the previous Owner a role,
+    so call it only where that is the intended outcome.
     """
 
     # * The transfer runs in one transaction: the new assignment and the
@@ -335,10 +334,7 @@ async def set_owner(user_id: int) -> None:
     # * all, which would leave the whole community without an owner until
     # * the next restart.
     async def _work(sess: AsyncSession) -> None:
-        await sess.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
-            {"scope": advisory_scope(cfg.db_schema, _OWNER_TRANSFER_LOCK_NAME)},
-        )
+        await lock_owner_transfer(sess)
         # * A user holds one active role, so every active assignment of
         # * the new owner is revoked before the owner row is written. A
         # * target that still held the admin role would otherwise make

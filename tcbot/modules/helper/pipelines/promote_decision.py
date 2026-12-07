@@ -198,6 +198,23 @@ async def execute_promo_decision(ctx: Ctx) -> None:
             await answer_alert(q, t("admins.decision.approve_fail", locale, plain=True))
             return
         if not granted:
+            # * False covers two outcomes: a concurrent decision resolved the
+            # * request, or this reviewer no longer holds the Owner tier. Only
+            # * the first closes the card; the second must leave it live for
+            # * the real Owner instead of destroying the only decision surface.
+            still_pending = False
+            try:
+                current = await db.queues_db.get_request_by_id(request_id)
+            except Exception as exc:
+                log.warning(
+                    "promo_approve post-check read failed for %s: %s", request_id, exc
+                )
+                current = None
+            if current is not None:
+                still_pending = current.get("status") == "pending"
+            if still_pending:
+                await answer_alert(q, replies.perm_owner_only(locale, plain=True))
+                return
             await answer_ack(q)
             await cb_error_edit(
                 q,
