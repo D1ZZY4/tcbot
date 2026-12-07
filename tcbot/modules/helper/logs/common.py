@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tcbot import database as db
-from tcbot.modules.helper.rich.button import mention_button as user_ref
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.rich.formats import code, divider, page_title, paragraph
 from tcbot.modules.helper.rich.link import link
-from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import table
+from tcbot.utils.text import esc
 from tcbot.utils.time_and_date import fmt_date, fmt_time, utc_now
 
 if TYPE_CHECKING:
@@ -74,21 +74,39 @@ class LogBuilder:
         name: str,
         username: str | None = None,
         *,
+        last_name: str | None = None,
         unknown: str = "Unknown user",
     ) -> LogBuilder:
         """Append one label/value row whose value is a user mention.
 
         The person row never repeats the numeric ID: the ID already has its own
         row, and a numeric fallback in the name slot reads as if it were the
-        nickname. A placeholder name renders as ``@username`` when one is
+        nickname. The full name is rendered, and a known username is shown as
+        text beside the button (a button URL does not tell a reader what the
+        account is). A placeholder name renders as ``@username`` when one is
         known, and as ``unknown`` otherwise.
         """
-        if db.users_cache.is_placeholder_name(name):
-            fallback = f"@{username}" if username else unknown
-            return self.detail_field(
-                label, user_ref(user_id, fallback, username=username)
-            )
-        return self.detail_field(label, user_ref(user_id, name, username=username))
+        person = identity.Person(
+            user_id=user_id,
+            first_name=name or "",
+            last_name=last_name or "",
+            username=username,
+        )
+        return self.detail_field(label, identity.person_cell(person, unknown=unknown))
+
+    def person_field(
+        self,
+        label: str,
+        person: identity.Person,
+        *,
+        locale: str | None = None,
+        mention_url: bool = True,
+    ) -> LogBuilder:
+        """Append one canonical person row (full name, username, safe fallback)."""
+        return self.detail_field(
+            label,
+            identity.person_cell(person, locale, mention_url=mention_url),
+        )
 
     def link_field(self, label: str, text: str, url: str) -> LogBuilder:
         """Append one label/value row whose value is a hyperlink."""

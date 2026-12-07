@@ -22,6 +22,7 @@ from pyrogram.types import (
 )
 
 from tcbot import cfg
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.logs.proof import proof_caption_new
 from tcbot.modules.helper.rich.block import html_message
 from tcbot.modules.helper.rich.link import message_link
@@ -353,5 +354,9 @@ async def upload_proof_for_action(
     carries the previous proof link), so it calls
     :func:`upload_proof_media` directly.
     """
-    caption = proof_caption_new(target_id, admin_id, admin_fname, utc_now())
+    target, admin = await asyncio.gather(
+        identity.person_for(target_id),
+        identity.person_for(admin_id, name=admin_fname),
+    )
+    caption = proof_caption_new(target, admin, utc_now())
     return await upload_proof_media(bot, msgs, caption)

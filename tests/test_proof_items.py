@@ -269,7 +269,9 @@ def test_proof_metadata_table_follows_the_slideshow_as_a_block(
     html = bot.calls[0][1].html
     assert "</tg-slideshow>\n<table bordered striped compact>" in html
     assert "<figcaption>" not in html
-    assert "<td><b>Admin</b></td><td>Dizzy</td>" in html
+    assert "<b>Admin</b>" in html
+    assert ">Dizzy</tg-button>" in html
+    assert "tg://user?id=7" in html
     assert upload.landed is True
 
 

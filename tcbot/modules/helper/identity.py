@@ -24,6 +24,7 @@ from tcbot.modules.helper.rich.button import (
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
+from tcbot.utils.text import esc
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 log = get_logger(__name__)
@@ -44,6 +45,96 @@ def is_anon_admin(user: object) -> bool:
     """
     user_id = getattr(user, "id", None)
     return isinstance(user_id, int) and user_id == ANONYMOUS_BOT_ID
+
+
+@dataclass(frozen=True)
+class Person:
+    """Resolved identity of one person for a log, card, or prompt.
+
+    The numeric id is the identity key; the name and username are display
+    data that may be missing. ``name`` is the only place that decides how the
+    two name parts combine, so every surface shows the same person the same
+    way and a placeholder never becomes a nickname.
+    """
+
+    user_id: int
+    first_name: str = ""
+    last_name: str = ""
+    username: str | None = None
+
+    @property
+    def name(self) -> str:
+        """First and last name without placeholders, or an empty string."""
+        parts = [
+            part.strip()
+            for part in (self.first_name, self.last_name)
+            if part and part.strip() and not db.users_cache.is_placeholder_name(part)
+        ]
+        if len(parts) == 2 and (
+            parts[0] == parts[1] or parts[0].endswith(f" {parts[1]}")
+        ):
+            # * A carried value can already be the full name while the cache
+            # * still supplies its surname; never render it twice.
+            return parts[0]
+        return " ".join(parts)
+
+
+async def person_for(
+    user_id: int,
+    *,
+    name: str | None = None,
+    username: str | None = None,
+) -> Person:
+    """Resolve a Person from the mention cache, with carried values winning.
+
+    One cached read, no network: callers that already hold part of the
+    identity (a resolved name, a callback's username) pass it and only the
+    missing fields come from the cache. A carried placeholder never beats a
+    real cached name. A failed read degrades to the carried values instead of
+    raising on a display path.
+    """
+    try:
+        data = await db.users_cache.get_person_data(user_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Person lookup failed for %d: %s", user_id, exc)
+        data = db.users_cache.PersonData("", None, None)
+    carried = name if name and not db.users_cache.is_placeholder_name(name) else ""
+    return Person(
+        user_id=user_id,
+        first_name=carried or data.first_name,
+        last_name=data.last_name or "",
+        username=username or data.username,
+    )
+
+
+def person_cell(
+    person: Person,
+    locale: str | None = None,
+    *,
+    unknown: str | None = None,
+    mention_url: bool = True,
+) -> str:
+    """Render one person as a mention button plus a visible @username.
+
+    The button label is the full name; the username is shown as text because
+    a button URL does not tell a reader what the account is. When no real name
+    is known the username (if any) becomes the label, so it is never repeated.
+    """
+    label = person.name
+    if not label:
+        label = f"@{person.username}" if person.username else ""
+    fallback = unknown or t("common.action.unknown_user", locale, plain=True)
+    rendered = user_ref(
+        person.user_id,
+        label or fallback,
+        username=person.username,
+        mention_url=mention_url,
+    )
+    if person.username and person.name:
+        rendered += f" @{esc(person.username)}"
+    return rendered
 
 
 IdentityKind = Literal[

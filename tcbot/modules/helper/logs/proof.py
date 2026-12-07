@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from tcbot.modules.helper import identity
 from tcbot.modules.helper.rich.formats import code
 from tcbot.modules.helper.rich.link import link
-from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.style import bold
 from tcbot.modules.helper.rich.table import table
 from tcbot.utils.time_and_date import fmt_date, fmt_time, utc_now
 
@@ -37,17 +37,21 @@ def _proof_table(rows: list[list[str]]) -> str:
 
 
 def proof_caption_new(
-    target_id: int,
-    admin_id: int,
-    admin_fname: str,
+    target: identity.Person,
+    admin: identity.Person,
     timestamp: datetime,
 ) -> str:
-    """Render the initial proof metadata as a rich table below the slideshow."""
+    """Render the initial proof metadata as a rich table below the slideshow.
+
+    Both people carry their full identity: the archived evidence is the
+    permanent record, so an ID alone cannot be joined back to a name later.
+    """
     return _proof_table(
         [
-            [bold("User ID"), code(str(target_id))],
-            [bold("Admin"), esc(identity.display_label(admin_fname))],
-            [bold("Admin ID"), code(str(admin_id))],
+            [bold("User"), identity.person_cell(target)],
+            [bold("User ID"), code(str(target.user_id))],
+            [bold("Admin"), identity.person_cell(admin)],
+            [bold("Admin ID"), code(str(admin.user_id))],
             [bold("Commit date"), fmt_date(timestamp)],
             [bold("Commit time"), f"{fmt_time(timestamp)} UTC"],
         ]
@@ -55,17 +59,17 @@ def proof_caption_new(
 
 
 def proof_caption_update(
-    target_id: int,
-    admin_id: int,
-    admin_fname: str,
+    target: identity.Person,
+    admin: identity.Person,
     original_ts: datetime,
     prev_proof_lnk: str | None = None,
 ) -> str:
     """Render replacement proof metadata as a rich table."""
     rows = [
-        [bold("User ID"), code(str(target_id))],
-        [bold("Admin"), esc(identity.display_label(admin_fname))],
-        [bold("Admin ID"), code(str(admin_id))],
+        [bold("User"), identity.person_cell(target)],
+        [bold("User ID"), code(str(target.user_id))],
+        [bold("Admin"), identity.person_cell(admin)],
+        [bold("Admin ID"), code(str(admin.user_id))],
     ]
     if prev_proof_lnk:
         rows.append([bold("Previous proof"), link("View", prev_proof_lnk)])

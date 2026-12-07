@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from tcbot.modules.helper.identity import Person
 from tcbot.modules.helper.logs import appeals as appeal_logs
 from tcbot.modules.helper.logs import bans as ban_logs
 from tcbot.modules.helper.logs import proof as proof_logs
@@ -133,8 +134,10 @@ def test_an_actor_row_keeps_the_numeric_identity() -> None:
 def test_proof_metadata_is_a_rich_table_below_the_slideshow() -> None:
     """Proof metadata is a label/value table with separate date and time rows."""
     ts = datetime(2026, 11, 22, 15, 27, tzinfo=UTC)
-    caption = proof_logs.proof_caption_new(1, 2, "Bob", ts)
+    caption = proof_logs.proof_caption_new(Person(1, "Ann"), Person(2, "Bob"), ts)
     assert caption.startswith("<table bordered striped compact>")
+    assert "<td><b>User</b></td><td><tg-button" in caption
+    assert "<td><b>User ID</b></td><td><code>1</code></td>" in caption
     assert "<td><b>Commit date</b></td><td>22-11-2026</td>" in caption
     assert "<td><b>Commit time</b></td><td>15:27 UTC</td>" in caption
     assert " | " not in caption
@@ -144,9 +147,9 @@ def test_proof_metadata_is_a_rich_table_below_the_slideshow() -> None:
 def test_proof_metadata_never_uses_a_numeric_admin_as_a_name() -> None:
     """The proof table has an ID row; the name row is not a second ID."""
     ts = datetime(2026, 11, 22, 15, 27, tzinfo=UTC)
-    caption = proof_logs.proof_caption_new(1, 2, "2", ts)
+    caption = proof_logs.proof_caption_new(Person(1), Person(2, "2"), ts)
 
-    assert "<td><b>Admin</b></td><td>Unknown user</td>" in caption
+    assert ">Unknown user</tg-button>" in caption
     assert "<td><b>Admin ID</b></td><td><code>2</code></td>" in caption
 
 

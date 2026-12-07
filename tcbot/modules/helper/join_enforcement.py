@@ -141,7 +141,9 @@ async def _send_join_ban_notices(
         locale,
         user=Safe(_member_ref(member, locale)),
         uid=Safe(code(str(member.id))),
-        first=identity.display_label(display_name(member), locale),
+        # * The template labels first and last name separately, so this row
+        # * stays the given name even though display_name() now composes both.
+        first=member.first_name or "-",
         last=member.last_name or "-",
         username=f"@{member.username}" if member.username else "-",
         ban=Safe(code(ban_id)) if ban_id else "-",

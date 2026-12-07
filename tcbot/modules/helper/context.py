@@ -73,10 +73,21 @@ def chat_id_of(chat: object) -> int:
 
 
 def display_name(user: object) -> str:
-    """Return a user's display name, falling back to a stable identifier."""
-    first = getattr(user, "first_name", None)
-    if first:
-        return str(first)
+    """Return a user's full display name, falling back to a stable identifier.
+
+    First and last name combine here, so every caller that records a person
+    gets the complete name instead of silently dropping the surname.
+    """
+    parts = [
+        str(part)
+        for part in (
+            getattr(user, "first_name", None),
+            getattr(user, "last_name", None),
+        )
+        if part
+    ]
+    if parts:
+        return " ".join(parts)
     username = getattr(user, "username", None)
     if username:
         return str(username)

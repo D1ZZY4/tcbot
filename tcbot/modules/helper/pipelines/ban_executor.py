@@ -300,6 +300,12 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         ban_id = (
             str(existing.get("ban_id", "")) if is_update else db.bans_db.make_ban_id()
         )
+        # * The archive caption is a permanent record: resolve both people
+        # * from the mention cache so it carries name, username, and ID.
+        target_person, admin_person = await asyncio.gather(
+            identity.person_for(target_id, name=target_fname),
+            identity.person_for(admin_id, name=admin_fname),
+        )
         if is_update:
             prev_proof_msg_id = existing.get("proof_message_id")
             prev_proof_link = (
@@ -308,15 +314,14 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 else None
             )
             caption = proof_caption_update(
-                target_id,
-                admin_id,
-                admin_fname,
+                target_person,
+                admin_person,
                 existing.get("timestamp", now),
                 prev_proof_link,
             )
         else:
             prev_proof_link = None
-            caption = proof_caption_new(target_id, admin_id, admin_fname, now)
+            caption = proof_caption_new(target_person, admin_person, now)
         upload = await upload_proof_media(bot, msgs, caption)
         proof_msg_id = upload.message_id
         proof_link = upload.link

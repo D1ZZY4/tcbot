@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from sqlalchemy import func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -268,6 +268,34 @@ async def get_first_names_batch(user_ids: list[int]) -> dict[int, str]:
         uid: (cast("str", data[0]) if data[0] is not None else "")
         for uid, data in triples.items()
     }
+
+
+class PersonData(NamedTuple):
+    """Display-safe profile fields of one person, in render order."""
+
+    first_name: str
+    last_name: str | None
+    username: str | None
+
+
+def _person_data(triple: list[str | None]) -> PersonData:
+    """Project one cached triple into display-safe person fields."""
+    first, username, last = _cached_triple(triple)
+    return PersonData(
+        first_name=_mention_name(first),
+        last_name=_mention_name(last),
+        username=username or None,
+    )
+
+
+async def get_person_data(user_id: int) -> PersonData:
+    """Return (first name, last name, username) for one person renderer.
+
+    Served by the same mention cache as every other profile read, so a log
+    that needs the complete identity pays no extra query on a warm entry.
+    """
+    triples = await _mention_triples([user_id])
+    return _person_data(triples.get(user_id, list(_NOT_FOUND_SENTINEL)))
 
 
 async def get_first_name(user_id: int, fallback: str = "") -> str:
