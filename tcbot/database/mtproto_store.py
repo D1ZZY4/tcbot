@@ -744,12 +744,18 @@ class PostgresStorage(Storage):
         return
 
     async def delete(self) -> None:
-        """Drop every row in this namespace with transient-error retry."""
+        """Drop every session row in this namespace with transient-error retry.
+
+        The single-owner lease is not session state: deleting it while a
+        connected instance still holds it would let a peer claim the lease
+        and reuse a live auth key. It expires on its own.
+        """
         self._peer_cache.clear()
         await _retry_write(
             lambda: run(
                 mtproto_state.delete().where(
-                    mtproto_state.c.id.like(f"{self._ns_like}:%")
+                    mtproto_state.c.id.like(f"{self._ns_like}:%"),
+                    mtproto_state.c.id != self._lease_id(),
                 )
             )
         )

@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING, cast
 from tcbot import cfg
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.errors.exceptions import (
+    flood_wait_delay,
+)
+from tcbot.utils.errors.exceptions import (
     is_auth_key_duplicated as _taxonomy_is_auth_key_duplicated,
 )
 from tcbot.utils.errors.exceptions import (
@@ -160,10 +163,10 @@ async def _fence_failed_start(c: Client, store: PostgresStorage, owner: str) -> 
 def _worker_count() -> int:
     """Size the dispatcher without outgrowing the app or the database pool.
 
-    Kurigram's default is 8 workers on a small host. More workers help when
-    many independent chats are active, but every worker can hold a handler
-    and a database connection. The application caps handler concurrency at
-    64, so a larger count only adds idle tasks and threads.
+    Kurigram's default is ``min(32, cpu_count + 4)`` workers. More workers
+    help when many independent chats are active, but every worker can hold a
+    handler and a database connection. The application caps handler
+    concurrency at 64, so a larger count only adds idle tasks and threads.
     """
     if cfg.kurigram_workers:
         return cfg.kurigram_workers
@@ -626,9 +629,11 @@ def is_available() -> bool:
     """Report whether MTProto can currently answer identity lookups.
 
     False when the session was parked, the client was never started, or it
-    dropped. Target resolvers use this to decide whether a cached username
-    is an acceptable last resort: while a live resolver exists, an unknown
-    username really is unknown and must not be guessed from the cache.
+    was stopped. The client's connected flag survives a transport restart, so
+    this is not a live-liveness probe. Target resolvers use it to decide
+    whether a cached username is an acceptable last resort: while a live
+    resolver exists, an unknown username really is unknown and must not be
+    guessed from the cache.
     """
     c: Client | None = _client
     return not _auth_dead and c is not None and bool(c.is_connected)
@@ -751,12 +756,17 @@ async def _fetch_user(target_id: int) -> User | None:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        # * FloodWait carries the wait in .value; either way the answer is
-        # * "not now": never sleep the moderation loop for it.
+        # * Either way the answer is "not now": never sleep the moderation
+        # * loop for it. Only the 420 family carries a real wait, so the
+        # * shared duration owner decides instead of a generic ``value``.
         await _park_on_auth_failure(exc)
-        wait = getattr(exc, "value", None)
+        wait = flood_wait_delay(exc)
         if wait is not None:
-            log.warning("MTProto FloodWait for %d: retry in %ss.", target_id, wait)
+            log.warning(
+                "MTProto FloodWait for %d: retry in %ss.",
+                target_id,
+                int(wait.total_seconds()),
+            )
         else:
             log.debug("MTProto resolve failed for %d: %s", target_id, exc)
         return None
