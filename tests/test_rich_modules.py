@@ -84,6 +84,15 @@ def test_blocks_preserves_attribute_bearing_lists_and_bare_media() -> None:
     assert rich_text.blocks(f"{media}\n1. step") == f"{media}\n1. step"
 
 
+def test_blocks_keeps_numeric_lines_that_are_not_list_records() -> None:
+    """An IP address or a version line is prose, not an ordered record."""
+    html = rich_text.blocks("Servers:\n192.168.1.1 primary\n2.1.0 released")
+
+    assert "<p>192.168.1.1 primary</p>" in html
+    assert "<p>2.1.0 released</p>" in html
+    assert "<ol>" not in html
+
+
 def test_table_module_owns_tables() -> None:
     html = rich_table.table(["H"], [["<x>"]], compact=True, bordered=False)
     assert html.startswith("<table compact>")

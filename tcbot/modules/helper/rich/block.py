@@ -29,7 +29,10 @@ _CODE = r"<code>[^<]+</code>"
 _COMMAND_LINE = re.compile(rf"^({_CODE})(.*)$")
 _BARE_ALIAS = re.compile(rf"^{_CODE}(?:[\s,]+{_CODE})*$")
 _BULLET_LINE = re.compile(r"^[-*]\s+(.*)$")
-_ORDERED_LINE = re.compile(r"^(\d+)\.\s*(.*)$")
+# * The whitespace after the dot is required: ``\s*`` let "192.168.1.1" and
+# * "2.1.0 released" parse as list records and rewrote them ("192. 168.1.1").
+# * A bare "1." (a numbered record whose fields are indented below) is kept.
+_ORDERED_LINE = re.compile(r"^(\d+)\.(?:\s+(.*))?$")
 # * A profile mention is a URL button carrying ``tg://user?id=`` or a
 # * ``https://t.me/{username}`` link, both of which ``mention_button`` emits.
 # * Telegram may refuse either (deleted or renamed account, or a privacy
@@ -306,6 +309,11 @@ def blocks(
         if ordered and raw[:1].isspace():
             ordered[-1][1].append(line)
             continue
+        # * An indented line continues the bullet above it, exactly like a
+        # * numbered record; a separate paragraph would break the item apart.
+        if bullets and raw[:1].isspace():
+            bullets[-1] = f"{bullets[-1]} {line}"
+            continue
         command = _COMMAND_LINE.match(line) if command_table else None
         if command:
             flush_bullets()
@@ -324,7 +332,7 @@ def blocks(
         if numbered:
             flush_bullets()
             flush_commands()
-            ordered.append((numbered.group(1), [numbered.group(2)]))
+            ordered.append((numbered.group(1), [numbered.group(2) or ""]))
             continue
         flush_bullets()
         flush_ordered()
