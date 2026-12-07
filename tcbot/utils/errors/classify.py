@@ -31,6 +31,7 @@ from tcbot.utils.errors.exceptions import (
     is_target_admin_refusal,
     is_telegram_timeout,
     is_unauthorized,
+    matches_permission_denial,
 )
 from tcbot.utils.logger import get_logger
 
@@ -195,10 +196,7 @@ def _stored_telegram_label(exc: BaseException) -> str | None:
     code = int(match.group(1))
     upper = str(exc).upper()
     normalized = "".join(ch for ch in upper if ch.isalnum())
-    permission = any(
-        marker in normalized
-        for marker in ("CHATADMINREQUIRED", "NOTENOUGHRIGHTS", "RIGHTFORBIDDEN")
-    )
+    permission = matches_permission_denial(normalized)
     # * Kurigram's live ChatWriteForbidden is a 400, while older ledger text
     # * can carry a 403. Both mean the bot cannot post in that chat, and
     # * re-promoting it would not fix the condition.
@@ -332,10 +330,7 @@ def classify_message(text: str) -> str:
         return "[!] Telegram Target Admin Refusal"
     if "CHATWRITEFORBIDDEN" in normalized:
         return "[!] Telegram Chat Write Forbidden"
-    if any(
-        marker in normalized
-        for marker in ("CHATADMINREQUIRED", "NOTENOUGHRIGHTS", "RIGHTFORBIDDEN")
-    ):
+    if matches_permission_denial(normalized):
         return "[!] Telegram Permission Denied"
     if "circuit open" in lowered:
         return (

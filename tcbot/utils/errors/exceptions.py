@@ -142,13 +142,28 @@ def is_unauthorized(exc: object) -> bool:
 # * or the membership the operation needs. Kurigram maps some of these to
 # * 400 BadRequest and some to 403 Forbidden, so matching on the class alone
 # * would split one operator-facing condition across two labels.
-_PERMISSION_DENIAL_MARKERS: tuple[str, ...] = (
+PERMISSION_DENIAL_MARKERS: tuple[str, ...] = (
     "CHATADMINREQUIRED",
-    "CHATWRITEFORBIDDEN",
     "NOTENOUGHRIGHTS",
     "RIGHTFORBIDDEN",
 )
+# * A chat-level posting refusal has its own label, so it is matched
+# * separately from the missing-right markers above.
+CHAT_WRITE_FORBIDDEN_MARKER: str = "CHATWRITEFORBIDDEN"
 _TARGET_ADMIN_MARKER: str = "USERADMININVALID"
+
+
+def matches_permission_denial(normalized_upper: str) -> bool:
+    """Return True when normalized text carries a permission-denial marker.
+
+    Single owner for the marker match: the live exception predicate and the
+    stored-text classifier both read this tuple, so a new refusal code cannot
+    land in one and be missed by the other.
+    """
+    return any(
+        marker in normalized_upper
+        for marker in (*PERMISSION_DENIAL_MARKERS, CHAT_WRITE_FORBIDDEN_MARKER)
+    )
 
 
 def is_permission_denial(exc: object) -> bool:
@@ -156,7 +171,7 @@ def is_permission_denial(exc: object) -> bool:
     if not is_api_refusal(exc):
         return False
     text = "".join(ch for ch in str(exc).upper() if ch.isalnum())
-    return any(marker in text for marker in _PERMISSION_DENIAL_MARKERS)
+    return matches_permission_denial(text)
 
 
 def is_target_admin_refusal(exc: object) -> bool:
@@ -411,8 +426,10 @@ def is_session_revoked(exc: object) -> bool:
 
 __all__ = [
     "API_REFUSAL_ERRORS",
+    "CHAT_WRITE_FORBIDDEN_MARKER",
     "MTPROTO_AUTH_TYPE_NAMES",
     "OWNER_ONLY_ERRORS",
+    "PERMISSION_DENIAL_MARKERS",
     "RATE_LIMIT_ERRORS",
     "TELEGRAM_TIMEOUT_ERRORS",
     "TRANSPORT_TIMEOUT_ERRORS",
@@ -440,4 +457,5 @@ __all__ = [
     "is_unauthorized",
     "is_user_unreachable",
     "matches_expected_refusal_token",
+    "matches_permission_denial",
 ]
