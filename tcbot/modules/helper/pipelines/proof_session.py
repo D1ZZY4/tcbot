@@ -24,6 +24,15 @@ log = get_logger(__name__)
 _PROOF_DRAIN_TIMEOUT_S: float = 30.0
 
 
+def _observe_late_flush(task: asyncio.Task[None]) -> None:
+    """Retrieve the outcome of a flush that outlived the bounded drain."""
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("Proof flush failed after the drain: %s", exc, exc_info=exc)
+
+
 @dataclass
 class ProofSession:
     """One in-progress proof collection keyed by ``(chat_id, user_id)``."""
@@ -141,13 +150,25 @@ class ProofSessionRegistry:
             )
             for task in remaining_tasks:
                 task.cancel()
+            # * The join after cancellation is bounded too: a flush that
+            # * suppresses cancellation must not hang shutdown forever. A
+            # * survivor is left to loop teardown with its outcome observed.
             try:
-                await asyncio.shield(
-                    asyncio.gather(*remaining_tasks, return_exceptions=True)
+                _done, pending = await asyncio.wait(
+                    remaining_tasks, timeout=_PROOF_DRAIN_TIMEOUT_S
                 )
             except asyncio.CancelledError as exc:
                 if cancelled is None:
                     cancelled = exc
+                pending = set(remaining_tasks)
+            for task in pending:
+                task.add_done_callback(_observe_late_flush)
+            if pending:
+                log.warning(
+                    "Proof flushes survived cancellation; leaving %d task(s) to "
+                    "loop teardown.",
+                    len(pending),
+                )
         if cancelled is not None:
             raise cancelled
 
