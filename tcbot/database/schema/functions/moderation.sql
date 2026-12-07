@@ -454,6 +454,7 @@ CREATE OR REPLACE FUNCTION %SCHEMA%.prepare_moderation_action() RETURNS trigger
     AS $$
 DECLARE
   v_previous %SCHEMA%.moderation_actions%ROWTYPE;
+  v_retired bigint;
 BEGIN
   IF NEW.scope_type IS NULL THEN
     NEW.scope_type := CASE WHEN NEW.action_type IN ('ban', 'mute') THEN 'community' ELSE 'chat' END;
@@ -501,15 +502,37 @@ BEGIN
   -- * so the decision to expire has to use that same clock. The application
   -- * timestamp can lead the server; mixing the two aborts the new decision
   -- * in the narrow window where a timed action has just run out.
-  UPDATE %SCHEMA%.moderation_actions AS a
-     SET status = 'expired'
-   WHERE a.scope_type = NEW.scope_type
-     AND a.chat_id IS NOT DISTINCT FROM NEW.chat_id
-     AND a.target_user_id = NEW.target_user_id
-     AND a.action_type = NEW.action_type
-     AND a.status = 'active'
-     AND a.expires_at IS NOT NULL
-     AND a.expires_at <= now();
+  -- * An expired predecessor is retired with its pending appeal: a decision
+  -- * requires an active ban, so that appeal could never be decided, and its
+  -- * review card would stay live for a question that no longer exists. The
+  -- * review slot is released for the same reason as in the expiry sweep.
+  WITH expired AS (
+      UPDATE %SCHEMA%.moderation_actions AS a
+         SET status = 'expired',
+             metadata = a.metadata - 'review_message_id' - 'review_timestamp'
+       WHERE a.scope_type = NEW.scope_type
+         AND a.chat_id IS NOT DISTINCT FROM NEW.chat_id
+         AND a.target_user_id = NEW.target_user_id
+         AND a.action_type = NEW.action_type
+         AND a.status = 'active'
+         AND a.expires_at IS NOT NULL
+         AND a.expires_at <= now()
+      RETURNING a.id, a.action_type
+  ), withdrawn AS (
+      UPDATE %SCHEMA%.moderation_appeals AS ap
+         SET status = 'withdrawn',
+             resolved_at = now(),
+             decision_note = CASE expired.action_type
+                 WHEN 'mute' THEN 'Mute expired'
+                 ELSE 'Ban expired'
+             END
+        FROM expired
+       WHERE ap.action_id = expired.id
+         AND ap.status = 'pending'
+  )
+  -- * The count is discarded: the data-modifying CTEs above perform the
+  -- * cleanup, and PL/pgSQL requires a destination for a plain SELECT.
+  SELECT count(*) INTO v_retired FROM expired;
 
   IF NEW.supersedes_action_id IS NOT NULL THEN
     IF NEW.action_type NOT IN ('ban', 'mute') OR NEW.status <> 'active' THEN
@@ -533,9 +556,22 @@ BEGIN
       RAISE EXCEPTION 'Only the current active action for the same scope, user, and action type can be superseded';
     END IF;
 
+    -- * The superseded decision keeps no decidable appeal: withdraw its
+    -- * pending one and release the review slot, exactly like an expiry, so a
+    -- * stale card cannot outlive the decision it belonged to.
     UPDATE %SCHEMA%.moderation_actions
-       SET status = 'superseded'
+       SET status = 'superseded',
+           metadata = metadata - 'review_message_id' - 'review_timestamp'
      WHERE id = v_previous.id;
+    UPDATE %SCHEMA%.moderation_appeals
+       SET status = 'withdrawn',
+           resolved_at = now(),
+           decision_note = CASE v_previous.action_type
+               WHEN 'mute' THEN 'Mute superseded'
+               ELSE 'Ban superseded'
+           END
+     WHERE action_id = v_previous.id
+       AND status = 'pending';
   END IF;
 
   RETURN NEW;

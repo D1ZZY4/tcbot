@@ -22,7 +22,12 @@ from sqlalchemy import select
 from tcbot import cfg
 from tcbot.database import bans_db, warns_db
 from tcbot.database import engine as engine_module
-from tcbot.database.base import moderation_actions, moderation_cases, telegram_users
+from tcbot.database.base import (
+    moderation_actions,
+    moderation_appeals,
+    moderation_cases,
+    telegram_users,
+)
 from tcbot.utils.time_and_date import utc_now
 from tests.postgres_support import (
     reset_community,
@@ -270,3 +275,72 @@ async def test_a_reban_of_an_elapsed_decision_starts_a_fresh_active_ban(
     previous = await bans_db.get_ban("expiredban01")
     assert previous is not None
     assert previous.get("status") == "expired"
+
+
+async def test_a_superseded_decision_is_retired_with_its_pending_appeal(
+    community_db: str,
+) -> None:
+    """A re-ban withdraws the pending appeal and frees the review slot.
+
+    The superseded decision can never be decided again, so its appeal must
+    not stay pending and its review card must not stay live.
+    """
+    now = utc_now()
+    first = await bans_db.create_ban(42, "spam", 7, 501, 0, "appealold01")
+    old_id = int(first.get("id", 0))
+    await engine_module.run(
+        moderation_actions.update()
+        .where(moderation_actions.c.id == old_id)
+        .values(
+            metadata={
+                "review_message_id": 9001,
+                "review_timestamp": now.isoformat(),
+            }
+        )
+    )
+    await engine_module.run(
+        moderation_appeals.insert().values(
+            action_id=old_id,
+            appellant_user_id=42,
+            appeal_text="please lift this",
+            status="pending",
+            submitted_at=now,
+        )
+    )
+
+    await bans_db.update_ban("appealold01", "spam again", 7, 502, 0, 501, 0)
+
+    appeal = await engine_module.fetch_one(
+        select(moderation_appeals.c.status, moderation_appeals.c.decision_note).where(
+            moderation_appeals.c.action_id == old_id
+        )
+    )
+    assert appeal == {"status": "withdrawn", "decision_note": "Ban superseded"}
+    metadata = await engine_module.fetch_value(
+        select(moderation_actions.c.metadata).where(moderation_actions.c.id == old_id)
+    )
+    assert "review_message_id" not in metadata
+    assert "review_timestamp" not in metadata
+
+
+async def test_an_appeal_cannot_target_an_elapsed_ban(community_db: str) -> None:
+    """An active row past its deadline is out of force for every reader."""
+    now = utc_now()
+    old_id = await seed_action(
+        "ban",
+        42,
+        external_ref="expiredban02",
+        created_at=now - timedelta(hours=2),
+        expires_at=now - timedelta(hours=1),
+    )
+
+    with pytest.raises(Exception, match="active ban"):
+        await engine_module.run(
+            moderation_appeals.insert().values(
+                action_id=old_id,
+                appellant_user_id=42,
+                appeal_text="too late",
+                status="pending",
+                submitted_at=now,
+            )
+        )

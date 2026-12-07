@@ -131,9 +131,10 @@ CREATE OR REPLACE FUNCTION %SCHEMA%.guard_appeal_ban_target() RETURNS trigger
 DECLARE
   v_action_type text;
   v_action_status text;
+  v_action_expires timestamptz;
 BEGIN
-  SELECT action_type, status
-    INTO v_action_type, v_action_status
+  SELECT action_type, status, expires_at
+    INTO v_action_type, v_action_status, v_action_expires
     FROM %SCHEMA%.moderation_actions
    WHERE id = NEW.action_id;
 
@@ -145,7 +146,14 @@ BEGIN
     RAISE EXCEPTION 'Only ban actions can receive an appeal';
   END IF;
 
-  IF TG_OP = 'INSERT' AND v_action_status <> 'active' THEN
+  -- * An active row whose deadline passed is already out of force for every
+  -- * Python reader, so it must not accept a new appeal before the sweep
+  -- * flips its status.
+  IF TG_OP = 'INSERT'
+     AND (
+       v_action_status <> 'active'
+       OR (v_action_expires IS NOT NULL AND v_action_expires <= now())
+     ) THEN
     RAISE EXCEPTION 'A new appeal can only be submitted for an active ban';
   END IF;
 
