@@ -100,11 +100,16 @@ async def paged_records(
     if isinstance(display_name, BaseException):
         display_name = ""
     if isinstance(total, BaseException) or not isinstance(total, int):
-        total = 0
         count_failed = True
+        # * Without a count the page cannot be clamped. Clamping against a
+        # * zero total would silently jump the viewer back to page 0 and
+        # * fetch the wrong rows.
+        total = 0
+        page = max(0, page)
+        total_pages = page + 1
     else:
         count_failed = False
-    total_pages, page = clamp_page(total, page, PAGE_SIZE)
+        total_pages, page = clamp_page(total, page, PAGE_SIZE)
     try:
         records = await db_call(target_id, skip=page * PAGE_SIZE, limit=PAGE_SIZE)
         fetch_failed = False
@@ -113,8 +118,10 @@ async def paged_records(
         records = []
         fetch_failed = True
     if count_failed:
-        total = len(records)
-        total_pages, _ = clamp_page(total, page, PAGE_SIZE)
+        # * The fetched rows are a lower bound of the real total, so the
+        # * footer never claims a one-page total while more rows may exist.
+        total = page * PAGE_SIZE + len(records)
+        total_pages = page + 1
     return PagedRecords(
         records=records,
         total=total,
