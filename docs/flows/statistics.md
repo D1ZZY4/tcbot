@@ -127,7 +127,7 @@ flowchart TD
     BANTABLE --> MAINBACK
 ```
 
-Every stats pane opens with the same centered header, `Title · Community`, built
+Every stats pane opens with the same centered header, `Title - Community`, built
 by `rich/formats.py::panel_header()` (the shared `page_title()` plus divider).
 The overview then renders the Owner row, a
 `Staff` section table, and a `Details` section table; a degraded read marks only
@@ -168,7 +168,7 @@ can be answered there. Input from a different chat is ignored. A numeric
 query calls `get_active_ban(int(query))`; a name query calls
 `users_cache.search_by_name(q, limit=_SEARCH_LIMIT)` and then
 `bans_db.active_bans_for_users(uids)`. `_SEARCH_LIMIT` is `30`. The prompt and
-the results carry the same `Title · Community` header; results render a summary
+the results carry the same `Title - Community` header; results render a summary
 line and a rich table with an explicit empty state. The keyboard offers New
 Search and Back. Search context is stored in `ctx.user_data` and cleared on
 exit.
@@ -252,7 +252,7 @@ All panels are assembled as localized rich text and delivered through
 
 | Helper | Responsibility |
 |---|---|
-| `rich/formats.py::panel_header` | Centered bold `Title · Community` header plus divider, shared by every stats and check pane. |
+| `rich/formats.py::panel_header` | Centered bold `Title - Community` header plus divider, shared by every stats and check pane. |
 | `rich/formats.py::centered_text` | Centered borderless line for a staff count, a banned badge, or a group name. |
 | `ban_info.build_ban_detail` | Full ban detail card plus proof link, used by `/check` and `/checkme`. Stats ban rows show the key fields inline instead. |
 | `ban_info.build_ban_summary` | `/checkme` ban summary card and back navigation. |

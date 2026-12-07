@@ -1054,6 +1054,7 @@ def test_get_help_matches_default_import() -> None:
         "maintenance",
         "mute",
         "netspeed",
+        "spy",
         "stats",
         "unban",
         "warns",

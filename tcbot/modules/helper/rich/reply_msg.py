@@ -49,9 +49,12 @@ async def reply_rich(
     log_label: str = "reply",
     reply_markup: Any | None = None,
     disable_notification: bool | None = None,
+    media: list[Any] | None = None,
 ) -> None:
     """Send a rich reply, logging a transport failure instead of raising."""
     payload = _message_with_buttons(text_message(text), reply_markup)
+    if media:
+        payload["media"] = media
     try:
         await deliver_rich(
             payload,

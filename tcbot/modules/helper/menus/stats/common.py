@@ -25,7 +25,7 @@ ROSTER_ROLE_CAP: int = 40
 
 
 def title(locale: str | None, key: str) -> str:
-    """Render one panel title as ``Title · Community`` plus divider.
+    """Render one panel title as ``Title - Community`` plus divider.
 
     The centered bold title and its divider are one unit, so every stats
     panel opens with the same header shape as the check panels.

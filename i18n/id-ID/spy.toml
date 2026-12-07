@@ -1,0 +1,26 @@
+# Teks pencarian keanggotaan (spy.py). Struktur blok rich disusun di spy.py.
+# Placeholder: {user} referensi pengguna jadi, {found} {total} {unchecked} jumlah.
+
+[help]
+overview = "Cari grup terhubung mana saja yang sedang diikuti pengguna dengan `/spy`."
+
+[help.commands]
+body = "`/spy`"
+
+[help.spy]
+body = """
+Menanyakan ke Telegram, grup demi grup, apakah pengguna jadi anggota tiap grup terhubung, lalu menampilkan grup tempat dia berada. Foto profilnya ikut ditampilkan kalau Telegram mengizinkan bot melihatnya.
+
+Butuh peran Moderator ke atas. Grup yang tidak bisa dibaca bot dihitung terpisah, tidak dianggap kosong."""
+
+[help.examples]
+body = """
+`/spy @username`
+`/spy 123456789`
+Atau balas sebuah pesan lalu jalankan `/spy`."""
+
+[result]
+title = "Pencarian Keanggotaan"
+summary = "{user} ada di {found} dari {total} grup terhubung."
+unchecked = "{unchecked} grup tidak bisa dicek."
+none = "Tidak ditemukan di grup terhubung mana pun."

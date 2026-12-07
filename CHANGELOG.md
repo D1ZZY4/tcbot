@@ -13,6 +13,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 
 ### Added
 
+- **`/spy` lists the connected groups a user is in** (`tcbot/modules/spy.py`, `i18n/*/spy.toml`). Moderators and above get a live `get_chat_member` check across every connected group and the primary group, bounded by `fan_out`. A not-participant answer counts as absent, and any other refusal is counted as unchecked instead of absent. The reply opens with the user's current profile photo when it is visible to the bot. `reply_rich` accepts attached `media` for this.
+- **Panel titles use a dash separator** (`tcbot/modules/helper/rich/formats.py`). Every centered panel title now reads `Title - Community` instead of using a middle dot. Footers are unchanged.
 - **One rich-message transport for every user-facing surface** (`tcbot/modules/helper/rich/`): headings, paragraphs, quotes, tables, lists, links, mentions, buttons, media, slideshows, and forwards are built as `InputRichMessage` payloads and rendered by Telegram. There is no parse mode and no second message format.
 - **Standalone delivery workers** (`tcbot/workers/`): the enforcement tick, immediate delivery, and review-card retry now live outside the command pipeline, so background delivery has its own package and the moderation delivery database modules never import the workers.
 - **Shared Telegram action primitives** (`tcbot/telegram_actions.py`): join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery import the same member-restriction operations from one shared module.
