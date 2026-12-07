@@ -11,11 +11,13 @@ from typing import Any
 
 import pytest
 
+from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.menus.stats.bans import BanViews
 from tcbot.modules.helper.menus.stats.chats import ChatViews
 from tcbot.modules.helper.menus.stats.search import SearchViews
 from tcbot.modules.helper.menus.stats.users import PeopleViews
+from tcbot.utils.text import esc
 
 
 def _stub_users(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -84,7 +86,7 @@ def test_users_list_leads_with_heading_and_footer(
     text, _btn = asyncio.run(PeopleViews.users_list(1, locale="en-US"))
     assert text.startswith(
         '<table><tr><td align="center"><b>Users</b> - '
-        "<b>Transsion Core Federation</b></td></tr></table>"
+        f"<b>{esc(cfg.community_name)}</b></td></tr></table>"
     )
     assert "<table" in text
     assert "<footer>1 total · page 1/1</footer>" in text

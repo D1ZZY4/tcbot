@@ -407,7 +407,7 @@ def test_a_configured_redis_outage_without_a_client_is_reported(
 
     monkeypatch.setattr(redis_io, "acquire_redis_client", _no_client)
     monkeypatch.setattr(
-        twolevel, "cfg", dataclasses.replace(cfg, redis_url="redis://test")
+        redis_io, "cfg", dataclasses.replace(cfg, redis_url="redis://test")
     )
 
     async def _run() -> None:
