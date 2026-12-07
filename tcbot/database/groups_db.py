@@ -409,7 +409,7 @@ async def set_group_locale(chat_id: int, locale: str | None) -> bool:
     the caller and at resolution time.
     """
 
-    async def _work(sess: Any) -> bool:
+    async def _work(sess: AsyncSession) -> bool:
         exists = await sess.execute(
             select(telegram_chats.c.chat_id).where(telegram_chats.c.chat_id == chat_id)
         )
@@ -491,9 +491,16 @@ async def add_pending(chat_id: int, title: str, owner_id: int, message_id: int) 
 
 async def get_pending(chat_id: int) -> PendingGroupDoc | None:
     """Get the open join request of a chat."""
+    # * One statement: the pending row and the chat title are read together
+    # * instead of paying two pool round trips for one document.
     row = await db_call(
         lambda: fetch_one(
-            select(*_PENDING_COLUMNS).where(
+            select(*_PENDING_COLUMNS, telegram_chats.c.title)
+            .select_from(join_requests)
+            .outerjoin(
+                telegram_chats, telegram_chats.c.chat_id == join_requests.c.chat_id
+            )
+            .where(
                 join_requests.c.chat_id == chat_id,
                 join_requests.c.status == "pending",
             )
@@ -501,14 +508,9 @@ async def get_pending(chat_id: int) -> PendingGroupDoc | None:
     )
     if row is None:
         return None
-    title_row = await db_call(
-        lambda: fetch_one(
-            select(telegram_chats.c.title).where(telegram_chats.c.chat_id == chat_id)
-        )
-    )
     return PendingGroupDoc(
         chat_id=cast("ChatId", row["chat_id"]),
-        title=(title_row or {}).get("title") or "",
+        title=row.get("title") or "",
         owner_id=cast("UserId", row.get("owner_user_id") or 0),
         message_id=row.get("request_message_id") or 0,
         added_date=cast("datetime", row["requested_at"]),
