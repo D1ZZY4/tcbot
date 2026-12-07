@@ -118,7 +118,12 @@ def _import_legacy_data(bind) -> None:
                 SELECT user_id FROM member_cache
                 UNION SELECT user_id FROM tc_owners
                 UNION SELECT user_id FROM tc_admins
+                -- * The actors copied into assigned_by_user_id below are
+                -- * foreign keys too; a pruned moderator profile would abort
+                -- * the whole import.
+                UNION SELECT promoted_by FROM tc_admins
                 UNION SELECT user_id FROM tc_roles
+                UNION SELECT assigned_by FROM tc_roles
                 UNION SELECT banned_user_id FROM bans
                 UNION SELECT admin_user_id FROM bans
                 UNION SELECT user_id FROM mutes
@@ -132,6 +137,7 @@ def _import_legacy_data(bind) -> None:
                 UNION SELECT user_id FROM legacy_user_settings
                 UNION SELECT target_id FROM legacy_promotion_requests
                 UNION SELECT promoted_by FROM legacy_promotion_requests
+                UNION SELECT resolved_by FROM legacy_promotion_requests
             ) AS source
             WHERE source.user_id IS NOT NULL
               AND source.user_id > 0
