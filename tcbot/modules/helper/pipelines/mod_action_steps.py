@@ -29,13 +29,11 @@ from tcbot.modules.helper.pipelines.proof_steps import PROOF_MEDIA_FILTER
 from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
-    clear_markup_cb,
     safe_edit_cb,
     safe_edit_message,
 )
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.rich.send_msg import send_text
-from tcbot.modules.helper.rich.style import esc
 from tcbot.modules.helper.scope import (
     callback_is_current,
     clear_flow_scope,
@@ -48,6 +46,7 @@ from tcbot.utils.prefixes import (
     ALL_PREFIXES_CMD_FILTER,
     build_conversation_escape_filter,
 )
+from tcbot.utils.text import esc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -403,8 +402,16 @@ class _ProofStepMixin(_FlowBase):
         if self.action == "warn":
             # * The warn executor posts its outcome as a separate reply, so
             # * the prompt card would otherwise keep live Done/Skip buttons.
-            # * A keyboard-only clear does not overwrite the new result card.
-            await clear_markup_cb(q)
+            # * Rich buttons are message content: a keyboard-only clear cannot
+            # * remove them, so the prompt is replaced by a terminal line.
+            await safe_edit_cb(
+                q,
+                t("proof.state.done", await locale_for_update(ctx), plain=True),
+                clear_markup=True,
+                log_level="debug",
+                log_label="warn prompt close",
+                catch_all=True,
+            )
         self._clear_scope(ctx)
         return ConversationHandler.END
 
@@ -449,9 +456,16 @@ class _ProofStepMixin(_FlowBase):
             self._clear_scope(ctx)
             raise exec_result
         if self.action == "warn":
-            # * The warn executor answers with a separate reply; clear the
+            # * The warn executor answers with a separate reply; replace the
             # * prompt card so its Done/Skip buttons are not left live.
-            await clear_markup_cb(q)
+            await safe_edit_cb(
+                q,
+                t("proof.state.done", await locale_for_update(ctx), plain=True),
+                clear_markup=True,
+                log_level="debug",
+                log_label="warn prompt close",
+                catch_all=True,
+            )
         self._clear_scope(ctx)
         return ConversationHandler.END
 

@@ -22,6 +22,9 @@ body = "Kirim foto, video, GIF, atau file sebagai bukti, atau tekan {skip} / {ca
 [closed]
 body = "Tindakan ini sudah berjalan; bukti tambahan tidak akan dimasukkan."
 
+[state]
+done = "Tindakan selesai. Prompt ini ditutup."
+
 [action.ban]
 verb = "ban"
 doing = "me-ban"

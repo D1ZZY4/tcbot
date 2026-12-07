@@ -24,14 +24,15 @@ class _Query:
 
 
 def _recorder(cleared: list[Any]) -> Any:
-    async def _clear(q: Any) -> None:
-        cleared.append(q)
+    async def _clear(q: Any, text: str, **kwargs: Any) -> bool:
+        cleared.append((q, text, kwargs))
+        return True
 
     return _clear
 
 
 def _flow() -> tuple[Any, _Query, Any]:
-    """Build a warn flow double; keyboard clears are patched at the module."""
+    """Build a warn flow double; the prompt edit is patched at the module."""
 
     def _live(_ctx: Any) -> bool:
         return True
@@ -69,9 +70,14 @@ def test_a_finished_warn_prompt_clears_its_keyboard(
     monkeypatch: pytest.MonkeyPatch, handler: str
 ) -> None:
     cleared: list[Any] = []
-    monkeypatch.setattr(steps, "clear_markup_cb", _recorder(cleared))
+    monkeypatch.setattr(steps, "safe_edit_cb", _recorder(cleared))
     flow, q, ctx = _flow()
 
     asyncio.run(getattr(flow, handler)(ctx))
 
-    assert cleared == [q]
+    # * Rich buttons live in the message content, so the prompt must be
+    # * replaced (one edit of the tapped query), not just have its native
+    # * keyboard cleared.
+    assert [entry[0] for entry in cleared] == [q]
+    assert cleared[0][1]
+    assert cleared[0][2].get("clear_markup") is True

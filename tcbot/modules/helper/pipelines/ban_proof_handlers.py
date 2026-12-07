@@ -31,8 +31,8 @@ from tcbot.modules.helper.pipelines.proof_session import ProofSession
 from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
-    clear_markup,
     safe_edit_cb,
+    safe_edit_message,
 )
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.scope import flow_scope
@@ -266,18 +266,28 @@ async def on_proof_timeout(ctx: Ctx) -> int:
     if not await _cancel_proof_session(scope):
         log.info("Ban proof timeout ignored: the ban is already executing.")
         return ConversationHandler.END
+    locale = await locale_for_update(ctx)
+    timeout_text = t("banning.state.timeout", locale, plain=True)
+    # * Rich buttons are message content, so the prompt is replaced by the
+    # * timeout line instead of a keyboard-only clear that cannot remove them.
+    edited = False
     if prompt_chat and prompt_msg_id:
-        await clear_markup(ctx.bot, prompt_chat, prompt_msg_id)
+        edited = await safe_edit_message(
+            ctx.bot,
+            prompt_chat,
+            prompt_msg_id,
+            timeout_text,
+            clear_markup=True,
+            log_level="debug",
+            log_label="Ban proof-timeout prompt",
+            catch_all=True,
+        )
     if not had_state:
         return ConversationHandler.END
-    if ctx.effective_message:
+    if not edited and ctx.effective_message:
         await reply_rich(
             ctx.effective_message,
-            t(
-                "banning.state.timeout",
-                await locale_for_update(ctx),
-                plain=True,
-            ),
+            timeout_text,
             log_label="Ban proof-timeout",
         )
     return ConversationHandler.END

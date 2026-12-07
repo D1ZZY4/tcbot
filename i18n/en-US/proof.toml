@@ -22,6 +22,9 @@ body = "Please send a photo, video, GIF, or file as proof, or press {skip} / {ca
 [closed]
 body = "This action is already executing; additional proof will not be included."
 
+[state]
+done = "Action completed. This prompt is closed."
+
 [action.ban]
 verb = "ban"
 doing = "banning"
