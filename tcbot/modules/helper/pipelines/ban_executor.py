@@ -674,11 +674,14 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         pending=pending,
         transient=transient,
     )
+    # * A skipped reason is stored empty; every other moderation card renders
+    # * the shared localized fallback, so the ban card and its DM must too.
+    display_reason = replies.display_reason(reason, locale)
     _pm_text = t(
         "banning.pm.body",
         target_locale,
         community=cfg.community_name,
-        reason=reason,
+        reason=display_reason,
     )
     _pm_btn = buttons.appeal_button_btn(bot_username, ban_id, target_locale)
     # * A moderation outcome is a rich card, not a bare sentence. The reason
@@ -693,7 +696,7 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             ),
             (
                 t("checking.ban_info.table.reason", locale, plain=True),
-                t("common.outcome.reason", locale, reason=reason),
+                t("common.outcome.reason", locale, reason=display_reason),
             ),
             (
                 t("checking.ban_info.table.ban_id", locale, plain=True),
