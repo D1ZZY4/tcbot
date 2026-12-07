@@ -53,6 +53,7 @@ infrastructure_chat = "This is a deployment chat (main group, main channel, proo
 supergroup_required = "This is a basic group. Federation moderation needs a supergroup, so upgrade the group first; Telegram keeps the chat history when it converts."
 connect_failed = "Failed to connect the group. Please try again."
 connected = "This group is now connected to {community}. Authorized staff can use federation commands here."
+connected_group = "Group: {group} ({id})"
 connected_blind = "This group is now connected to {community}. WARNING: the ban/mute list was not replayed in full. The bot will retry the remaining restrictions automatically."
 declined = "Connection declined. I'll leave the group now."
 already_connected = "This group is already connected to {community}."

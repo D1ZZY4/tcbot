@@ -53,6 +53,7 @@ infrastructure_chat = "Ini chat infrastruktur deployment (grup utama, kanal utam
 supergroup_required = "Ini grup dasar. Moderasi federasi membutuhkan supergrup, jadi tingkatkan grup dulu; Telegram menyimpan riwayat chat saat konversi."
 connect_failed = "Gagal menghubungkan grup. Coba lagi."
 connected = "Grup ini sekarang terhubung ke {community}. Staf berwenang bisa memakai perintah federasi di sini."
+connected_group = "Grup: {group} ({id})"
 connected_blind = "Grup ini sekarang terhubung ke {community}. PERINGATAN: daftar ban/mute tidak diputar sepenuhnya. Bot akan mencoba ulang pembatasan yang tersisa secara otomatis."
 declined = "Koneksi ditolak. Aku akan keluar dari grup sekarang."
 already_connected = "Grup ini sudah terhubung ke {community}."

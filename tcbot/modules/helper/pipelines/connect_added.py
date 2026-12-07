@@ -78,11 +78,15 @@ class ConnectionAddedMixin:
             """Check the bot's required admin rights."""
             ...
 
-        def connected_blind_message(self, locale: str | None = None) -> str:
+        def connected_blind_message(
+            self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+        ) -> str:
             """Warning for an incomplete replay."""
             ...
 
-        def connected_message(self, locale: str | None = None) -> str:
+        def connected_message(
+            self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+        ) -> str:
             """Success notice."""
             ...
 
@@ -334,9 +338,17 @@ class ConnectionAddedMixin:
                             chat_id_of(chat),
                             pending.get("message_id", 0),
                             (
-                                self.connected_blind_message(locale)
+                                self.connected_blind_message(
+                                    locale,
+                                    title=chat.title or "",
+                                    chat_id=chat_id_of(chat),
+                                )
                                 if blind
-                                else self.connected_message(locale)
+                                else self.connected_message(
+                                    locale,
+                                    title=chat.title or "",
+                                    chat_id=chat_id_of(chat),
+                                )
                             )
                             + welcome_note,
                             reply_markup=None,
@@ -493,20 +505,41 @@ class BuildConnection(
             total_steps=VERIFY_STEPS,
         )
 
-    def connected_message(self, locale: str | None = None) -> str:
-        """Shown on a successful connection."""
-        return t(
-            "connecting.state.connected",
-            locale,
-            community=self.community_name,
+    def _group_context(
+        self, text: str, locale: str | None, title: str, chat_id: int
+    ) -> str:
+        """Append the connected group's name and id to a connect result."""
+        if not chat_id:
+            return text
+        return (
+            f"{text}\n"
+            f"{t('connecting.state.connected_group', locale, group=title, id=chat_id)}"
         )
 
-    def connected_blind_message(self, locale: str | None = None) -> str:
-        """Blind-replay warning shown instead of the success message."""
-        return t(
-            "connecting.state.connected_blind",
+    def connected_message(
+        self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+    ) -> str:
+        """Shown on a successful connection, naming the connected group."""
+        return self._group_context(
+            t("connecting.state.connected", locale, community=self.community_name),
             locale,
-            community=self.community_name,
+            title,
+            chat_id,
+        )
+
+    def connected_blind_message(
+        self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+    ) -> str:
+        """Blind-replay warning shown instead of the success message."""
+        return self._group_context(
+            t(
+                "connecting.state.connected_blind",
+                locale,
+                community=self.community_name,
+            ),
+            locale,
+            title,
+            chat_id,
         )
 
     def declined_message(self, locale: str | None = None) -> str:

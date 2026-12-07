@@ -74,11 +74,15 @@ class ConnectionDecisionMixin:
             """Notice for an already connected group."""
             ...
 
-        def connected_blind_message(self, locale: str | None = None) -> str:
+        def connected_blind_message(
+            self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+        ) -> str:
             """Warning for an incomplete replay."""
             ...
 
-        def connected_message(self, locale: str | None = None) -> str:
+        def connected_message(
+            self, locale: str | None = None, *, title: str = "", chat_id: int = 0
+        ) -> str:
             """Success notice."""
             ...
 
@@ -219,9 +223,13 @@ class ConnectionDecisionMixin:
                 await safe_edit_cb(
                     q,
                     (
-                        self.connected_blind_message(locale)
+                        self.connected_blind_message(
+                            locale, title=chat.title or "", chat_id=chat_id_of(chat)
+                        )
                         if blind
-                        else self.connected_message(locale)
+                        else self.connected_message(
+                            locale, title=chat.title or "", chat_id=chat_id_of(chat)
+                        )
                     )
                     + welcome_note,
                     reply_markup=None,

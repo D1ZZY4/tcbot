@@ -275,9 +275,13 @@ async def cmd_tcconnect(ctx: Ctx) -> None:
     # * confirming success, so the owner re-syncs instead of trusting a gap.
     await reply_rich(
         msg,
-        connection.connected_blind_message(locale)
+        connection.connected_blind_message(
+            locale, title=chat.title or "", chat_id=chat_id_of(chat)
+        )
         if blind
-        else connection.connected_message(locale),
+        else connection.connected_message(
+            locale, title=chat.title or "", chat_id=chat_id_of(chat)
+        ),
         log_label=f"connected for chat {chat_id_of(chat)}",
     )
 
