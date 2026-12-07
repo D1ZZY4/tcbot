@@ -173,6 +173,10 @@ def compose_row(
         appeal_log_msg_id=messages.get("appeal_log"),
         appeal_submitted_at=(appeal or {}).get("submitted_at"),
         appeal_link=metadata.get(META_APPEAL_LINK),
+        # * The latest appeal's real state: a list must not infer it from the
+        # * ban's active flag (a rejected appeal on an active ban is not
+        # * pending, and an unrelated unban is not an approval).
+        appeal_status=(appeal or {}).get("status"),
         rejected_by_id=(appeal or {}).get("reviewed_by_user_id"),
         # * Only a real rejection starts the appeal cooldown. An accepted
         # * or stale-withdrawn appeal also resolves, but that timestamp must

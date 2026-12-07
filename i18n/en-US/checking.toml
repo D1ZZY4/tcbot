@@ -104,6 +104,8 @@ title = "Appeals"
 empty_body = "No appeal records for {user}."
 approved = "Approved"
 pending = "Pending"
+rejected = "Rejected"
+withdrawn = "Withdrawn"
 
 [warns]
 title = "Warnings"

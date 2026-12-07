@@ -10,8 +10,9 @@ from typing import Any, Literal
 
 from tcbot import cfg
 from tcbot.modules.helper.rich.formats import footer, highlight, panel_header
-from tcbot.modules.helper.rich.style import bold, italic, truncate
+from tcbot.modules.helper.rich.style import bold, italic
 from tcbot.utils.i18n import t
+from tcbot.utils.text import truncate
 from tcbot.utils.time_and_date import date_or_unknown, time_or_unknown
 
 # * A reason preview keeps one short line in a list; the full text stays in
@@ -67,6 +68,15 @@ def reason_markup(
     return italic(truncate(text, limit))
 
 
+def emphasis_markup(label: str, emphasis: StatusEmphasis) -> str:
+    """Render one status label with the emphasis its meaning requires."""
+    if emphasis == "bold":
+        return bold(label)
+    if emphasis == "italic":
+        return italic(label)
+    return highlight(label)
+
+
 def status_markup(
     prefix: str,
     *,
@@ -81,11 +91,7 @@ def status_markup(
     key = active_key if is_active else inactive_key
     label = t(f"checking.{prefix}.{key}", locale, plain=True)
     emphasis = active_emphasis if is_active else inactive_emphasis
-    if emphasis == "bold":
-        return bold(label)
-    if emphasis == "italic":
-        return italic(label)
-    return highlight(label)
+    return emphasis_markup(label, emphasis)
 
 
 def ban_ts(ban: dict[str, Any], locale: str | None = None) -> tuple[str, str]:

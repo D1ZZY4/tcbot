@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 RequestStatus = Literal["pending", "approved", "rejected", "cancelled", "expired"]
+# * The appeal table has its own vocabulary; it is not a request status.
+AppealStatus = Literal["pending", "accepted", "rejected", "withdrawn"]
 ActionStatus = Literal[
     "active", "completed", "revoked", "expired", "superseded", "failed"
 ]
@@ -71,6 +73,7 @@ class BanDoc(TypedDict, total=False):
     appeal_log_msg_id: int | None
     appeal_submitted_at: datetime | None
     appeal_link: str | None
+    appeal_status: AppealStatus | None
     rejected_by_id: int | None
     rejected_at: datetime | None
     case_id: int

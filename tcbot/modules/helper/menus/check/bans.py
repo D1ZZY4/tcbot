@@ -25,6 +25,7 @@ from tcbot.modules.helper.menus.check.common import (
     appeal_ts,
     ban_ts,
     caveat_footer,
+    emphasis_markup,
     panel_title,
     reason_markup,
     record_footer,
@@ -116,12 +117,26 @@ class CheckBansMixin:
             count_call=db.bans_db.user_appeal_count,
             key_prefix="appeals_list",
             nav_prefix="check_appeals",
-            active_key="pending",
-            inactive_key="approved",
-            active_emphasis="mark",
-            inactive_emphasis="bold",
+            status_cell=lambda ban: _appeal_status_cell(ban, locale),
             ts=appeal_ts,
         )
+
+
+def _appeal_status_cell(ban: dict[str, Any], locale: str | None) -> str:
+    """Render the latest appeal's real state instead of the ban's active flag."""
+    status = str(ban.get("appeal_status") or "")
+    key, emphasis = (
+        ("approved", "bold")
+        if status == "accepted"
+        else ("rejected", "italic")
+        if status == "rejected"
+        else ("withdrawn", "italic")
+        if status == "withdrawn"
+        else ("pending", "mark")
+    )
+    return emphasis_markup(
+        t(f"checking.appeals_list.{key}", locale, plain=True), emphasis
+    )
 
 
 async def _ban_list_render(
@@ -133,14 +148,20 @@ async def _ban_list_render(
     count_call: Callable[[int], Awaitable[int]],
     key_prefix: str,
     nav_prefix: str,
-    active_key: str,
-    inactive_key: str,
-    active_emphasis: StatusEmphasis,
+    status_cell: Callable[[dict[str, Any]], str] | None = None,
+    active_key: str = "active",
+    inactive_key: str = "inactive",
+    active_emphasis: StatusEmphasis = "mark",
     inactive_emphasis: StatusEmphasis = "italic",
     ts: Callable[..., tuple[str, str]],
     show_reason: bool = False,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    """Render one paginated ban or appeal table with numbered detail buttons."""
+    """Render one paginated ban or appeal table with numbered detail buttons.
+
+    ``status_cell`` renders the status column for a record whose state is not
+    the ban's active flag (the appeal list); the active/inactive keys apply
+    only to the ban list.
+    """
     paged = await paged_records(
         target_id,
         page,
@@ -209,7 +230,9 @@ async def _ban_list_render(
                 raw=True,
             ),
             table_cell(
-                status_markup(
+                status_cell(ban)
+                if status_cell is not None
+                else status_markup(
                     key_prefix,
                     is_active=bool(ban.get("is_active")),
                     locale=locale,

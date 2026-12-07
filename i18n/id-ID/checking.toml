@@ -104,6 +104,8 @@ title = "Banding"
 empty_body = "Tidak ada catatan banding untuk {user}."
 approved = "Disetujui"
 pending = "Tertunda"
+rejected = "Ditolak"
+withdrawn = "Ditarik"
 
 [warns]
 title = "Peringatan"

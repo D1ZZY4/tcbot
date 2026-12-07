@@ -245,8 +245,8 @@ def test_appeal_list_marks_pending_and_bolds_approved(
 ) -> None:
     """Pending appeals stay marked; an approved appeal is bold, not italic."""
     rows = [
-        {**_ban_doc("b1"), "is_active": True},
-        {**_ban_doc("b2"), "is_active": False},
+        {**_ban_doc("b1"), "appeal_status": "pending"},
+        {**_ban_doc("b2"), "appeal_status": "accepted"},
     ]
 
     async def _fetch(
