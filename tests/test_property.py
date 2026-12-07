@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 
 from tcbot import parse_list
 from tcbot.modules.helper.rich.link import chat_id_to_link_id, message_link
-from tcbot.modules.helper.rich.style import esc
+from tcbot.utils.text import esc
 
 # * Keep examples fast: the suite already covers behaviour with unit tests,
 # * these invariants are ordering/shape checks only.

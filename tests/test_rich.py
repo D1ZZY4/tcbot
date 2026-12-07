@@ -50,17 +50,15 @@ from tcbot.modules.helper.rich.link import link
 from tcbot.modules.helper.rich.list import bullet_list, details, ordered_list
 from tcbot.modules.helper.rich.style import (
     bold,
-    display_width,
-    esc,
     italic,
     spoiler,
     strike,
     subscript,
     superscript,
-    truncate,
     underline,
 )
 from tcbot.modules.helper.rich.table import table, table_cell
+from tcbot.utils.text import display_width, esc, truncate
 
 
 class _FakeBot:
@@ -108,7 +106,8 @@ def test_display_width_counts_wide_and_zero_width_characters() -> None:
     # * A joined emoji is one two-column glyph, not one per code point.
     assert display_width("👨\u200d👩\u200d👧") == 2
     assert display_width("👍🏽") == 2
-    assert display_width("1\ufe0f\u20e3") == 1
+    assert display_width("1\ufe0f\u20e3") == 2
+    assert display_width("❤\ufe0f") == 2
     # * A flag is one two-column glyph built from two regional indicators.
     assert display_width("🇮🇩") == 2
     assert display_width("🇮🇩🇮🇩") == 4

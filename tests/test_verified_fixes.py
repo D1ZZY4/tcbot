@@ -20,7 +20,7 @@ from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.menus.proof import BuildProof
 from tcbot.modules.helper.menus.reason import BuildReason
 from tcbot.modules.helper.pipelines.connect_added import BuildConnection
-from tcbot.modules.helper.rich.style import esc
+from tcbot.utils.text import esc
 
 
 def test_nav_row_labels_follow_locale() -> None:

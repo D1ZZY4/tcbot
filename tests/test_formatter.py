@@ -15,7 +15,8 @@ from tcbot.modules.helper.rich.button import (
 from tcbot.modules.helper.rich.formats import code, pre
 from tcbot.modules.helper.rich.link import link
 from tcbot.modules.helper.rich.list import bullet_list
-from tcbot.modules.helper.rich.style import bold, esc, italic, strike, underline
+from tcbot.modules.helper.rich.style import bold, italic, strike, underline
+from tcbot.utils.text import esc
 
 
 def test_esc_escapes_html_metacharacters() -> None:
