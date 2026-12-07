@@ -19,6 +19,24 @@ BEGIN
         RETURN 0;
     END IF;
 
+    -- * A stale policy row (a dropped table or column) must not abort the
+    -- * whole sweep: the other policies, including the MTProto lease prune,
+    -- * would stop running until an operator fixed the row by hand.
+    IF to_regclass(v_policy.target_table) IS NULL THEN
+        RAISE WARNING 'Retention policy for missing table % skipped', v_policy.target_table;
+        RETURN 0;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute
+         WHERE attrelid = to_regclass(v_policy.target_table)
+           AND attname = v_policy.time_column
+           AND NOT attisdropped
+    ) THEN
+        RAISE WARNING 'Retention policy for missing column %.% skipped',
+            v_policy.target_table, v_policy.time_column;
+        RETURN 0;
+    END IF;
+
     EXECUTE format(
         'DELETE FROM %SCHEMA%.%I
           WHERE ctid IN (
