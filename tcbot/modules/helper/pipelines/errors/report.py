@@ -13,6 +13,7 @@ import re
 import threading
 import traceback
 from itertools import islice
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pyrogram import Client
@@ -35,6 +36,10 @@ if TYPE_CHECKING:
     import logging
 
 log = get_logger("tcbot.error_reporter")
+
+# * The application package root (this file lives four levels below it):
+# * frames under it are the bot's own code, not the Telegram client.
+_APP_ROOT: Path = Path(__file__).resolve().parents[4]
 
 # * Owner of the in-flight error deliveries. The logger handler calls the
 # * sink synchronously, so the reporter schedules and tracks the delivery.
@@ -387,6 +392,10 @@ _MAX_MSG = 250
 _MAX_CTX = 250
 _TB_FRAMES = 8
 _MAX_LINE_CONTENT: int = 100
+# * The headline is one glanceable line; the full message stays in the details.
+_MAX_SUMMARY: int = 120
+# * Cap the rendered location so a deep vendor path cannot stretch the table.
+_MAX_WHERE: int = 200
 
 
 def _shorten_path(path: str) -> str:
@@ -402,30 +411,56 @@ def _shorten_path(path: str) -> str:
 
 
 def _condensed_tb(exc: BaseException) -> str:
-    """Build a compact ``file:line in func`` traceback with the last frames."""
+    """Build a compact ``file:line in func`` traceback with the last frames.
+
+    Frames only: the exception type and message are already table fields, so
+    repeating them at the end of the block would state one fact twice.
+    """
     frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return ""
     last = frames[-_TB_FRAMES:]
     lines: list[str] = []
     for f in last:
         lines.append(f"  {_shorten_path(f.filename or '?')}:{f.lineno} in {f.name}")
         if f.line:
             lines.append(f"      {f.line.strip()[:_MAX_LINE_CONTENT]}")
-    lines.append(f"{type(exc).__name__}: {exc}")
     out = "\n".join(lines)
     return "...(trimmed)\n" + out[-_MAX_TB:] if len(out) > _MAX_TB else out
+
+
+def _is_app_frame(filename: str) -> bool:
+    """Return True when the frame belongs to the application package."""
+    if not filename:
+        return False
+    try:
+        return Path(filename).resolve().is_relative_to(_APP_ROOT)
+    except OSError:
+        return False
 
 
 def _location(
     exc: BaseException | None, record: logging.LogRecord | None
 ) -> tuple[str, str, int]:
-    """Return (file, func, line) for the report header."""
-    if record is not None:
-        return _shorten_path(record.pathname), record.funcName, record.lineno
+    """Return (file, func, line) for the report header.
+
+    The innermost application frame is preferred over the deepest library
+    frame: on a Telegram refusal the deepest frame is inside the client's
+    error raiser, which tells an operator nothing about the handler that
+    called it. A report without a traceback keeps the record location.
+    """
     if exc is not None and exc.__traceback__ is not None:
         frames = traceback.extract_tb(exc.__traceback__)
         if frames:
-            last = frames[-1]
-            return _shorten_path(last.filename or "?"), last.name, last.lineno or 0
+            app = [f for f in frames if _is_app_frame(f.filename or "")]
+            chosen = app[-1] if app else frames[-1]
+            return (
+                _shorten_path(chosen.filename or "?"),
+                chosen.name,
+                chosen.lineno or 0,
+            )
+    if record is not None:
+        return _shorten_path(record.pathname), record.funcName, record.lineno
     return "?", "?", 0
 
 
@@ -435,17 +470,28 @@ def build_error_report_payload(
     record: logging.LogRecord | None = None,
     context: str | None = None,
 ) -> dict[str, Any]:
-    """Build a rich error report with a collapsible details list.
+    """Build a rich error report: one headline and one collapsible detail block.
 
-    The short classification stays visible while the traceback and context
-    live in an expandable block. Every dynamic value is redacted before it
-    is placed in the rich HTML payload.
+    The headline carries the short classification and the first message line.
+    Type, Where, Message, Action, the condensed frames, and the context are
+    grouped inside the expandable block, so the classification is not repeated
+    above a traceback that already contains it. Every dynamic value is redacted
+    before it is placed in the rich HTML payload.
     """
+    # * Rich helpers load lazily: this reporter sits below the presentation
+    # * layer and most records never build a report at all.
     from tcbot.modules.helper.rich.block import html_message  # noqa: PLC0415
-    from tcbot.modules.helper.rich.formats import code, divider, page_title, pre  # noqa: PLC0415
-    from tcbot.modules.helper.rich.list import bullet_list, details  # noqa: PLC0415
+    from tcbot.modules.helper.rich.formats import (  # noqa: PLC0415
+        code,
+        divider,
+        page_title,
+        paragraph,
+        pre,
+    )
+    from tcbot.modules.helper.rich.list import details  # noqa: PLC0415
     from tcbot.modules.helper.rich.style import bold  # noqa: PLC0415
-    from tcbot.modules.helper.rich.style import esc as html_esc  # noqa: PLC0415
+    from tcbot.modules.helper.rich.table import table  # noqa: PLC0415
+    from tcbot.utils.text import esc as html_esc  # noqa: PLC0415
 
     if record and record.exc_info and record.exc_info[1]:
         exc = exc or record.exc_info[1]
@@ -459,24 +505,33 @@ def build_error_report_payload(
     action = _action_hint(label)
     file_part, func_name, line_no = _location(exc, record)
     raw_msg = record.getMessage() if record else str(exc) if exc else "No detail."
-    lines = [
-        f"Type: {html_esc(label)}",
-        f"Action: {html_esc(action)}",
-        f"Where: {html_esc(f'{file_part}:{line_no} in {func_name}')}",
-        f"Message: {html_esc(_scrub_secrets(raw_msg)[:_MAX_MSG])}",
+    message = _scrub_secrets(raw_msg)[:_MAX_MSG]
+    first_line = message.splitlines()[0].strip() if message else ""
+    summary = first_line[:_MAX_SUMMARY]
+    where = f"{file_part}:{line_no} in {func_name}"[:_MAX_WHERE]
+    rows = [
+        ["Type", html_esc(label)],
+        ["Where", code(where)],
+        ["Message", html_esc(message)],
+        ["Action", html_esc(action)],
     ]
-    body = bullet_list(lines)
+    # * raw_cells because Where is already escaped code markup; every other
+    # * dynamic cell is escaped above, and the labels are static.
+    body = table([], rows, compact=True, raw_cells=True)
     if exc is not None:
-        # * A failure built from stored delivery details has no traceback, but
-        # * _condensed_tb still renders its type and message. Skipping the
-        # * block here hid the actual Telegram error from the operator.
-        body += "\n" + html_esc("Traceback:") + pre(_scrub_secrets(_condensed_tb(exc)))
+        condensed = _condensed_tb(exc)
+        if condensed:
+            body += "\n" + pre(_scrub_secrets(condensed))
     if context:
         body += (
-            "\n" + html_esc("Context:") + code(_scrub_secrets(str(context))[:_MAX_CTX])
+            "\n" + html_esc("Context: ") + code(_scrub_secrets(str(context))[:_MAX_CTX])
         )
+    headline = bold(label) + (f" - {html_esc(summary)}" if summary else "")
     return html_message(
-        page_title("Error Report"), divider(), details(bold(label), body)
+        page_title("Error Report"),
+        divider(),
+        paragraph(headline),
+        details(bold("Traceback and details"), body),
     )
 
 

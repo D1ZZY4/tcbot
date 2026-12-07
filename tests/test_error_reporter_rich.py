@@ -18,7 +18,7 @@ def _report(exc: BaseException, context: str | None = None) -> dict[str, Any]:
     return error_reporter.build_error_report_payload(exc=exc, context=context)
 
 
-def test_payload_uses_a_collapsible_details_list() -> None:
+def test_payload_uses_a_collapsible_details_block() -> None:
     try:
         raise ValueError("boom")
     except ValueError as exc:
@@ -26,11 +26,18 @@ def test_payload_uses_a_collapsible_details_list() -> None:
 
     html = payload["html"]
     assert "<b>Error Report</b>" in html
-    assert "<details>" in html
-    assert "<summary><b>[!] Code Bug</b></summary>" in html
-    assert "<ul>" in html
-    assert "Traceback:" in html
-    assert "Context:" in html
+    # * The headline carries the label and the first message line.
+    assert "<p><b>[!] Code Bug</b> - boom</p>" in html
+    assert "<details><summary><b>Traceback and details</b></summary>" in html
+    # * The classification is a table inside the details block, not a list
+    # * above the traceback.
+    assert "<ul>" not in html
+    assert "<td>Type</td><td>[!] Code Bug</td>" in html
+    assert "<td>Message</td><td>boom</td>" in html
+    assert "<td>Action</td><td>" in html
+    assert "<pre><code>" in html
+    assert html.index("<details>") < html.index("<td>Type</td>")
+    assert "Context: " in html
     # * A rich payload never sets more than one content field.
     assert set(payload) == {"html"}
 
@@ -82,7 +89,7 @@ def test_payload_scrubs_arbitrary_credential_assignments() -> None:
     assert "[REDACTED]" in html
 
 
-def test_delivery_sends_rich_with_markdown_fallback(monkeypatch: Any) -> None:
+def test_delivery_sends_the_rich_payload(monkeypatch: Any) -> None:
     calls: list[dict[str, Any]] = []
 
     class _Bot:
