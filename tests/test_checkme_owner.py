@@ -12,10 +12,12 @@ from typing import Any
 
 import pytest
 
+from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules import check as checkme
 from tcbot.modules.helper.context import Ctx
 from tcbot.utils.i18n import t
+from tcbot.utils.text import esc
 
 
 def _run(coro: Any) -> Any:
@@ -198,4 +200,4 @@ def test_the_owner_gets_the_staff_card(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(rendered) == 1
     assert t("checking.checkme.staff_badge", "en-US", plain=True) in rendered[0]
     assert "<b>Owner</b>" in rendered[0]
-    assert "<b>Transsion Core Federation</b>" in rendered[0]
+    assert f"<b>{esc(cfg.community_name)}</b>" in rendered[0]

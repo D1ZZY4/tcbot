@@ -112,4 +112,4 @@ def test_a_partial_mute_names_the_failed_groups(
 
     assert bot.edits
     assert "Gone" in bot.edits[-1]
-    assert "failed" in bot.edits[-1]
+    assert "(1/2 applied)" in bot.edits[-1]
