@@ -92,7 +92,9 @@ log = get_logger(__name__)
 _HANDLER_GROUP_CACHE: int = -1
 # * Last responder: flows release callbacks they do not own with
 # * ContinuePropagation. This group acknowledges a tap nobody claimed so no
-# * client spinner is left hanging, and it never answers twice.
+# * client spinner is left hanging. Handler groups are parallel layers, not
+# * fallbacks: this runs after every group-0 callback too, so a second answer
+# * is expected and fails benignly (Telegram accepts one answer per query).
 _HANDLER_GROUP_UNOWNED: int = 20
 _FATAL_BORDER_WIDTH: int = 70
 _FATAL_RED: str = "\033[38;5;203m"
@@ -473,6 +475,12 @@ async def init_shared_subsystems(client: Client) -> None:
             "MTProto session is unavailable (duplicate instance or dead session). "
             "Stop the other instance or repair the session before starting again."
         )
+    # * Attach before the startup lookups: polling has begun, so a handler
+    # * error in this window would otherwise be logged but never shipped.
+    # * The configured seed is used until the live Owner read below refreshes
+    # * it, and owner-only routing stays enabled meanwhile.
+    lec, let = cfg.logs_errors
+    report.attach(client, lec, let, owner_id=cfg.initial_owner_id)
     # * The primary-group gate, the live Owner read, and the bot identity
     # * cache are independent lookups; run them together instead of stacking
     # * three network waits at boot.
@@ -491,13 +499,9 @@ async def init_shared_subsystems(client: Client) -> None:
         raise owner_r
     if isinstance(identity_r, BaseException):
         raise identity_r
-    lec, let = cfg.logs_errors
-    report.attach(
-        client,
-        lec,
-        let,
-        owner_id=owner_r if isinstance(owner_r, int) else cfg.initial_owner_id,
-    )
+    # * The reporter is already attached; only the live Owner may have moved
+    # * since the seed (an ownership transfer before this boot).
+    report.set_owner(owner_r if isinstance(owner_r, int) else cfg.initial_owner_id)
 
 
 def register_handlers(client: Client) -> None:
