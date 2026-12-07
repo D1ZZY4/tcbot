@@ -292,7 +292,16 @@ def _workers_from_env() -> int:
     if value < 0:
         log.warning("KURIGRAM_WORKERS cannot be negative, using automatic sizing.")
         return 0
-    return min(value, _KURIGRAM_WORKERS_MAX)
+    if value > _KURIGRAM_WORKERS_MAX:
+        # * Every other clamped setting warns; a silent cap would make the
+        # * operator believe the requested worker count took effect.
+        log.warning(
+            "KURIGRAM_WORKERS is capped at %d, using %d.",
+            _KURIGRAM_WORKERS_MAX,
+            _KURIGRAM_WORKERS_MAX,
+        )
+        return _KURIGRAM_WORKERS_MAX
+    return value
 
 
 def _env_list(key: str) -> list[str]:

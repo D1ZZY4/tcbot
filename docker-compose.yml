@@ -2,6 +2,10 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    init: true
+    # * The shutdown drains (proof flushes alone are capped at 30 s) outlast
+    # * Docker's 10 s default; a shorter grace window SIGKILLs a clean drain.
+    stop_grace_period: 3m
     env_file: .env
     ports:
       # * Keep the health and metrics surface off public interfaces by default.
