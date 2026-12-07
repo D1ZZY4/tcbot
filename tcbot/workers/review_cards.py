@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyrogram import Client
 
@@ -37,12 +37,41 @@ from tcbot.utils.errors.exceptions import (
 from tcbot.utils.i18n import resolve_locale, t
 from tcbot.utils.logger import get_logger
 
+if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
 log = get_logger(__name__)
 
 _BOT: Client | None = None
 _MAX_TASKS_PER_TICK: int = 10
 _MAX_ATTEMPTS: int = 5
 _RETRY_DELAY = timedelta(minutes=5)
+
+# * Strong references to shielded claim releases. A second cancellation
+# * detaches the shielded task from its caller; the registry keeps it owned
+# * (and observable) until it finishes instead of leaving its exception
+# * unretrieved on the loop.
+_claim_release_tasks: set[asyncio.Task[None]] = set()
+
+
+def _observe_claim_release(task: asyncio.Task[None]) -> None:
+    """Drop and report a compensation that outlived its cancelled caller."""
+    _claim_release_tasks.discard(task)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        log.error("Review-card claim release failed: %s", exc, exc_info=exc)
+
+
+def _start_claim_release(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+    """Own a shielded compensation so a second cancellation cannot strand it."""
+    task = asyncio.get_running_loop().create_task(
+        coro, name="tcbot-review-claim-release"
+    )
+    _claim_release_tasks.add(task)
+    task.add_done_callback(_observe_claim_release)
+    return task
 
 
 def configure(bot: Client) -> None:
@@ -100,43 +129,47 @@ async def run_once(bot: Client) -> None:
             limit, retry_after=_RETRY_DELAY, max_attempts=_MAX_ATTEMPTS
         )
         unprocessed = list(tasks)
-        for task in tasks:
-            unprocessed.pop(0)
-            try:
-                await _process_task(bot, task, probe_token=probe_token)
-            except asyncio.CancelledError:
-                # * _process_task returns its own in-flight claim. The rest were
-                # * charged by the batch claim but never reached Telegram, so
-                # * their attempts must be handed back as well.
+        try:
+            for task in tasks:
+                unprocessed.pop(0)
+                try:
+                    await _process_task(bot, task, probe_token=probe_token)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.exception(
+                        "Notification task %s failed; leaving it for the next tick.",
+                        task.get("id"),
+                    )
+                    # * A failure before the retry decision (the task/action read)
+                    # * used to leave the row pending forever while the claim kept
+                    # * advancing its attempt count. Enforce the same ceiling here so
+                    # * the row reaches a terminal state and stops consuming a slot.
+                    task_id = as_int(task.get("id"))
+                    if task_id > 0 and as_int(task.get("attempts")) >= _MAX_ATTEMPTS:
+                        try:
+                            await db.notifications_db.complete_task(
+                                task_id,
+                                state="failed",
+                                error=f"worker error: {exc}",
+                                expected_attempts=as_int(task.get("attempts")),
+                                expected_message_id=as_int(task.get("message_id")),
+                                expected_next_retry_at=task.get("next_retry_at"),
+                            )
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            log.exception(
+                                "Notification task %s could not be marked failed.",
+                                task_id,
+                            )
+        finally:
+            # * Every exit that attempted no edit for these tasks (cancellation
+            # * or an unexpected loop error) hands their charged attempts back.
+            # * The shielded writes re-raise a cancellation only after all of
+            # * them were released.
+            if unprocessed:
                 await _release_unprocessed(unprocessed)
-                raise
-            except Exception as exc:
-                log.exception(
-                    "Notification task %s failed; leaving it for the next tick.",
-                    task.get("id"),
-                )
-                # * A failure before the retry decision (the task/action read)
-                # * used to leave the row pending forever while the claim kept
-                # * advancing its attempt count. Enforce the same ceiling here so
-                # * the row reaches a terminal state and stops consuming a slot.
-                task_id = as_int(task.get("id"))
-                if task_id > 0 and as_int(task.get("attempts")) >= _MAX_ATTEMPTS:
-                    try:
-                        await db.notifications_db.complete_task(
-                            task_id,
-                            state="failed",
-                            error=f"worker error: {exc}",
-                            expected_attempts=as_int(task.get("attempts")),
-                            expected_message_id=as_int(task.get("message_id")),
-                            expected_next_retry_at=task.get("next_retry_at"),
-                        )
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception:
-                        log.exception(
-                            "Notification task %s could not be marked failed.",
-                            task_id,
-                        )
     finally:
         # * An empty claim, a skipped card, or a worker error must not strand
         # * the reserved probe for every other circuit participant.
@@ -155,11 +188,13 @@ async def _release_unprocessed(tasks: list[dict[str, object]]) -> None:
             # * A second cancellation during shutdown must not abort the
             # * remaining releases or undo the database write already in flight.
             await asyncio.shield(
-                db.notifications_db.release_claim(
-                    task_id,
-                    expected_attempts=as_int(task.get("attempts")),
-                    expected_message_id=as_int(task.get("message_id")),
-                    expected_next_retry_at=task.get("next_retry_at"),
+                _start_claim_release(
+                    db.notifications_db.release_claim(
+                        task_id,
+                        expected_attempts=as_int(task.get("attempts")),
+                        expected_message_id=as_int(task.get("message_id")),
+                        expected_next_retry_at=task.get("next_retry_at"),
+                    )
                 )
             )
         except asyncio.CancelledError as exc:
@@ -408,7 +443,7 @@ async def _process_task(
             # * shutdown would otherwise abort the claim release, leave the
             # * attempt charged without an edit, and strand this task's probe.
             try:
-                await asyncio.shield(_release_claim())
+                await asyncio.shield(_start_claim_release(_release_claim()))
             finally:
                 if probe_acquired:
                     _cb.telegram.release_probe(probe_token=outcome_token)
