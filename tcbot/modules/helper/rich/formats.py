@@ -42,13 +42,13 @@ def centered_text(text: object, *, raw: bool = False) -> str:
 
 
 def page_title(title: object, *, community: object | None = None) -> str:
-    """Render the centered bold panel title ``Title · Community``.
+    """Render the centered bold panel title ``Title - Community``.
 
     The one owner for the header of every stats and check panel. The title and
     the optional community are escaped and emphasized here, so call sites pass
     plain catalog values and never assemble their own header table.
     """
-    label = " · ".join(
+    label = " - ".join(
         part for part in (bold(title), bold(community) if community else "") if part
     )
     return centered_text(label, raw=True)

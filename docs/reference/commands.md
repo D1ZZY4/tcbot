@@ -16,6 +16,7 @@ Callback-only panels are listed at the end.
 | `warns.py` | `/tcwarn`, `/tcw`, `/tcunwarn`, `/tcunw`, `/warns`, `/warnlist`, `/resetwarns`, `/clearwarns` | Moderator and above | Connected or primary supergroup/forum. |
 | `check.py` | `/checkme`, `/cme` | Anyone | Any chat. |
 | `check.py` | `/check`, `/c`, and the history drill-down callbacks | Moderator and above | Any chat; the profile of another user is a staff surface. |
+| `spy.py` | `/spy` | Moderator and above | Any chat. Lists the connected groups the target is in now, checked live per group. |
 | `appeals.py` | `/start appeal_<ref>` deep link, `#appeal` in the main group, appeal review callbacks | Banned member or staff reviewer | Deep link is private; group tag requires the primary group. |
 
 ## Groups

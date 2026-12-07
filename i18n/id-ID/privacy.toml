@@ -13,7 +13,7 @@ item_3 = "*Peringatan dan mute*: jumlah, alasan, dan waktu kedaluwarsa per grup.
 item_4 = "*Log kick*: catatan singkat untuk staf tentang tindakan dan alasannya."
 item_5 = "*Banding*: tulisanmu dan lampiran apa pun saat kamu mengajukan banding atas ban."
 item_6 = "*Permintaan promosi*: lamaranmu dan hasil tinjauannya."
-visibility = "Staf bisa menelusuri catatan ban, peringatan, mute, dan kick dengan `/check`; siapa pun bisa mengecek status ban sendiri dengan `/checkme`. Mengubah apa pun tetap butuh peran staf yang sesuai."
+visibility = "Staf bisa menelusuri catatan ban, peringatan, mute, dan kick dengan `/check`; siapa pun bisa mengecek status ban sendiri dengan `/checkme`. Staf juga bisa melihat grup terhubung mana saja yang diikuti pengguna dengan `/spy`. Pencarian itu langsung ke Telegram dan tidak disimpan. Mengubah apa pun tetap butuh peran staf yang sesuai."
 policy_hint = "Ketuk *Kebijakan Privasi* di bawah ↴ untuk kebijakan lengkap, per bagian."
 
 [index]

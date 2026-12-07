@@ -83,7 +83,7 @@ def test_users_list_leads_with_heading_and_footer(
     _stub_users(monkeypatch)
     text, _btn = asyncio.run(PeopleViews.users_list(1, locale="en-US"))
     assert text.startswith(
-        '<table><tr><td align="center"><b>Users</b> · '
+        '<table><tr><td align="center"><b>Users</b> - '
         "<b>Transsion Core Federation</b></td></tr></table>"
     )
     assert "<table" in text

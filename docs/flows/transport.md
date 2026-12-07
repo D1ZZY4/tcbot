@@ -279,7 +279,7 @@ from `rich/link.py`; and user mentions as `mention_button` from
 one style convention: `` `code` `` for commands and IDs, `*bold*` for field
 labels, and `~italic~` for short secondary qualifiers. Stats and check panels
 open with `page_title(title, community=...)`, a centered bold
-`Title · Community` line built by `rich/formats.py`; help pages keep
+`Title - Community` line built by `rich/formats.py`; help pages keep
 `heading()`. A divider separates content from any keyboard.
 Rich HTML escaping for button labels and attributes is `esc()` in
 `utils/text.py`, backed by `html.escape`. The richer formatting primitives live in `rich/formats.py`

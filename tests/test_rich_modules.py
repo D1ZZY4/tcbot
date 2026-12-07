@@ -413,7 +413,7 @@ def test_page_title_centers_a_bold_title_and_community() -> None:
         '<table><tr><td align="center"><b>Stats</b></td></tr></table>'
     )
     assert rich_format.page_title("Stats", community="TCF & Co") == (
-        '<table><tr><td align="center"><b>Stats</b> · '
+        '<table><tr><td align="center"><b>Stats</b> - '
         "<b>TCF &amp; Co</b></td></tr></table>"
     )
 

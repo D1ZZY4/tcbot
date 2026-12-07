@@ -1,0 +1,26 @@
+# Membership lookup prose (spy.py). Rich block structure is composed in spy.py.
+# Placeholders: {user} preformatted user reference, {found} {total} {unchecked} counts.
+
+[help]
+overview = "Find which connected groups a user is in right now with `/spy`."
+
+[help.commands]
+body = "`/spy`"
+
+[help.spy]
+body = """
+Asks Telegram, group by group, whether the user is a member of each connected group, and lists the groups where they are. Their current profile photo is shown when Telegram lets the bot see it.
+
+Requires the Moderator role or above. Groups the bot cannot read are counted separately, never reported as absent."""
+
+[help.examples]
+body = """
+`/spy @username`
+`/spy 123456789`
+Or reply to a message and run `/spy`."""
+
+[result]
+title = "Membership Lookup"
+summary = "{user} is in {found} of {total} connected groups."
+unchecked = "{unchecked} group(s) could not be checked."
+none = "Not found in any connected group."

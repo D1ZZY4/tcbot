@@ -28,7 +28,7 @@ StatusEmphasis = Literal["mark", "bold", "italic"]
 
 
 def panel_title(locale: str | None, key: str) -> str:
-    """Render one check panel title as ``Title · Community`` plus divider.
+    """Render one check panel title as ``Title - Community`` plus divider.
 
     The centered bold title and its divider are one unit, so every check
     panel opens with the same header shape.
