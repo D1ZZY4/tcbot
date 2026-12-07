@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from collections import deque
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,6 +26,7 @@ from tcbot.modules.helper.rich import block as rich_text
 from tcbot.modules.helper.rich import media as rich_media
 from tcbot.modules.helper.rich.button import is_valid_username
 from tcbot.utils.errors.redaction import scrub_sentry_event
+from tcbot.utils.time_and_date import monotonic
 
 
 def test_sentry_initialises_with_a_valid_integration_option(
@@ -136,6 +138,34 @@ def test_rate_limiter_blocks_an_update_with_no_notification_surface(
 
     assert asyncio.run(_handler(update)) is None
     assert called == []
+
+
+def test_a_denied_rate_limit_never_reports_zero_wait() -> None:
+    """A wait rounding to 0.0 would read as allowed at the call site."""
+    limiter = ratelimit._RateLimiter(max_calls=1, window=30.0)
+    limiter._buckets[42] = deque([monotonic() - 29.96])
+
+    assert limiter.check(42) >= 0.1
+
+
+def test_a_failed_redis_rate_limit_marks_the_client_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Redis error must not leave the client looking healthy every update."""
+    marks: list[bool] = []
+
+    class _Client:
+        async def eval(self, *args: Any) -> int:
+            raise RuntimeError("redis down")
+
+    monkeypatch.setattr(db.redis_client, "client", lambda: _Client())
+    monkeypatch.setattr(db.redis_client, "client_is_usable", lambda: True)
+    monkeypatch.setattr(db.redis_client, "mark_op", lambda *, ok: marks.append(ok))
+
+    limiter = ratelimit._AsyncRateLimiter(2, 30.0, "test")
+
+    assert asyncio.run(limiter.check(42)) == 0.0
+    assert marks == [False]
 
 
 def test_media_helpers_render_their_caption() -> None:

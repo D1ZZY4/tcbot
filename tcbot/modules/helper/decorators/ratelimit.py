@@ -111,8 +111,10 @@ class _RateLimiter:
             return 0.0
 
         if len(dq) >= self.max_calls:
-            # * blocked - tell caller how long until the oldest slot expires
-            return round(self.window - (now - dq[0]), 1)
+            # * blocked - tell caller how long until the oldest slot expires.
+            # * Never round a sub-tenth wait down to 0.0: the caller treats a
+            # * falsy wait as "allowed" and would run the throttled handler.
+            return max(0.1, round(self.window - (now - dq[0]), 1))
 
         dq.append(now)
         return 0.0
@@ -195,6 +197,10 @@ class _AsyncRateLimiter:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            # * Mark the client down so later checks short-circuit to the local
+            # * limiter instead of paying the socket timeout on every update,
+            # * and so the client's own reconnect path can recover it.
+            db.redis_client.mark_op(ok=False)
             log.debug("Redis rate limiter error, using local fallback: %s", exc)
             return self._local.check(uid)
 
