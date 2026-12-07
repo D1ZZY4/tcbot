@@ -93,6 +93,8 @@ review_locked = "Hanya admin yang menjatuhkan ban ini yang bisa meninjau dalam {
 
 [decision]
 approve_dm = "Banding untuk ban {ban_id} disetujui. Kamu tidak lagi di-ban dari {community}. Selamat datang kembali."
+approve_dm_pending = "Banding untuk ban {ban_id} disetujui dan catatan ban sudah dicabut. Penegakan di sebagian grup masih tertunda dan akan dicoba ulang otomatis."
 approve_card = "Banding disetujui oleh {admin}. Ban dicabut."
+approve_card_pending = "Banding disetujui oleh {admin}. Catatan ban sudah dicabut; sebagian grup masih tertunda dan akan dicoba ulang."
 reject_dm = "Banding untuk ban {ban_id} tidak disetujui. Ban tetap berlaku."
 reject_card = "Banding ditolak oleh {admin}."

@@ -389,6 +389,26 @@ class ApproveMixin:
                 run_id=run_id,
                 failed_targets=failed_targets,
             )
+        # * The decision is committed, but the target's access is not until
+        # * every group accepted the lift. Promise the full outcome only for a
+        # * settled run with no failed or pending target; anything else waits
+        # * on the durable worker, and the copy says so.
+        outcome = db.moderation_delivery.delivery_outcome(report, len(chat_ids))
+        fully_lifted = (
+            db.moderation_delivery.report_settled(report)
+            and outcome.failed == 0
+            and outcome.pending == 0
+        )
+        dm_key = (
+            "appeals.decision.approve_dm"
+            if fully_lifted
+            else "appeals.decision.approve_dm_pending"
+        )
+        card_key = (
+            "appeals.decision.approve_card"
+            if fully_lifted
+            else "appeals.decision.approve_card_pending"
+        )
         appeal_link = ban.get("appeal_link") or ""
         appeal_submitted_at = ban.get("appeal_submitted_at")
         # * The staff locale is the one resolved at the top of the handler;
@@ -399,7 +419,7 @@ class ApproveMixin:
                 bot,
                 target_id,
                 t(
-                    "appeals.decision.approve_dm",
+                    dm_key,
                     target_locale,
                     ban_id=Safe(code(ban_id)),
                     community=self.community_name,
@@ -408,7 +428,7 @@ class ApproveMixin:
             safe_edit_cb(
                 q,
                 t(
-                    "appeals.decision.approve_card",
+                    card_key,
                     locale,
                     admin=Safe(
                         identity.display_ref(

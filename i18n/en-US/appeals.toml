@@ -93,6 +93,8 @@ review_locked = "Only the admin who issued this ban can review it within the fir
 
 [decision]
 approve_dm = "Your appeal for ban {ban_id} has been approved - you're now unbanned from {community}. Welcome back."
+approve_dm_pending = "Your appeal for ban {ban_id} has been approved and the ban record was lifted. Enforcement in some groups is still pending and will be retried automatically."
 approve_card = "Appeal approved by {admin}. Unbanned."
+approve_card_pending = "Appeal approved by {admin}. The ban record was lifted; some groups are still pending and will be retried."
 reject_dm = "Your appeal for ban {ban_id} was not approved. The ban remains in place."
 reject_card = "Appeal rejected by {admin}."
