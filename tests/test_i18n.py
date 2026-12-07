@@ -12,6 +12,8 @@ import importlib
 import inspect
 import re
 import string
+from html import entities as html_entities
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -52,7 +54,7 @@ from tcbot.modules.helper.locale import effective_locale, locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines.appeal_review import LOCK_HOURS
 from tcbot.modules.helper.rich.formats import code, pre
-from tcbot.modules.helper.rich.style import bold, esc
+from tcbot.modules.helper.rich.style import bold
 from tcbot.utils.i18n import (
     DEFAULT_LOCALE,
     I18nError,
@@ -65,6 +67,7 @@ from tcbot.utils.i18n import (
     t,
 )
 from tcbot.utils.prefixes import _PrefixedCommandFilter
+from tcbot.utils.text import esc
 from tests.postgres_support import reset_community, seed_users
 
 ROOT = Path(__file__).resolve().parent.parent / "i18n"
@@ -252,15 +255,21 @@ def test_t_custom_catalog_without_default_locale() -> None:
 
 
 def test_t_escapes_string_values() -> None:
-    out = t("language.current_user", "en-US", catalog=_catalog(), language="A_B (x).")
-    assert out == "Your language: A_B (x).."
+    """Every HTML metacharacter is escaped exactly once."""
+    out = t(
+        "language.current_user",
+        "en-US",
+        catalog=_catalog(),
+        language="<b>&\"'",
+    )
+    assert out == "Your language: &lt;b&gt;&amp;&quot;&#x27;."
 
 
 def test_t_passes_safe_and_numbers_through() -> None:
     catalog = _catalog()
-    marked = Safe("[x](tg://user?id=1)")
+    marked = Safe("<b>x</b>")
     out = t("language.current_user", "en-US", catalog=catalog, language=marked)
-    assert out == "Your language: [x](tg://user?id=1)."
+    assert out == "Your language: <b>x</b>."
     synthetic = {"en-US": {"n": "Count {n}."}}
     assert t("n", "en-US", catalog=synthetic, n=5) == "Count 5."
 
@@ -322,11 +331,121 @@ def test_all_templates_render_v2_clean() -> None:
             _assert_v2_render_clean(rendered, f"{locale}:{key}")
 
 
+# * The Bot API rich HTML vocabulary the project's renderers can emit.
+_ALLOWED_RICH_TAGS: frozenset[str] = frozenset(
+    {
+        "a",
+        "aside",
+        "audio",
+        "b",
+        "blockquote",
+        "br",
+        "caption",
+        "cite",
+        "code",
+        "details",
+        "figcaption",
+        "figure",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "hr",
+        "i",
+        "img",
+        "input",
+        "li",
+        "mark",
+        "ol",
+        "p",
+        "pre",
+        "s",
+        "sub",
+        "summary",
+        "sup",
+        "table",
+        "td",
+        "tg-button",
+        "tg-button-row",
+        "tg-collage",
+        "tg-document",
+        "tg-emoji",
+        "tg-map",
+        "tg-math",
+        "tg-math-block",
+        "tg-reference",
+        "tg-slideshow",
+        "tg-spoiler",
+        "tg-time",
+        "th",
+        "tr",
+        "u",
+        "ul",
+        "video",
+    }
+)
+
+
+_VOID_RICH_TAGS: frozenset[str] = frozenset({"br", "hr", "img", "input"})
+
+
+class _RichTagCheck(HTMLParser):
+    """Validate nesting and raw-text escaping of one rendered fragment."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.stack: list[str] = []
+        self.problems: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in _ALLOWED_RICH_TAGS:
+            self.problems.append(f"unexpected <{tag}>")
+            return
+        if tag not in _VOID_RICH_TAGS:
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # * A self-closing tag opens and closes in one step: validate it
+        # * without leaving it on the stack.
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in _ALLOWED_RICH_TAGS:
+            self.problems.append(f"unexpected </{tag}>")
+            return
+        if tag in _VOID_RICH_TAGS:
+            return
+        if not self.stack or self.stack[-1] != tag:
+            self.problems.append(f"misnested </{tag}>")
+            return
+        self.stack.pop()
+
+    def handle_entityref(self, name: str) -> None:
+        if f"{name};" not in html_entities.html5 and name not in html_entities.html5:
+            self.problems.append(f"unknown entity &{name};")
+
+    def handle_data(self, data: str) -> None:
+        if "&" in data:
+            self.problems.append("bare ampersand")
+        if "<" in data:
+            self.problems.append("bare less-than")
+
+
 def _assert_v2_render_clean(rendered: str, where: str) -> None:
-    """Assert engine output is rich HTML with no stray MarkdownV2 escapes."""
+    """Assert engine output is well-formed rich HTML with no stray escapes.
+
+    A tag-stack check, not a pair count: misnested tags, an unclosed tag, a
+    tag outside the engine vocabulary, or a bare metacharacter all fail.
+    """
     assert "\\" not in rendered, where
-    assert rendered.count("<b>") == rendered.count("</b>"), where
-    assert rendered.count("<code>") == rendered.count("</code>"), where
+    checker = _RichTagCheck()
+    checker.feed(rendered)
+    checker.close()
+    assert not checker.problems, f"{where}: {checker.problems}"
+    assert not checker.stack, f"{where}: unclosed {checker.stack}"
 
 
 def test_all_templates_render_in_plain_mode() -> None:
