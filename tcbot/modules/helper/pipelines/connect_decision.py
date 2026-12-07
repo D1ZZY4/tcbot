@@ -156,19 +156,10 @@ class ConnectionDecisionMixin:
                 )
                 return
             if not self.check_perms(bot_member):
-                prompt_msg_id = q.message.id if q.message else 0
-                try:
-                    await db.groups_db.add_pending(
-                        chat_id_of(chat), chat.title or "", user.id, prompt_msg_id
-                    )
-                except Exception:
-                    log.exception("add_pending failed for chat %d", chat_id_of(chat))
-                    await cb_error_edit(
-                        q,
-                        t("connecting.state.complete_join", locale, plain=True),
-                        log_label="Join decision db-error",
-                    )
-                    return
+                # * No pending row here: that row made "/tcconnect" refuse the
+                # * group until an admin-rights change happened to arrive as a
+                # * status update. The owner can grant the rights and run the
+                # * command again.
                 await cb_error_edit(
                     q,
                     self.perms_required_message(locale),
