@@ -169,10 +169,7 @@ class Ctx:
     chat_member: ChatMemberUpdated | None = None
     chat_join_request: ChatJoinRequest | None = None
     update_id: int = 0
-    args: tuple[str, ...] = ()
     user_data: dict[str, Any] = field(default_factory=dict)
-    chat_data: dict[str, Any] = field(default_factory=dict)
-    bot_data: dict[str, Any] = field(default_factory=dict)
 
     @property
     def bot(self) -> Client:
@@ -214,21 +211,6 @@ class Ctx:
             return self.callback_query.message
         return None
 
-    @property
-    def chat_id(self) -> int:
-        """Return the acting chat id as a non-optional integer."""
-        return chat_id_of(self.effective_chat)
-
-    @property
-    def actor_id(self) -> int:
-        """Return the acting user's id as a non-optional integer."""
-        return int(getattr(self.effective_user, "id", 0) or 0)
-
-    @property
-    def actor_fname(self) -> str:
-        """Return the acting user's display name."""
-        return display_name(self.effective_user)
-
     async def bot_identity(self) -> Any:
         """Return the bot's parsed identity for display names and links."""
         return await bot_identity(self.client)
@@ -242,7 +224,6 @@ async def build_ctx(
     chat_member: ChatMemberUpdated | None = None,
     chat_join_request: ChatJoinRequest | None = None,
     update_id: int = 0,
-    args: tuple[str, ...] = (),
 ) -> Ctx:
     """Build a context and attach the persistent state of this conversation."""
     chat = None
@@ -266,9 +247,7 @@ async def build_ctx(
         chat_member=chat_member,
         chat_join_request=chat_join_request,
         update_id=update_id,
-        args=args,
         user_data=await state_for(chat_id, user_id),
-        chat_data=await state_for(chat_id, 0),
     )
 
 

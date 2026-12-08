@@ -159,7 +159,6 @@ class Identity:
     target_id: int
     fname: str
     username: str | None = None
-    is_bot: bool = False
 
     @property
     def role_label(self) -> str | None:
@@ -234,23 +233,15 @@ async def classify(
     target_fname = target_fname or ""
 
     if target_id == executor_id:
-        return Identity("self", target_id, target_fname, target_username, is_bot=False)
+        return Identity("self", target_id, target_fname, target_username)
     if target_id == (await bot_identity(bot)).id:
-        return Identity(
-            "this_bot", target_id, target_fname, target_username, is_bot=True
-        )
+        return Identity("this_bot", target_id, target_fname, target_username)
     if target_id == TELEGRAM_USER_ID:
-        return Identity(
-            "telegram", target_id, target_fname, target_username, is_bot=False
-        )
+        return Identity("telegram", target_id, target_fname, target_username)
     if target_id == ANONYMOUS_BOT_ID:
-        return Identity(
-            "anon_admin", target_id, target_fname, target_username, is_bot=True
-        )
+        return Identity("anon_admin", target_id, target_fname, target_username)
     if target_is_bot:
-        return Identity(
-            "other_bot", target_id, target_fname, target_username, is_bot=True
-        )
+        return Identity("other_bot", target_id, target_fname, target_username)
 
     if role == "owner":
         return Identity("owner", target_id, target_fname, target_username)

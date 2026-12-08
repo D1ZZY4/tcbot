@@ -94,20 +94,6 @@ class LogBuilder:
         )
         return self.detail_field(label, identity.person_cell(person, unknown=unknown))
 
-    def person_field(
-        self,
-        label: str,
-        person: identity.Person,
-        *,
-        locale: str | None = None,
-        mention_url: bool = True,
-    ) -> LogBuilder:
-        """Append one canonical person row (full name, username, safe fallback)."""
-        return self.detail_field(
-            label,
-            identity.person_cell(person, locale, mention_url=mention_url),
-        )
-
     def link_field(self, label: str, text: str, url: str) -> LogBuilder:
         """Append one label/value row whose value is a hyperlink."""
         return self.detail_field(label, link(text, url))

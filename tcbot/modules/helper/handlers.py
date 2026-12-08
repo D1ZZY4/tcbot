@@ -105,14 +105,6 @@ def _wrap(
             if isinstance(update, Message)
             else (callback_query.message if callback_query is not None else None)
         )
-        args: tuple[str, ...] = ()
-        if message is not None:
-            command = getattr(message, "command", None)
-            if isinstance(command, list) and len(command) > 1:
-                args = tuple(command[1:])
-            elif isinstance(message.text, str):
-                parts = message.text.split(None, 1)
-                args = tuple(parts[1].split()) if len(parts) > 1 else ()
         ctx = await build_ctx(
             client,
             message=message if isinstance(update, Message) else None,
@@ -120,7 +112,6 @@ def _wrap(
             chat_member=chat_member,
             chat_join_request=join_request,
             update_id=getattr(update, "id", 0) or 0,
-            args=args,
         )
         token = _current_ctx.set(ctx)
         try:
