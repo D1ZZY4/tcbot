@@ -98,6 +98,25 @@ def test_db_call_times_out_and_releases_the_caller() -> None:
     asyncio.run(_run())
 
 
+def test_a_db_call_timeout_counts_against_the_circuit() -> None:
+    """A hung statement is a transient failure the breaker must see.
+
+    The deadline used to wrap the breaker call, so the outer cancellation
+    released the probe without recording a failure and repeated hangs never
+    opened the circuit.
+    """
+
+    async def _slow() -> None:
+        await asyncio.sleep(2.0)
+
+    async def _run() -> None:
+        with pytest.raises(TimeoutError):
+            await engine_module.db_call(_slow, timeout=0.2)
+
+    asyncio.run(_run())
+    assert postgres_circuit._failure_count == 1
+
+
 def test_db_call_without_timeout_waits_for_the_operation() -> None:
     """``timeout=None`` lets a long operation finish."""
     result: list[str] = []

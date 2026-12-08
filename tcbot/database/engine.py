@@ -282,40 +282,49 @@ async def db_call[T](
     calls without touching the server.
     """
 
-    async def _run() -> T:
-        if timeout is None:
-            return await op()
-        async with asyncio.timeout(timeout):
-            return await op()
+    def _bounded_op(deadline: float | None) -> Awaitable[T]:
+        """Return the operation bounded by one absolute deadline.
 
+        The deadline is enforced *inside* the breaker call, so a hung
+        statement surfaces as a ``TimeoutError`` the breaker can count. An
+        outer ``asyncio.timeout`` would cancel the breaker first: its
+        ``CancelledError`` path releases the probe without recording a
+        failure, so repeated hangs never opened the circuit.
+        """
+        if deadline is None:
+            return op()
+
+        async def _bounded() -> T:
+            async with asyncio.timeout_at(deadline):
+                return await op()
+
+        return _bounded()
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout if timeout is not None else None
     # * Nested calls (an operation awaiting a helper that calls db_call)
     # * skip admission: they already hold the caller's slot, and waiting
     # * for another could circular-wait. Sibling gathers at handler level
     # * run at depth zero and acquire independently.
     if _db_call_depth.get() > 0:
-        return await _cb.postgres.call(_run(), count_failure=_counts_toward_circuit)
+        return await _cb.postgres.call(
+            _bounded_op(deadline), count_failure=_counts_toward_circuit
+        )
     gate = _db_gate()
-    loop = asyncio.get_running_loop()
-    # * One absolute deadline covers queueing and execution when a timeout
-    # * is set, so admission waiting cannot extend the caller's budget.
-    # * Without one, only the acquisition is bounded, by the pool timeout.
-    if timeout is not None:
-        deadline = loop.time() + timeout
+    # * Admission is bounded by the same absolute deadline when a timeout
+    # * is set, so queueing cannot extend the caller's budget. Without one,
+    # * only the acquisition is bounded, by the pool timeout.
+    if deadline is not None:
         async with asyncio.timeout_at(deadline):
             await gate.acquire()
-            token = _db_call_depth.set(1)
-            try:
-                return await _cb.postgres.call(
-                    _run(), count_failure=_counts_toward_circuit
-                )
-            finally:
-                _db_call_depth.reset(token)
-                gate.release()
-    async with asyncio.timeout(_POOL_TIMEOUT_S):
-        await gate.acquire()
+    else:
+        async with asyncio.timeout(_POOL_TIMEOUT_S):
+            await gate.acquire()
     token = _db_call_depth.set(1)
     try:
-        return await _cb.postgres.call(_run(), count_failure=_counts_toward_circuit)
+        return await _cb.postgres.call(
+            _bounded_op(deadline), count_failure=_counts_toward_circuit
+        )
     finally:
         _db_call_depth.reset(token)
         gate.release()
