@@ -157,4 +157,4 @@ CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON %SCHEMA%.user_settings FOR EA
 
 CREATE TRIGGER trg_telegram_chats_guard_chat_type BEFORE UPDATE OF chat_type ON %SCHEMA%.telegram_chats FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_telegram_chat_type_change();
 
-CREATE TRIGGER trg_telegram_users_guard_erased_identity BEFORE UPDATE OF username, first_name, last_name, language_code, is_premium ON %SCHEMA%.telegram_users FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_erased_user_identity();
+CREATE TRIGGER trg_telegram_users_guard_erased_identity BEFORE UPDATE OF username, first_name, last_name, language_code, is_premium, erased_at ON %SCHEMA%.telegram_users FOR EACH ROW EXECUTE FUNCTION %SCHEMA%.guard_erased_user_identity();

@@ -43,7 +43,9 @@ def test_the_guard_is_attached_to_the_identity_columns() -> None:
         if "trg_telegram_users_guard_erased_identity" in line
     )
     assert "BEFORE UPDATE OF" in trigger
-    for column in ("username", "first_name", "last_name", "language_code"):
+    # * erased_at is guarded too: the marker is one-way, so an update that
+    # * only clears it must still fire the function.
+    for column in ("username", "first_name", "last_name", "language_code", "erased_at"):
         assert column in trigger
 
 
