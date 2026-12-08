@@ -18,7 +18,7 @@ from tcbot.modules.helper.rich.block import (
     text_message,
 )
 from tcbot.modules.helper.rich.button import buttons_from_markup
-from tcbot.modules.helper.rich.send_msg import deliver_rich, send_rich
+from tcbot.modules.helper.rich.send_msg import deliver_rich, send_rich, send_text
 from tcbot.utils.dispatch import (
     is_edit_not_modified_error,
     is_edit_target_gone_error,
@@ -393,6 +393,47 @@ async def cb_error_edit(
     )
 
 
+async def finish_prompt(
+    q: CallbackQuery,
+    text: str,
+    *,
+    bot: Client,
+    log_label: str,
+) -> bool:
+    """Edit a prompt into its terminal state, falling back to a fresh message.
+
+    Returns True when the prompt itself was edited. A refused edit is logged
+    and the same text is sent to the chat, so a completed action never leaves
+    a live keyboard behind or loses its result.
+    """
+    try:
+        edited = await safe_edit_cb(
+            q,
+            text,
+            reply_markup=None,
+            log_level="debug",
+            log_label=log_label,
+            catch_all=True,
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning("%s edit failed: %s", log_label, exc)
+        edited = False
+    if edited:
+        return True
+    chat = getattr(getattr(q, "message", None), "chat", None)
+    if chat is None:
+        return False
+    try:
+        await send_text(bot, chat.id, text)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.warning("%s fallback send failed: %s", log_label, exc)
+    return False
+
+
 async def send_log(
     bot: Client, text: str, *, reply_markup: Any | None = None
 ) -> Message:
@@ -421,6 +462,7 @@ __all__ = [
     "clear_markup",
     "clear_markup_cb",
     "edit_rich",
+    "finish_prompt",
     "safe_edit",
     "safe_edit_cb",
     "safe_edit_message",

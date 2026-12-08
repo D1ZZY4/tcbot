@@ -355,7 +355,7 @@ def test_role_change_callback_refuses_a_protected_identity(
     monkeypatch.setattr(role_change.identity, "classify", _classify)
     monkeypatch.setattr(role_change, "change_role_for_staff", _change)
     monkeypatch.setattr(role_change, "cb_error_edit", _error_edit)
-    monkeypatch.setattr(role_change, "safe_edit_cb", _edit)
+    monkeypatch.setattr(role_change, "finish_prompt", _edit)
 
     ctx = SimpleNamespace(
         callback_query=_Query(),

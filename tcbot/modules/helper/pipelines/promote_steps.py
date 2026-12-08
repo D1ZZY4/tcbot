@@ -33,7 +33,7 @@ from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     callback_args_optional,
     cb_error_edit,
-    safe_edit_cb,
+    finish_prompt,
     send_log,
 )
 from tcbot.modules.helper.rich.send_msg import send_text
@@ -365,14 +365,7 @@ async def on_role_change_btn(ctx: Ctx) -> None:
         role,
         locale,
     )
-    await safe_edit_cb(
-        q,
-        text,
-        reply_markup=None,
-        log_level="debug",
-        log_label="on_role_change_btn result",
-        catch_all=True,
-    )
+    await finish_prompt(q, text, bot=ctx.bot, log_label="on_role_change_btn result")
 
 
 @decorators.ratelimiter(decorators.THROTTLE_STAFF)
@@ -390,11 +383,9 @@ async def on_role_change_cancel(ctx: Ctx) -> None:
         return
     if await check_callback_executor(ctx, q, admin) is None:
         return
-    await safe_edit_cb(
+    await finish_prompt(
         q,
         t("admins.error.cancelled", await locale_for_update(ctx), plain=True),
-        reply_markup=None,
-        log_level="debug",
+        bot=ctx.bot,
         log_label="on_role_change_cancel",
-        catch_all=True,
     )

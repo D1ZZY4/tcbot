@@ -25,6 +25,7 @@ from tcbot.modules.helper.rich.edit_msg import (
     answer_ack,
     answer_alert,
     cb_error_edit,
+    finish_prompt,
     safe_edit_cb,
     send_log,
 )
@@ -186,10 +187,19 @@ class ConnectionDecisionMixin:
                     log_label="Join decision already-connected",
                 )
                 return
-            with contextlib.suppress(Exception):
+            try:
                 await safe_edit_cb(
-                    q, self.connecting_message(locale), reply_markup=None
+                    q,
+                    self.connecting_message(locale),
+                    reply_markup=None,
+                    log_level="debug",
+                    log_label="Join decision connecting",
                 )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # * Progress feedback is optional: the join below still runs.
+                log.debug("Join decision progress edit failed: %s", exc)
             try:
                 blind = await self.complete_join(
                     chat_id_of(chat),
@@ -210,21 +220,21 @@ class ConnectionDecisionMixin:
             welcome_note = await welcome_permission_note(
                 ctx.bot, chat_id_of(chat), locale
             )
-            with contextlib.suppress(Exception):
-                await safe_edit_cb(
-                    q,
-                    (
-                        self.connected_blind_message(
-                            locale, title=chat.title or "", chat_id=chat_id_of(chat)
-                        )
-                        if blind
-                        else self.connected_message(
-                            locale, title=chat.title or "", chat_id=chat_id_of(chat)
-                        )
-                    )
-                    + welcome_note,
-                    reply_markup=None,
+            result_text = (
+                self.connected_blind_message(
+                    locale, title=chat.title or "", chat_id=chat_id_of(chat)
                 )
+                if blind
+                else self.connected_message(
+                    locale, title=chat.title or "", chat_id=chat_id_of(chat)
+                )
+            ) + welcome_note
+            await finish_prompt(
+                q,
+                result_text,
+                bot=ctx.bot,
+                log_label="Join decision result",
+            )
         elif action == self.cancel_callback:
             # * The callback data is a static literal, so a keyboard that
             # survived a failed edit (or a duplicate tap) can arrive after the
