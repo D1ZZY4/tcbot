@@ -191,7 +191,7 @@ def _drain_wrap_done(task: asyncio.Future[None]) -> None:
 async def drain_pending() -> None:
     """Await the in-flight error deliveries at shutdown (bounded).
 
-    A report already on thewire must not be cancelled: the cross-thread path
+    A report already on the wire must not be cancelled: the cross-thread path
     below deliberately leaves pending deliveries running, and the same policy
     applies to the loop-thread tasks.
     """

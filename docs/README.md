@@ -79,12 +79,14 @@ The root [CHANGELOG.md](../CHANGELOG.md) holds the unreleased section and the re
 
 ## Architecture at a glance
 
-`uv run python -m tcbot` loads configuration, starts the Flask keep-alive server,
-creates the single Kurigram client, registers handlers,
-connects PostgreSQL and applies Alembic migrations, seeds the initial Owner,
-registers infrastructure destinations, connects Redis and MTProto, starts the
-scheduler, and then runs the Kurigram long-polling loop. The exact
-order is in [system.md](flows/system.md).
+`uv run python -m tcbot` loads configuration, sets up logging, starts the
+Flask keep-alive server, creates the single Kurigram client, connects
+PostgreSQL (applying Alembic migrations), seeds the initial Owner and registers
+infrastructure destinations and the primary group while connecting Redis,
+registers every handler, starts the MTProto session and the error reporter,
+validates the primary group, starts the workers and the scheduler, and then
+runs the Kurigram long-polling loop. The exact order is in
+[system.md](flows/system.md).
 
 Telegram updates pass through a command or callback filter and tier decorators,
 then a handler that delegates persistence to `tcbot/database/` helpers and

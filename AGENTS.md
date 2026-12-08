@@ -302,6 +302,7 @@ Current stack:
 │   │   ├── additional.py     Additional menu
 │   │   ├── help.py           Help command
 │   │   ├── stats.py          Statistics
+│   │   ├── spy.py            /spy membership lookup
 │   │   ├── maintenance.py    Maintenance commands
 │   │   ├── netspeed.py       Network speed test
 │   │   ├── privacy.py        Privacy panel (callback-only, via start menu)

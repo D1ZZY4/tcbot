@@ -103,7 +103,8 @@ exits startup with an error. Each module exposes `__handlers__` and, where it
 describes itself, `get_help(locale)`.
 
 `register_handlers()` attaches, in order, the member-cache harvester, the
-collected module handlers, and the error handler.
+collected module handlers, the unowned-callback responder at group `20`, and
+the error handler.
 Most module handlers sit in Kurigram group `0`, where the dispatcher runs the
 first matching handler. A handler that does not own an update must hand it on
 with `ContinuePropagation` instead of returning normally; a later group does not

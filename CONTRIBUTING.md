@@ -177,6 +177,13 @@ shared `test` schema and disposable `tcbot_*` scratch schemas with
 disposable services and runs the PostgreSQL group in a serial step before the
 parallel suite.
 
+> [!WARNING]
+> Run one pytest invocation at a time against a given test database. The
+> PostgreSQL tests rebuild and empty one shared `test` schema, so two
+> overlapping runs drop each other's tables mid-test and surface as misleading
+> failures (missing relations, deadlocks, duplicate identities). Parallel
+> workers inside one run are supported; parallel runs are not.
+
 For documentation-only changes, at minimum read the changed files, check
 relative links and stale paths, and run:
 

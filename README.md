@@ -17,7 +17,7 @@ uv sync --locked
 uv run python -m tcbot
 ```
 
-Fill in at least `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL`, `PROOFS`, `API_ID`, and `API_HASH` in `config.env` before running. A ban needs a destination for its evidence, so boot refuses without `PROOFS`. Never commit that file. The full variable list is in [`config.env.example`](config.env.example) and [`docs/getting-started/setup.md`](docs/getting-started/setup.md).
+Fill in at least `BOT_TOKEN`, `OWNER_ID`, `DATABASE_URL`, `PROOFS`, `API_ID`, and `API_HASH` in `config.env` before running. A ban needs a destination for its evidence, so boot refuses without `PROOFS`. Never commit that file. The full variable list is in [`config.env.example`](config.env.example) and [`docs/reference/configuration.md`](docs/reference/configuration.md).
 
 Run from a checkout with `uv sync --locked`, or use the container image. Non-editable wheels are not a supported install path: the locale catalogs, Alembic scripts, and schema SQL are resolved relative to the project root and are not packaged into a wheel.
 
@@ -40,7 +40,8 @@ Run from a checkout with `uv sync --locked`, or use the container image. Non-edi
 | `/tcmute` (alias `/tcm`), `/tcunmute` | Restrict or restore messaging across all groups, optionally timed (`1m`, `15m`, `2h`, `7d`, `1w`, `3mo`, up to `366d`). |
 | `/tcwarn` (alias `/tcw`), `/tcunwarn`, `/warns`, `/resetwarns` | Per-group warnings; hitting the limit triggers an automatic federation ban. |
 | `/check`, `/checkme` | Ban-history lookup for a target or for yourself, with appeal links. |
-| `/tcconnect`, `/tcdisconnect`, `/rmtc` | Connect or remove groups; the roster lives in the stats connected-chats pane. |
+| `/spy` | Staff membership lookup: lists the connected groups (and the primary group) a user is in right now. |
+| `/tcconnect`, `/tcreconnect`, `/tcdisconnect`, `/rmtc` | Connect or remove groups; `/tcreconnect` re-sends the prompt to joined groups, and the roster lives in the stats connected-chats pane. |
 | `/tcpromote`, `/tcdemote` | Manage Owner, Admin, Developer, and Moderator roles, including changing an existing role. |
 | `/tcstats` | Federation statistics with drill-down views. |
 | `/tcpromoterequests`, `/tcpromotelist` | Submit an Admin promotion request and list the pending ones. |

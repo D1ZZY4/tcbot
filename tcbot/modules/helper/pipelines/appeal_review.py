@@ -99,7 +99,7 @@ async def _answer_review(
 ) -> None:
     """Answer the review card with a localized plain-text alert; never raises.
 
-    Callback alerts are plain text (Telegram does not parse MarkdownV2 in
+    Callback alerts are plain text (Telegram does not parse rich markup in
     an answer), so the message is rendered with ``plain=True``. ``role`` is
     the optional placeholder of the refusal copy; templates that do not use
     it ignore the value.
