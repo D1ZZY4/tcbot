@@ -19,6 +19,7 @@ from pyrogram.types import (
     Message,
 )
 
+from tcbot import database as db
 from tcbot.modules.helper.pipelines import proof_post
 
 
@@ -255,6 +256,15 @@ def test_proof_metadata_table_follows_the_slideshow_as_a_block(
     monkeypatch.setattr(
         proof_post, "cfg", SimpleNamespace(proofs=(-1001234567890, None)), raising=False
     )
+
+    # * The mention cache is shared state: pin it so a stored surname or
+    # * username from another test cannot change this card's label or URL.
+    async def _person_data(user_id: int) -> db.users_cache.PersonData:
+        return db.users_cache.PersonData(
+            "Dizzy" if user_id == 7 else "Target", None, None
+        )
+
+    monkeypatch.setattr(db.users_cache, "get_person_data", _person_data)
     bot = _RichBot()
     upload = asyncio.run(
         proof_post.upload_proof_for_action(

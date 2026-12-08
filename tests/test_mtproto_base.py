@@ -30,7 +30,14 @@ def _with_creds(monkeypatch: pytest.MonkeyPatch, api_id: int, api_hash: str) -> 
     monkeypatch.setattr(
         mtproto,
         "cfg",
-        dataclasses.replace(mtproto.cfg, api_id=api_id, api_hash=api_hash),
+        dataclasses.replace(
+            mtproto.cfg,
+            api_id=api_id,
+            api_hash=api_hash,
+            # * The token prefix and the fake session id agree, so the identity
+            # * check is exercised against a hermetic value, not the real token.
+            bot_token="12345:test-token",
+        ),
     )
 
 
@@ -258,7 +265,7 @@ class _FakeClient:
         self._start_errors = start_errors
         self._user: Any = _FakeMTUser()
         self._resolved: Any = None
-        self.me = SimpleNamespace(id=0, is_bot=True, username=None)
+        self.me = SimpleNamespace(id=12345, is_bot=True, username=None)
         self.start_called = False
         self.stopped = False
 

@@ -22,7 +22,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot import database as db
@@ -520,7 +520,11 @@ async def test_an_elapsed_ban_cannot_have_its_appeal_approved(ban_db: str) -> No
         actor_user_id=_REVIEWER_ID,
         external_ref=_BAN_REF,
         created_at=now - timedelta(hours=2),
-        expires_at=now - timedelta(hours=1),
+        # * The submission guard needs the ban alive when the appeal is
+        # * written. A one-second window raced the database round trip on a
+        # * remote server and refused the appeal before the test could insert
+        # * it, so the record is aged deterministically below instead.
+        expires_at=now + timedelta(hours=1),
     )
     await engine_module.run(
         moderation_appeals.insert().values(
@@ -531,6 +535,25 @@ async def test_an_elapsed_ban_cannot_have_its_appeal_approved(ban_db: str) -> No
             submitted_at=now,
         )
     )
+
+    async def _elapse(sess: AsyncSession) -> None:
+        """Move the stored deadline into the past, as the daily sweep will see it.
+
+        An active row past its deadline is a real state: the sweep has not
+        touched it yet. The facts guard exists to keep ``expires_at``
+        immutable, so it is switched off only inside this transaction to
+        build that state, and it is enabled again when the transaction
+        commits.
+        """
+        await sess.execute(text("ALTER TABLE moderation_actions DISABLE TRIGGER USER"))
+        await sess.execute(
+            moderation_actions.update()
+            .where(moderation_actions.c.id == action_id)
+            .values(expires_at=utc_now() - timedelta(seconds=1))
+        )
+        await sess.execute(text("ALTER TABLE moderation_actions ENABLE TRIGGER USER"))
+
+    await engine_module.run_transaction(_elapse)
 
     accepted, run_id = await db.bans_db.approve_appeal_and_queue_unban(
         _BAN_REF, _REVIEWER_ID, "Admin", _REVIEWER_ID, (-1001,)

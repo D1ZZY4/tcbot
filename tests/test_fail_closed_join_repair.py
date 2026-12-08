@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from pyrogram.errors import BadRequest
 
+from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules import greeting
 
@@ -200,9 +201,12 @@ async def test_a_failed_ban_queues_a_repair(
 
     assert bot.bans == [(-100, 42)]
     assert bot.unbans == []
+    owner = cfg.initial_owner_id
     assert seen == {
-        "kicks": [(42, -100, 1, "Fail-closed removal: rejoin could not be delivered")],
-        "runs": [(7, -100, 1)],
+        "kicks": [
+            (42, -100, owner, "Fail-closed removal: rejoin could not be delivered")
+        ],
+        "runs": [(7, -100, owner)],
     }
 
 

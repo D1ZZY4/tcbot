@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules.helper.pipelines import mute_executor
 
@@ -81,6 +83,9 @@ def test_a_partial_mute_names_the_failed_groups(
     async def _send_log(*args: Any, **kwargs: Any) -> None:
         return None
 
+    # * The deployment's primary group would join the scope and change the
+    # * total this test asserts; pin it off so the case stays hermetic.
+    monkeypatch.setattr(mute_executor, "cfg", dataclasses.replace(cfg, main_group=0))
     monkeypatch.setattr(mute_executor, "locale_for_update", _locale)
     monkeypatch.setattr(mute_executor.guards, "enforcement_refusal", _no_refusal)
     monkeypatch.setattr(db.groups_db, "active_groups", _groups)

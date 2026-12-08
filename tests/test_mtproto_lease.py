@@ -86,7 +86,7 @@ class _FakeClient:
         self.is_connected = connected
         self.start_called = False
         self.stopped = False
-        self.me = SimpleNamespace(id=0, is_bot=True, username=None)
+        self.me = SimpleNamespace(id=12345, is_bot=True, username=None)
 
     async def start(self) -> None:
         self.start_called = True
@@ -109,7 +109,13 @@ def _reset_mtproto_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         mtproto,
         "cfg",
-        dataclasses.replace(mtproto.cfg, mtproto_session="test-ns"),
+        dataclasses.replace(
+            mtproto.cfg,
+            mtproto_session="test-ns",
+            # * Hermetic identity: the fake client below reports this id, so the
+            # * session check never compares against the deployment's token.
+            bot_token="12345:test-token",
+        ),
     )
 
 

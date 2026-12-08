@@ -440,7 +440,9 @@ async def test_a_kick_status_follows_its_delivery(run_db: str) -> None:
     await seed_users(44)
     kick_id = await kicks_db.log_kick(44, -1001, "spam", 7)
 
-    assert await kicks_db.mark_kick_failed(kick_id) is True
+    # * log_kick records the row failed and queues its repair in the same
+    # * transaction, so there is no completed row left for a second failure.
+    assert await kicks_db.mark_kick_failed(kick_id) is False
     status = await engine_module.fetch_value(
         select(moderation_actions.c.status).where(moderation_actions.c.id == kick_id)
     )
