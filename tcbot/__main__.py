@@ -241,7 +241,12 @@ async def _error_handler(
         if callback_data and not is_private:
             context_parts.append(f"CBQ data: {callback_data}")
     context_str = scrub_text(" | ".join(context_parts)) if context_parts else None
-    await report.report_exc(exc, context=context_str)
+    # * Reporting is best effort: a failure inside it must not hide the
+    # * original exception's console traceback below.
+    try:
+        await report.report_exc(exc, context=context_str)
+    except Exception as report_exc:
+        log.warning("Error report failed: %s", report_exc)
     # * The console path scrubs the exception text the same way the
     # * shipped report is scrubbed, so a token-shaped string in an
     # * exception message cannot reach the operator's terminal.
