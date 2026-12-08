@@ -17,8 +17,8 @@ _URL_CREDENTIALS_RE = re.compile(r"://(?:[^:@/\s]+)?:[^@/\s]+@")
 # * "token=...", "password: ...", or a quoted JSON field. Those shapes do not
 # * match a Telegram bot token and would otherwise reach the log channel.
 _SECRET_ASSIGNMENT_RE = re.compile(
-    r"(?i)\b(?P<key>token|password|passwd|secret|api[_-]?key|"
-    r"access[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret)\b"
+    r"(?i)(?<!\w)(?P<key>[\"']?(?:token|password|passwd|secret|api[_-]?key|"
+    r"access[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret)[\"']?)"
     r"(?P<sep>\s*[:=]\s*)"
     r"(?P<value>\"[^\"]*\"|'[^']*'|[^&\s,;#\"']+)"
 )

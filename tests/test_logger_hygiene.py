@@ -23,6 +23,7 @@ from tcbot.utils.logger import (
     set_text_scrubber,
     setup,
 )
+from tcbot.utils.redaction import redact_credential_shapes
 
 
 def test_setup_registers_one_loguru_sink() -> None:
@@ -162,6 +163,38 @@ def test_formatter_uses_the_registered_exact_value_scrubber(
         assert marker not in BotLogFormatter().format(record)
     finally:
         set_text_scrubber(previous)
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ('"token": "abc123"', "abc123"),
+        ("{'password': 'hunter2'}", "hunter2"),
+        ('api_key="sk-live-123"', "sk-live-123"),
+        ("?access_token=xyz&x=1", "xyz"),
+    ],
+)
+def test_quoted_key_credentials_are_redacted(text: str, secret: str) -> None:
+    """A quoted key (JSON or a Python repr) must not hide its value."""
+    out = redact_credential_shapes(text)
+    assert secret not in out
+    assert "[REDACTED]" in out
+
+
+def test_a_word_that_is_not_an_assignment_stays_readable() -> None:
+    """Redaction keys on a real ``key: value`` shape, not the bare word."""
+    assert redact_credential_shapes("the token expired") == "the token expired"
+    assert redact_credential_shapes("mytoken=abc") == "mytoken=abc"
+
+
+def test_warning_with_exc_info_stays_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """exc_info attaches a traceback; it must not promote the level."""
+    log = get_logger("test.logger.level")
+    with caplog.at_level(logging.WARNING, logger="test.logger.level"):
+        log.warning("task failed", exc_info=ValueError("boom"))
+    assert caplog.records[-1].levelno == logging.WARNING
 
 
 def test_formatter_redacts_credentials_in_the_traceback() -> None:

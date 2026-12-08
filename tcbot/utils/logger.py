@@ -342,8 +342,11 @@ class _LoguruShim:
             getattr(std_logger, level)(text, exc_info=exc_info)
             return
         bound = logger.bind(module=self._name)
+        # * exc_info only attaches the traceback. Promoting every level to
+        # * ERROR made a WARNING look like an incident and shipped it to the
+        # * ERROR-level report sink.
         if exc_info:
-            bound.opt(depth=2, exception=exc_info).error(text)
+            getattr(bound.opt(depth=2, exception=exc_info), level)(text)
         else:
             getattr(bound.opt(depth=2), level)(text)
 
