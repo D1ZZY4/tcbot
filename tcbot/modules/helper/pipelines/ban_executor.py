@@ -577,12 +577,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
                 "Ban DB write failed for target=%d with no prompt to ctx",
                 target_id,
             )
-        try:
-            await _groups_task
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.debug("Discarding pre-fetched groups after DB failure: %s", exc)
+        # * The finally above already retrieved (or cancelled) the prefetch.
+        # * Awaiting it again would re-raise its CancelledError as if this
+        # * handler had been cancelled.
         return
     if log_msg_id:
         try:
