@@ -62,6 +62,25 @@ def test_staff_access_survives_a_failed_owner_read(
     assert verdict is guards.StaffAccess.ALLOWED
 
 
+def test_staff_access_reports_a_failed_owner_read_as_a_lookup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed owner read must not be reported as a rank denial."""
+
+    async def _owner(_uid: int, **_kwargs: Any) -> bool:
+        raise RuntimeError("owner store down")
+
+    async def _role(_uid: int, **_kwargs: Any) -> str | None:
+        return None
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
+
+    assert verdict is guards.StaffAccess.LOOKUP_FAILED
+
+
 def test_staff_access_reports_a_double_lookup_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

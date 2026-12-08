@@ -121,6 +121,12 @@ async def staff_access(user_id: int | None, *, min_role: RoleName) -> StaffAcces
         log.warning("staff access role lookup failed for %d: %s", user_id, role_r)
         return StaffAccess.LOOKUP_FAILED
     if required_rank(min_role) > db.users_roles.role_rank(role_r):
+        # * An unreadable owner row is not a rank denial: the role read may be
+        # * correct while the owner store is down, so ask for a retry instead
+        # * of telling a legitimate operator they lack access.
+        if owner_failed:
+            log.warning("staff access owner lookup failed for %d: %s", user_id, owner_r)
+            return StaffAccess.LOOKUP_FAILED
         return StaffAccess.DENIED
     return StaffAccess.ALLOWED
 
