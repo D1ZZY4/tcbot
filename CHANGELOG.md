@@ -37,6 +37,8 @@ next start.
 
 ### Changed
 
+- **ASCII text measurement skips the grapheme walk** (`tcbot/utils/text.py`): display width and truncation take an ASCII fast path, where every character is one column, and keep the cluster-aware rule for wide, combining, or joined text. Behavior changes: none; the fast path reproduces the same widths, marker budget, and trailing-space trimming for ASCII.
+- **Grapheme measurement slices instead of rebuilding clusters** (`tcbot/utils/text.py`): cluster boundaries are tracked as indices into the source string, and the width scan collects the flag and emoji-presentation markers in the same pass. Behavior changes: none; every width and truncation result is unchanged.
 - **The rich payload builders are a public transport API** (`tcbot/modules/helper/rich/block.py`, `send_msg.py`, `reply_msg.py`, `edit_msg.py`, `docs/flows/transport.md`): `message_with_buttons`, `markup_has_buttons`, and `input_rich` lost their private prefix because three transports import them across module boundaries, and the transport guide now documents them plus the `media` argument of `reply_rich`. Behavior changes: none.
 - **The clear-all wait is a public cache constant** (`tcbot/database/cache/redis_io.py`, `twolevel.py`): the two-level cache read the private `_CLEAR_ALL_TIMEOUT_S` across module boundaries; it is now `CLEAR_ALL_TIMEOUT_S`. Behavior changes: none.
 - **The target-resolution timeout is a public constant** (`tcbot/modules/helper/extraction/resolve.py`, `refresh.py`): the live-identity refresh imported the private `_GET_CHAT_TIMEOUT` across module boundaries; it is now `GET_CHAT_TIMEOUT`. Behavior changes: none.

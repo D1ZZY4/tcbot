@@ -47,7 +47,7 @@ def _extends_previous(char: str) -> bool:
     )
 
 
-def _joins_next(cluster: list[str]) -> bool:
+def _joins_next(cluster: str) -> bool:
     """Return True when a zero-width joiner chains the next base.
 
     A joiner builds one glyph only between wide emoji bases. In plain text it
@@ -71,35 +71,43 @@ def _graphemes(text: str) -> Iterator[str]:
     regional indicators pair into one flag cluster. This is the subset of
     UAX #29 the preview renderer needs, without a dependency.
     """
-    cluster: list[str] = []
+    # * Slice boundaries instead of building and joining a list per cluster:
+    # * the yielded value is the same substring, with no list churn.
+    start = 0
     joined = False
-    for char in text:
+    for index, char in enumerate(text):
+        span = index - start
         pair = (
-            len(cluster) == 1
-            and _is_regional_indicator(cluster[0])
+            span == 1
+            and _is_regional_indicator(text[start])
             and _is_regional_indicator(char)
         )
-        if cluster and not joined and not pair and not _extends_previous(char):
-            yield "".join(cluster)
-            cluster = []
-        cluster.append(char)
-        joined = char == _ZWJ and _joins_next(cluster[:-1])
-    if cluster:
-        yield "".join(cluster)
+        if span and not joined and not pair and not _extends_previous(char):
+            yield text[start:index]
+            start = index
+        joined = char == _ZWJ and _joins_next(text[start:index])
+    if start < len(text):
+        yield text[start:]
 
 
 def _cluster_width(cluster: str) -> int:
     """Return the display width of one grapheme cluster."""
+    # * One pass collects the width and both whole-cluster markers: the
+    # * regional-indicator pair rule and the emoji-presentation rule.
     width = 0
+    regional = 0
+    wide_presentation = False
     for char in cluster:
+        if _is_regional_indicator(char):
+            regional += 1
+        if char in _WIDE_PRESENTATION:
+            wide_presentation = True
         if _extends_previous(char):
             continue
         width = max(width, 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1)
     # * Regional indicators have neutral width in the Unicode data, but a
     # * paired flag renders as one wide glyph.
-    if sum(_is_regional_indicator(char) for char in cluster) >= 2:
-        width = max(width, 2)
-    if any(char in _WIDE_PRESENTATION for char in cluster):
+    if regional >= 2 or wide_presentation:
         width = max(width, 2)
     return width
 
@@ -109,6 +117,11 @@ def esc(text: object) -> str:
     return html.escape(str(text), quote=True)
 
 
+def _slow_display_width(text: str) -> int:
+    """Return the display width of a non-ASCII string, cluster by cluster."""
+    return sum(_cluster_width(cluster) for cluster in _graphemes(text))
+
+
 def display_width(text: object) -> int:
     """Return the number of terminal columns ``text`` occupies.
 
@@ -116,8 +129,14 @@ def display_width(text: object) -> int:
     cluster counts once, so combining marks, variation selectors, and joined
     emoji add no width of their own. This is the width rule used for previews;
     a Telegram client still lays out a rich table itself.
+
+    ASCII is one column per character because it holds no wide, combining,
+    or zero-width member, so the common case skips the cluster walk.
     """
-    return sum(_cluster_width(cluster) for cluster in _graphemes(str(text)))
+    value = str(text)
+    if value.isascii():
+        return len(value)
+    return _slow_display_width(value)
 
 
 def truncate(text: object, limit: int, *, marker: str = "...") -> str:
@@ -134,6 +153,12 @@ def truncate(text: object, limit: int, *, marker: str = "...") -> str:
     if limit <= marker_width:
         return marker[:limit]
     budget = limit - marker_width
+    if value.isascii() and marker.isascii():
+        # * The cluster walk below reduces to slicing for ASCII: every
+        # * character is one column, and the kept prefix is rstripped.
+        if len(value) <= limit:
+            return value
+        return value[:budget].rstrip() + marker
     # * One bounded pass: widths accumulate only until the limit is exceeded,
     # * so a huge stored value costs O(limit) clusters, not a full scan.
     kept: list[str] = []
