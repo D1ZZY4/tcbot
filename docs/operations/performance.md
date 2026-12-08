@@ -124,10 +124,11 @@ with `asyncio.to_thread()`. Background refresh tasks are supervised by
 
 The project ships `py-spy` as a development dependency for profiling, and an
 optional `prometheus-client` endpoint at `/metrics`. Run
-`uv run python scripts/benchmark_hotpath.py` for an in-process baseline of the
-database-call boundary, the cache on hit and miss, and the bounded fan-out. It
-needs no external service; use the numbers as a relative baseline, not a latency
-promise. The `/health` response
+`uv run python -m benchmarks` for an in-process baseline of
+rich message composition, catalog rendering, the cache hit path, the bounded
+fan-out, and database admission. It needs no external service; use the numbers
+as a relative baseline, not a latency promise, and see
+[`benchmarks/README.md`](../../benchmarks/README.md) for the methodology. The `/health` response
 reports database, Redis, scheduler, polling, MTProto, and both the Telegram and
 PostgreSQL circuit states. Relevant counts in logs include enforcement attempt
 outcomes, member-cache drops, and rate-limit waits. Use these signals to decide

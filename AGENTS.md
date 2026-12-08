@@ -328,8 +328,8 @@ Current stack:
 ├── .github/                   CI workflows (lint, type-check, tests, runner)
 ├── i18n/                      Localized message catalogs (en-US source of truth)
 ├── tests/                     Automated checks (run with the dummy-env suite)
-├── benchmark/                 Benchmark sources and recorded results
-├── scripts/                   One-shot operator tools (migration checks, schema checks, hot-path benchmark)
+├── benchmarks/                Benchmark sources and recorded results
+├── scripts/                   One-shot operator tools (migration, schema, and export checks)
 ├── config.env.example        Environment variable template
 ├── alembic.ini               Alembic configuration
 ├── docker-compose.yml        Local bot + PostgreSQL + Redis compose setup
