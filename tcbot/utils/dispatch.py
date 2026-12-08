@@ -138,7 +138,13 @@ async def _run_pooled[T](
             try:
                 results[index] = await asyncio.shield(child)
             except asyncio.CancelledError as exc:
-                if child.done():
+                # * A done child is not proof that the slot cancelled itself:
+                # * the pool may be cancelled just after the child completed.
+                # * Only a worker that was not cancelled may treat it as data,
+                # * otherwise the swallowed cancellation lets the pool run the
+                # * rest of the workload during shutdown.
+                current = asyncio.current_task()
+                if child.done() and not (current is not None and current.cancelling()):
                     # * The slot itself was cancelled; its outcome is data.
                     results[index] = exc
                     continue

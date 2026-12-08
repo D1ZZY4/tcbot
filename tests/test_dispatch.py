@@ -361,6 +361,43 @@ def test_gather_bounded_closes_coroutines_that_never_started() -> None:
     ]
 
 
+def test_a_cancelled_pool_stops_instead_of_running_the_rest() -> None:
+    """A pool cancellation that races a slot completion still stops the pool.
+
+    The worker used to treat a done child as "the slot cancelled itself" even
+    when the worker itself was cancelled, swallowing the cancellation and
+    running every remaining coroutine during shutdown.
+    """
+
+    async def _main() -> None:
+        started = asyncio.Event()
+        gate = asyncio.Event()
+        ran: list[int] = []
+
+        async def _first() -> int:
+            started.set()
+            await gate.wait()
+            return 1
+
+        async def _second() -> int:
+            ran.append(2)
+            return 2
+
+        pool = asyncio.create_task(
+            gather_bounded([_first(), _second()], max_concurrent=1)
+        )
+        await started.wait()
+        # * Wake the child first, then cancel the pool: the child completes in
+        # * the same iteration the cancellation is delivered.
+        gate.set()
+        pool.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pool
+        assert ran == []
+
+    asyncio.run(_main())
+
+
 def test_gather_bounded_caps_concurrency() -> None:
     in_flight = 0
     peak = 0
