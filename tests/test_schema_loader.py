@@ -6,7 +6,36 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+
+from tcbot.database.schema import _schema_of
 from tcbot.database.schema.loader import split_statements
+
+
+class _FakeConnection:
+    """Minimal connection whose search path is scripted."""
+
+    def __init__(self, search_path: str) -> None:
+        self._search_path = search_path
+
+    def exec_driver_sql(self, _sql: str) -> object:
+        return SimpleNamespace(scalar=lambda: self._search_path)
+
+
+def test_the_configured_schema_is_read_from_the_first_search_path_entry() -> None:
+    assert _schema_of(_FakeConnection("public, pg_catalog")) == "public"  # type: ignore[arg-type]
+
+
+def test_an_unpinned_search_path_is_refused() -> None:
+    with pytest.raises(ValueError, match="does not pin a schema"):
+        _schema_of(_FakeConnection('"$user", public'))  # type: ignore[arg-type]
+
+
+def test_a_search_path_that_is_not_a_plain_identifier_is_refused() -> None:
+    with pytest.raises(ValueError, match="plain schema identifier"):
+        _schema_of(_FakeConnection("public; DROP TABLE x"))  # type: ignore[arg-type]
 
 
 def test_a_plain_script_splits_at_each_semicolon() -> None:

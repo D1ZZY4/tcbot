@@ -45,6 +45,9 @@ _TRIGGER_PATTERN = re.compile(
     r"CREATE TRIGGER\s+(\S+)\s+.*?\bON\s+(\S+)",
     re.IGNORECASE | re.DOTALL,
 )
+# * The schema name is interpolated into identifiers and string literals, so
+# * only the plain lowercase identifier shape the project supports is accepted.
+_SCHEMA_NAME_RE = re.compile(r"[a-z_][a-z0-9_]*\Z")
 
 __all__ = [
     "SCHEMA_FILES",
@@ -80,6 +83,14 @@ def _schema_of(connection: Connection) -> str:
         raise ValueError(
             f"Cannot apply the schema objects: search_path {raw!r} does not "
             "pin a schema first. Connect with -c search_path=<schema>."
+        )
+    # * The name is substituted unquoted into identifiers and literals. A
+    # * connection setting is operator-controlled, but the loader must not be
+    # * the one place that trusts it.
+    if not _SCHEMA_NAME_RE.fullmatch(first):
+        raise ValueError(
+            f"Cannot apply the schema objects: search_path entry {first!r} "
+            "is not a plain schema identifier."
         )
     return first
 
