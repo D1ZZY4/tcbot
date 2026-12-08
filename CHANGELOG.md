@@ -14,6 +14,7 @@ next start.
 
 ### Added
 
+- **A benchmark workspace outside the package** (`benchmark/`): benchmark sources and recorded results now have a home outside `tcbot/`, so they stay out of the runtime module budget and the container image. The README records the existing hot-path command.
 - **`/spy` lists the connected groups a user is in** (`tcbot/modules/spy.py`, `i18n/*/spy.toml`). Moderators and above get a live `get_chat_member` check across every connected group and the primary group, bounded by `fan_out`. A not-participant answer counts as absent, and any other refusal is counted as unchecked instead of absent. The reply opens with the user's current profile photo when it is visible to the bot. `reply_rich` accepts attached `media` for this.
 - **Panel titles use a dash separator** (`tcbot/modules/helper/rich/formats.py`). Every centered panel title now reads `Title - Community` instead of using a middle dot. Footers are unchanged.
 - **One rich-message transport for every user-facing surface** (`tcbot/modules/helper/rich/`): headings, paragraphs, quotes, tables, lists, links, mentions, buttons, media, slideshows, and forwards are built as `InputRichMessage` payloads and rendered by Telegram. There is no parse mode and no second message format.

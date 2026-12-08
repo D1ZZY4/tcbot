@@ -13,6 +13,7 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 ├── about/                  Bundled About source documents
 ├── i18n/                   TOML translation catalogs (en-US is the source)
 ├── tests/                  Pytest suite
+├── benchmark/              Benchmark sources and recorded results
 ├── scripts/                One-shot operator tools
 ├── .github/workflows/      CI and deployment workflows
 ├── .agents/rules/          Agent and contributor rules
