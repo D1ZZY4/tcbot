@@ -360,6 +360,14 @@ async def _should_remove(bot: Client, grp: GroupDoc, bot_id: int) -> bool:
         return (
             status in ("left", "banned") or getattr(member, "is_member", True) is False
         )
+    except TRANSPORT_TIMEOUT_ERRORS as exc:
+        # * A probe timeout is an expected transport stall, already settled
+        # * by fan_out against the circuit. Re-raise so it stays a failure,
+        # * but do not ship an Error Report with a traceback for it.
+        log.warning(
+            "Membership probe timed out for %d; keeping group: %s", chat_id, exc
+        )
+        raise
     except API_REFUSAL_ERRORS as exc:
         # * A bare API refusal is ambiguous, but these specific answers mean
         # * Telegram no longer has the bot in the chat. Keeping such a row
