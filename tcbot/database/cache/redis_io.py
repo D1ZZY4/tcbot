@@ -61,7 +61,7 @@ _redis_skipped: set[asyncio.Task[object]] = set()
 _DRAIN_TIMEOUT_S: float = 5.0
 # * Ceiling for one clear_all wait; the sweep keeps running past it so a
 # * dead-Redis backlog delays the caller briefly instead of stalling it.
-_CLEAR_ALL_TIMEOUT_S: float = 10.0
+CLEAR_ALL_TIMEOUT_S: float = 10.0
 # * Minimum tombstone lifetime. Markers keep at least this long and, for
 # * record writes, the full record TTL (see write_tombstone), so a lagged
 # * cross-process guarded writer cannot outlive the marker.

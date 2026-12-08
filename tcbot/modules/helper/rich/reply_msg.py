@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from tcbot.modules.helper.rich.block import _message_with_buttons, text_message
+from tcbot.modules.helper.rich.block import message_with_buttons, text_message
 from tcbot.modules.helper.rich.send_msg import deliver_rich
 from tcbot.utils.dispatch import is_edit_target_gone_error
 from tcbot.utils.logger import get_logger
@@ -28,7 +28,7 @@ async def reply_rich_result(
     disable_notification: bool | None = None,
 ) -> Message:
     """Rich reply that returns the sent message so flows can record its id."""
-    payload = _message_with_buttons(text_message(text), reply_markup)
+    payload = message_with_buttons(text_message(text), reply_markup)
     sent = await deliver_rich(
         payload,
         lambda rich: msg.reply_rich(
@@ -52,7 +52,7 @@ async def reply_rich(
     media: list[Any] | None = None,
 ) -> None:
     """Send a rich reply, logging a transport failure instead of raising."""
-    payload = _message_with_buttons(text_message(text), reply_markup)
+    payload = message_with_buttons(text_message(text), reply_markup)
     if media:
         payload["media"] = media
     try:

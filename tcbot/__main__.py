@@ -53,7 +53,7 @@ from tcbot.utils.errors.exceptions import (
     is_pool_timeout,
 )
 from tcbot.utils.errors.redaction import scrub_sentry_event, scrub_text
-from tcbot.utils.i18n import _ensure_loaded
+from tcbot.utils.i18n import ensure_loaded
 from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
@@ -433,7 +433,7 @@ async def init_shared_subsystems(client: Client) -> None:
     """Connect PostgreSQL/Redis, start MTProto, and attach the error reporter."""
     # * Catalog loading is synchronous file I/O; keep it off the event loop so
     # * startup latency does not stall the loop before polling begins.
-    await asyncio.to_thread(_ensure_loaded)
+    await asyncio.to_thread(ensure_loaded)
     log.info("Connecting to PostgreSQL...")
     await connect()
     log.info("Running parallel setup (owner seed, Redis, MTProto)...")

@@ -14,7 +14,7 @@ from pyrogram import Client
 
 from tcbot import database as db
 from tcbot.database.cache import user_mention_cache
-from tcbot.modules.helper.extraction.resolve import _GET_CHAT_TIMEOUT
+from tcbot.modules.helper.extraction.resolve import GET_CHAT_TIMEOUT
 from tcbot.utils.logger import get_logger
 from tcbot.utils.tasks import TaskTracker
 from tcbot.utils.time_and_date import to_utc, utc_now
@@ -77,7 +77,7 @@ async def _fetch_live_identity(
     # * Kurigram exposes it to bot sessions as get_users.
     try:
         user = await asyncio.wait_for(
-            bot.get_users(target_id), timeout=_GET_CHAT_TIMEOUT
+            bot.get_users(target_id), timeout=GET_CHAT_TIMEOUT
         )
     except asyncio.CancelledError:
         raise
@@ -112,7 +112,7 @@ async def _fetch_live_identity(
                 async with sem:
                     member = await asyncio.wait_for(
                         bot.get_chat_member(chat_id, target_id),
-                        timeout=_GET_CHAT_TIMEOUT,
+                        timeout=GET_CHAT_TIMEOUT,
                     )
             except asyncio.CancelledError:
                 raise

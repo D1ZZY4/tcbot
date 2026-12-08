@@ -13,8 +13,8 @@ from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import cfg
 from tcbot.modules.helper.rich.block import (
-    _markup_has_buttons,
-    _message_with_buttons,
+    markup_has_buttons,
+    message_with_buttons,
     text_message,
 )
 from tcbot.modules.helper.rich.button import buttons_from_markup
@@ -49,7 +49,7 @@ def _keyboard_must_clear(markup: object | None) -> bool:
     """
     return (
         markup is not None
-        and _markup_has_buttons(markup)
+        and markup_has_buttons(markup)
         and buttons_from_markup(markup) is None
     )
 
@@ -63,7 +63,7 @@ def _markup_extra(markup: object) -> dict[str, Any]:
     """
     if markup is _KEEP_MARKUP:
         return {}
-    if not _markup_has_buttons(markup) or _keyboard_must_clear(markup):
+    if not markup_has_buttons(markup) or _keyboard_must_clear(markup):
         return {"reply_markup": InlineKeyboardMarkup([])}
     return {}
 
@@ -78,16 +78,14 @@ async def edit_rich(
     clear_markup: bool = False,
 ) -> Message:
     """Edit a message through Kurigram's native rich-message transport."""
-    payload = _message_with_buttons(message, reply_markup)
+    payload = message_with_buttons(message, reply_markup)
     extra: dict[str, Any] = {}
     # * An explicit empty markup is the caller's request to remove the old
     # * keyboard, exactly like the safe-edit helpers. Omitting the argument
     # * keeps the current keyboard.
     if clear_markup or (
         reply_markup is not None
-        and (
-            not _markup_has_buttons(reply_markup) or _keyboard_must_clear(reply_markup)
-        )
+        and (not markup_has_buttons(reply_markup) or _keyboard_must_clear(reply_markup))
     ):
         extra["reply_markup"] = InlineKeyboardMarkup([])
     return await deliver_rich(
@@ -145,7 +143,7 @@ async def safe_edit(
     reply_markup: Any = _KEEP_MARKUP,
 ) -> None:
     """Edit a message as a rich message; swallow harmless not-modified errors."""
-    payload = _message_with_buttons(
+    payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)
@@ -172,7 +170,7 @@ async def safe_edit_cb(
     reply_markup: Any = _KEEP_MARKUP,
 ) -> bool:
     """Edit a callback-query message, returning whether the edit landed."""
-    payload = _message_with_buttons(
+    payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)
@@ -203,7 +201,7 @@ async def safe_edit_message(
     """Edit a message by chat/message ID, returning whether it landed."""
     if chat_id is None or message_id is None:
         return False
-    payload = _message_with_buttons(
+    payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
     extra = _markup_extra(reply_markup)

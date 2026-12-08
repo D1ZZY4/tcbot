@@ -112,7 +112,7 @@ def text_message(text: str) -> dict[str, Any]:
     return html_message(blocks(text, command_table=False))
 
 
-def _markup_has_buttons(reply_markup: Any | None) -> bool:
+def markup_has_buttons(reply_markup: Any | None) -> bool:
     """Return True when a supplied markup actually carries button rows."""
     rows = getattr(reply_markup, "inline_keyboard", None)
     if rows is None and isinstance(reply_markup, dict):
@@ -120,7 +120,7 @@ def _markup_has_buttons(reply_markup: Any | None) -> bool:
     return isinstance(rows, list) and any(isinstance(row, list) and row for row in rows)
 
 
-def _message_with_buttons(
+def message_with_buttons(
     message: dict[str, Any], reply_markup: Any | None
 ) -> dict[str, Any]:
     """Append rich button rows; never fall back to a native keyboard.
@@ -133,7 +133,7 @@ def _message_with_buttons(
     rows = buttons_from_markup(reply_markup)
     html_value = message.get("html")
     if not rows or not isinstance(html_value, str):
-        if rows is None and _markup_has_buttons(reply_markup):
+        if rows is None and markup_has_buttons(reply_markup):
             log.error("Rich keyboard conversion failed; sending without buttons")
         elif rows is not None:
             # * A blocks payload has no html string to append rows to. Dropping
@@ -147,7 +147,7 @@ def _message_with_buttons(
     return payload
 
 
-def _input_rich(message: dict[str, Any]) -> InputRichMessage:
+def input_rich(message: dict[str, Any]) -> InputRichMessage:
     """Convert an application rich payload into Kurigram's native payload."""
     kwargs: dict[str, Any] = {}
     if "html" in message:
@@ -349,5 +349,8 @@ __all__ = [
     "blocks_message",
     "degrade_mention_buttons",
     "html_message",
+    "input_rich",
+    "markup_has_buttons",
+    "message_with_buttons",
     "text_message",
 ]

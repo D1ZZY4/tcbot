@@ -22,7 +22,7 @@ log = get_logger(__name__)
 
 # * Telegram lookups are wrapped in wait_for so a stalled API call never blocks
 # * the user-facing reply. Per-call budget is the shared project-wide value.
-_GET_CHAT_TIMEOUT = TELEGRAM_LOOKUP_TIMEOUT
+GET_CHAT_TIMEOUT = TELEGRAM_LOOKUP_TIMEOUT
 
 
 def _is_private_chat(chat: object) -> bool:
@@ -67,7 +67,7 @@ def parse_user_id_token(token: str) -> int | None:
 async def _safe_get_chat(bot: Client, ident: str | int) -> Chat | None:
     """Call ``bot.get_chat`` with a bounded timeout; returns ``None`` on failure."""
     try:
-        return await asyncio.wait_for(bot.get_chat(ident), timeout=_GET_CHAT_TIMEOUT)
+        return await asyncio.wait_for(bot.get_chat(ident), timeout=GET_CHAT_TIMEOUT)
     except asyncio.CancelledError:
         raise
     except Exception as exc:

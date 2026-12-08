@@ -104,7 +104,7 @@ def load_catalog(root: Path | None = None) -> dict[str, dict[str, str]]:
     return loaded
 
 
-def _ensure_loaded() -> dict[str, dict[str, str]]:
+def ensure_loaded() -> dict[str, dict[str, str]]:
     """Return the process-wide catalog, loading it on first use."""
     global _catalog, _catalog_root
     if not _catalog:
@@ -119,7 +119,7 @@ def _ensure_loaded() -> dict[str, dict[str, str]]:
 
 def available_locales(catalog: dict[str, dict[str, str]] | None = None) -> list[str]:
     """Return sorted locale codes present in the catalog."""
-    data = catalog if catalog is not None else _ensure_loaded()
+    data = catalog if catalog is not None else ensure_loaded()
     return sorted(data)
 
 
@@ -148,7 +148,7 @@ def canonical_locale(locale: str | None) -> str | None:
     ``id``) so a later exact-match comparison against the catalog agrees with
     the renderer's own resolution.
     """
-    return _canonical_locale(locale, _ensure_loaded())
+    return _canonical_locale(locale, ensure_loaded())
 
 
 def is_known_locale(
@@ -161,13 +161,13 @@ def is_known_locale(
     """
     if not locale:
         return False
-    data = catalog if catalog is not None else _ensure_loaded()
+    data = catalog if catalog is not None else ensure_loaded()
     return _canonical_locale(locale, data) is not None
 
 
 def display_name(locale: str, catalog: dict[str, dict[str, str]] | None = None) -> str:
     """Return the human-readable name of ``locale`` for buttons and confirmations."""
-    data = catalog if catalog is not None else _ensure_loaded()
+    data = catalog if catalog is not None else ensure_loaded()
     canonical = _canonical_locale(locale, data)
     if canonical is None:
         return locale
@@ -310,7 +310,7 @@ def t(
     """
     if vargs:
         raise I18nError(f"i18n key {key!r} takes keyword placeholders only")
-    data = catalog if catalog is not None else _ensure_loaded()
+    data = catalog if catalog is not None else ensure_loaded()
     canonical = _canonical_locale(locale, data) or DEFAULT_LOCALE
     template = data.get(canonical, {}).get(key)
     if template is None:
@@ -345,7 +345,7 @@ def resolve_locale(
     :data:`DEFAULT_LOCALE` is the last. Unknown or absent values fall
     through to the next tier; resolution never raises.
     """
-    data = catalog if catalog is not None else _ensure_loaded()
+    data = catalog if catalog is not None else ensure_loaded()
     for candidate in (
         explicit,
         user_locale if chat_type == "private" else group_locale,

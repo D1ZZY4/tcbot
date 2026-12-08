@@ -19,7 +19,7 @@ and wraps the result with `html_message()`. Transports use it for sends, replies
 edits, and logs, so a notice keeps its paragraphs and lists. Structured markup
 that already carries a block tag is returned unchanged by `blocks()`.
 
-`_message_with_buttons(message, reply_markup)` converts the markup with
+`message_with_buttons(message, reply_markup)` converts the markup with
 `buttons_from_markup()` and, when rows exist and `message["html"]` is a string,
 appends the rows to the HTML with a newline. It returns the payload and drops
 any keyboard it cannot express as rich buttons, logging an ERROR. An empty
@@ -40,7 +40,7 @@ transport or a plain-text fallback.
 
 | Field | Set by | Meaning |
 |---|---|---|
-| `html` | `html_message`, `_message_with_buttons` | Newline-joined rich HTML, including any converted `<tg-button-row>` blocks. |
+| `html` | `html_message`, `message_with_buttons` | Newline-joined rich HTML, including any converted `<tg-button-row>` blocks. |
 | `is_rtl` | `html_message(rtl=True)` | Right-to-left layout hint. |
 | `skip_entity_detection` | `html_message(skip_entity_detection=True)` | Disable automatic entity detection. |
 | `media` | `html_message(..., media=[...])` | Embedded media referenced by `tg://photo|video|document|audio?id=` links. |
@@ -65,7 +65,7 @@ flowchart TD
 | Helper | Signature summary | Returns |
 |---|---|---|
 | `send_rich` | `send_rich(bot, chat_id, message, *, reply_markup=None, message_thread_id=None, disable_notification=None, reply_to_message_id=None)` | `Message` |
-| `reply_rich` | `reply_rich(msg, text, *, log_label="reply", reply_markup=None, disable_notification=None)` | `None` |
+| `reply_rich` | `reply_rich(msg, text, *, log_label="reply", reply_markup=None, disable_notification=None, media=None)` | `None` |
 | `html_message` | `html_message(*blocks, rtl=False, skip_entity_detection=False, media=None)` | payload dictionary; `media` is forwarded to `InputRichMessage` for embedded files |
 | `text_message` | `text_message(text)` | payload dictionary built from a rendered fragment converted by `blocks(text, command_table=False)` |
 | `blocks_message` | `blocks_message(blocks)` | payload dictionary |
@@ -148,7 +148,7 @@ flowchart TD
     ROW --> HTML[Embed rows in html]
 ```
 
-Before the button rows, `_message_with_buttons()` inserts a divider unless the
+Before the button rows, `message_with_buttons()` inserts a divider unless the
 HTML already ends with one, so the last content line never sits flush against
 the keyboard. That separator is added only when buttons are embedded.
 
@@ -167,7 +167,7 @@ and four chat-type flags, so normal keyboards ship as rich buttons.
 | Cell with an action that is not one of the mapped types | `button_from_cell()` returns `None`; whole keyboard is dropped. |
 | Cell with no action at all | Rendered as a disabled rich button. |
 | Unsupported Kurigram style value | Style is dropped to `None`; the button still converts. |
-| Payload has `blocks` rather than `html` | `_message_with_buttons()` does not embed; no buttons are attached. |
+| Payload has `blocks` rather than `html` | `message_with_buttons()` does not embed; no buttons are attached. |
 | No markup at all | No buttons in either representation. |
 
 A button is inline rich text, so it can also live inside a table cell:
@@ -292,9 +292,10 @@ Rich HTML escaping for button labels and attributes is `esc()` in
 per-item `ordered_item` labels, `checklist`, `details`), `rich/table.py`
 (`table`), and `rich/media.py` (`photo`, `video`, `document`, `slideshow`,
 `collage`).
-`rich/block.py` owns `html_message`, `blocks_message`, `text_message` and
+`rich/block.py` owns `html_message`, `blocks_message`, `text_message`,
 `blocks()`, which converts a rendered multiline fragment into rich block
-markup. Rich messages carry their own markup, so sends and edits must use the
+markup, and the payload helpers the transports share: `markup_has_buttons`,
+`message_with_buttons`, and `input_rich`. Rich messages carry their own markup, so sends and edits must use the
 rich helpers; a direct Kurigram send leaves the HTML tags visible to users.
 
 ## Audit logs and deep links

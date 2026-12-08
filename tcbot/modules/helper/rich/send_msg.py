@@ -13,9 +13,9 @@ from pyrogram.errors import ButtonUserInvalid, ButtonUserPrivacyRestricted
 from pyrogram.types import ReplyParameters
 
 from tcbot.modules.helper.rich.block import (
-    _input_rich,
-    _message_with_buttons,
     degrade_mention_buttons,
+    input_rich,
+    message_with_buttons,
     text_message,
 )
 from tcbot.utils.logger import get_logger
@@ -47,7 +47,7 @@ async def deliver_rich[T](
     """
     try:
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
-            return await call(_input_rich(payload))
+            return await call(input_rich(payload))
     except ButtonUserInvalid, ButtonUserPrivacyRestricted:
         degraded = degrade_mention_buttons(payload)
         if degraded is None:
@@ -57,7 +57,7 @@ async def deliver_rich[T](
             label,
         )
         async with asyncio.timeout(TELEGRAM_ACTION_TIMEOUT):
-            return await call(_input_rich(degraded))
+            return await call(input_rich(degraded))
 
 
 async def send_rich(
@@ -71,7 +71,7 @@ async def send_rich(
     reply_to_message_id: int | None = None,
 ) -> Message:
     """Send a rich message through Kurigram's native MTProto transport."""
-    payload = _message_with_buttons(message, reply_markup)
+    payload = message_with_buttons(message, reply_markup)
     sent = await deliver_rich(
         payload,
         lambda rich: bot.send_rich_message(
