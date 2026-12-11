@@ -46,16 +46,21 @@ async def assign_admin(
     except Exception:
         log.exception("assign_admin failed for target=%d", target_id)
         return False, t("admins.promote.save_fail", locale)
-    cleanup_results = await asyncio.gather(
+    # * The profile cleanup and the target locale read are independent, so
+    # * they settle together; a failed locale read keeps its old serial
+    # * behavior and propagates after the cleanup outcome is logged.
+    cleanup_r, locale_r = await asyncio.gather(
         db.users_cache.upsert_user(target_id, None, target_fname),
+        locale_for_user(target_id),
         return_exceptions=True,
     )
-    throw_if_cancelled(cleanup_results)
-    for result in cleanup_results:
-        if isinstance(result, BaseException):
-            log.warning("assign_admin cleanup failed for %d: %s", target_id, result)
+    throw_if_cancelled((cleanup_r, locale_r))
+    if isinstance(cleanup_r, BaseException):
+        log.warning("assign_admin cleanup failed for %d: %s", target_id, cleanup_r)
+    if isinstance(locale_r, BaseException):
+        raise locale_r
     log_text = promoted(target_id, target_fname, "admin", admin_id, admin_fname)
-    target_locale = await locale_for_user(target_id)
+    target_locale = locale_r
     results = await asyncio.gather(
         send_log(bot, log_text),
         send_text(
@@ -107,13 +112,22 @@ async def assign_subrole(
     except Exception:
         log.exception("assign_subrole failed for target=%d role=%s", target_id, role)
         return False, t("admins.promote.role_fail", locale)
-    try:
-        await db.users_cache.upsert_user(target_id, None, target_fname)
-    except Exception as exc:
-        log.warning("assign_subrole upsert failed for %d: %s", target_id, exc)
+    # * The profile cleanup and the target locale read are independent, so
+    # * they settle together; a failed locale read propagates after the
+    # * cleanup outcome is logged.
+    cleanup_r, locale_r = await asyncio.gather(
+        db.users_cache.upsert_user(target_id, None, target_fname),
+        locale_for_user(target_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((cleanup_r, locale_r))
+    if isinstance(cleanup_r, BaseException):
+        log.warning("assign_subrole upsert failed for %d: %s", target_id, cleanup_r)
+    if isinstance(locale_r, BaseException):
+        raise locale_r
     role_label = db.users_roles.role_label(role)
     log_text = promoted(target_id, target_fname, role, admin_id, admin_fname)
-    target_locale = await locale_for_user(target_id)
+    target_locale = locale_r
     results = await asyncio.gather(
         send_log(bot, log_text),
         send_text(

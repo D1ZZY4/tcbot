@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from pyrogram import ContinuePropagation, filters
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.modules.helper import decorators
 from tcbot.modules.helper.buttons import appeal_cancel_btn
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import (
@@ -32,6 +34,7 @@ from tcbot.modules.helper.rich.link import display as display_community_link
 from tcbot.modules.helper.rich.link import link, message_link
 from tcbot.modules.helper.rich.reply_msg import reply_rich, reply_rich_result
 from tcbot.modules.helper.scope import flow_scope
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import (
@@ -119,12 +122,26 @@ async def handle_group_appeal(
     text = msg.text.strip()
     if not starts_with_appeal_tag(text):
         return
-    locale = await locale_for_update(ctx)
-    try:
-        ban = await db.bans_db.get_active_ban(user.id)
-    except Exception:
-        log.exception("Appeal group lookup failed for user=%d", user.id)
+    # * Locale and the sender's active ban are independent reads.
+    locale_r, ban_r = await asyncio.gather(
+        locale_for_update(ctx),
+        db.bans_db.get_active_ban(user.id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, ban_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if isinstance(ban_r, BaseException):
+        log.error(
+            "Appeal group lookup failed for user=%d: %s",
+            user.id,
+            ban_r,
+            exc_info=ban_r,
+        )
         ban = None
+    else:
+        ban = ban_r
     bid = str(ban.get("ban_id", "")) if ban else ""
     if not ban or not bid:
         await reply_rich(
@@ -344,27 +361,45 @@ class AppealSubmitMixin(SubmitMessageMixin):
         if msg is None or user is None:
             return ConversationHandler.END
         uid = user.id
-        locale = await locale_for_update(ctx)
         chat_type = (
             getattr(ctx.effective_chat, "type", None) if ctx.effective_chat else None
         )
         if chat_type is None or getattr(chat_type, "value", chat_type) != "private":
             await reply_rich(
                 msg,
-                t("appeals.submit.not_private", locale, plain=True),
+                t(
+                    "appeals.submit.not_private",
+                    await locale_for_update(ctx),
+                    plain=True,
+                ),
                 log_label="Appeal not-private",
             )
             return ConversationHandler.END
-        try:
-            ban = await db.bans_db.get_ban(ban_id)
-        except Exception:
-            log.exception("Appeal _start: DB error fetching ban_id=%s", ban_id)
+        # * Locale and the ban read are independent; the not-private branch
+        # * above already returned without paying for the ban read.
+        locale_r, ban_r = await asyncio.gather(
+            locale_for_update(ctx),
+            db.bans_db.get_ban(ban_id),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, ban_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
+        if isinstance(ban_r, BaseException):
+            log.error(
+                "Appeal _start: DB error fetching ban_id=%s: %s",
+                ban_id,
+                ban_r,
+                exc_info=ban_r,
+            )
             with contextlib.suppress(Exception):
                 await reply_rich(
                     msg,
                     t("appeals.submit.invalid_link", locale, plain=True),
                 )
             return ConversationHandler.END
+        ban = ban_r
         if not ban or not ban.get("is_active"):
             await reply_rich(
                 msg,
@@ -583,8 +618,18 @@ def build_handler(
     cancel_callback: str,
 ) -> ConversationHandler:
     """Assemble the appeal ConversationHandler from bound step methods."""
+
+    # * Deep-link taps are reachable by any banned user with the link and
+    # * each entry pays ban reads, a possible stale-review write, and an
+    # * instruction send. Wrap the entry once, before both wirings, so the
+    # * entry point and the fallback share one bucket and parity with the
+    # * #appeal group entry's moderation tier.
+    @decorators.ratelimiter(decorators.THROTTLE_MODERATION)
+    async def _throttled_on_entry(ctx: Ctx) -> int | None:
+        return await on_entry(ctx)
+
     return ConversationHandler(
-        entry_points=[MessageHandler(entry_filter, on_entry)],
+        entry_points=[MessageHandler(entry_filter, _throttled_on_entry)],
         states={
             WAITING_APPEAL: [
                 CallbackQueryHandler(
@@ -602,7 +647,7 @@ def build_handler(
             ],
         },
         fallbacks=[
-            MessageHandler(entry_filter, on_entry),
+            MessageHandler(entry_filter, _throttled_on_entry),
             # * The deep-link entry stays here; other commands pass through so
             # * the user is not trapped in an appeal they want to leave.
             MessageHandler(

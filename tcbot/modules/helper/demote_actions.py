@@ -253,17 +253,58 @@ async def demote_before_enforcement(
     carry it. ``executor_id`` stays 0 for join enforcement, where no
     moderator triggered the action.
     """
-    try:
-        target_role = await db.users_roles.get_effective_role(target_id, fresh=True)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception(
-            "Pre-%s role lookup failed for target %d; proceeding anyway",
-            trigger,
-            target_id,
+    # * A moderator can be demoted or promoted in the window between the
+    # * caller's fresh rank check and this read. The helper may only remove a
+    # * role the acting executor still outranks; otherwise it leaves the role
+    # * untouched and the caller's post-demote gate refuses the enforcement.
+    # * System paths (join enforcement, the delivery worker, connect replay)
+    # * pass executor_id=0 and keep the Owner-only protection. When an
+    # * executor is present, its read is independent of the target read, so
+    # * both settle together instead of costing two serial round trips.
+    executor_role: str | None = None
+    if executor_id > 0:
+        target_r, executor_r = await asyncio.gather(
+            db.users_roles.get_effective_role(target_id, fresh=True),
+            db.users_roles.get_effective_role(executor_id, fresh=True),
+            return_exceptions=True,
         )
-        return None
+        throw_if_cancelled((target_r, executor_r))
+        if isinstance(target_r, BaseException):
+            log.error(
+                "Pre-%s role lookup failed for target %d; proceeding anyway",
+                trigger,
+                target_id,
+                exc_info=target_r,
+            )
+            return None
+        target_role = target_r
+        if isinstance(executor_r, BaseException):
+            log.error(
+                "Pre-%s executor role lookup failed for %d; refusing the demote",
+                trigger,
+                executor_id,
+                exc_info=executor_r,
+            )
+            # * Returning the target role below still needs the no-role and
+            # * owner short-circuits first, so keep the failure for there.
+            executor_role = None
+            executor_lookup_failed = True
+        else:
+            executor_role = executor_r
+            executor_lookup_failed = False
+    else:
+        executor_lookup_failed = False
+        try:
+            target_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception(
+                "Pre-%s role lookup failed for target %d; proceeding anyway",
+                trigger,
+                target_id,
+            )
+            return None
     if not target_role:
         return None
     if target_role == "owner":
@@ -276,25 +317,8 @@ async def demote_before_enforcement(
             target_id,
         )
         return target_role
-    # * A moderator can be demoted or promoted in the window between the
-    # * caller's fresh rank check and this read. The helper may only remove a
-    # * role the acting executor still outranks; otherwise it leaves the role
-    # * untouched and the caller's post-demote gate refuses the enforcement.
-    # * System paths (join enforcement, the delivery worker, connect replay)
-    # * pass executor_id=0 and keep the Owner-only protection.
     if executor_id > 0:
-        try:
-            executor_role = await db.users_roles.get_effective_role(
-                executor_id, fresh=True
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception(
-                "Pre-%s executor role lookup failed for %d; refusing the demote",
-                trigger,
-                executor_id,
-            )
+        if executor_lookup_failed:
             return target_role
         if not outranks(executor_role, target_role):
             log.warning(

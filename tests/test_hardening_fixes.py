@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -82,6 +83,23 @@ async def test_edit_via_reports_missing_message() -> None:
         catch_all=False,
         default_msg="x",
     )
+
+
+async def test_edit_via_propagates_cancellation_even_when_catching_all() -> None:
+    """A cancelled handler must not continue through the catch-all edit path."""
+
+    async def cancelled() -> None:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await _edit_via(
+            html_message("x"),
+            lambda _rich: cancelled(),
+            log_level="debug",
+            log_label=None,
+            catch_all=True,
+            default_msg="x",
+        )
 
 
 async def test_edit_via_recognizes_real_kurigram_refusals() -> None:

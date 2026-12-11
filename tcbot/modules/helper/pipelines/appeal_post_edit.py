@@ -52,6 +52,8 @@ async def report_delivery_failure(
     if orphan_review_id:
         try:
             await bot.delete_messages(appeal_chat, orphan_review_id)
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.debug("submit_appeal orphan APPEALS delete failed: %s", exc)
     if instruction_message_id and instruction_chat_id:
@@ -62,5 +64,7 @@ async def report_delivery_failure(
                 instruction_message_id,
                 t("appeals.submit.delivery_failed", locale, plain=True),
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.debug("submit_appeal delivery-failed reply failed: %s", exc)

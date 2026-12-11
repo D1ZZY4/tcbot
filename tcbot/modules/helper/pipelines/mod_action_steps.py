@@ -194,12 +194,16 @@ class _FlowBase:
                     return False
                 self._bind_prompt(scope, sent)
                 return True
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.debug("%s prompt edit failed: %s", self.action, exc)
         # * A gone prompt still deserves the step: send to its recorded chat
         # * instead of leaving the conversation waiting on invisible buttons.
         try:
             sent = await self._send_prompt(ctx, chat_id, text, markup)
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.debug("%s prompt reply fallback failed: %s", self.action, exc)
             return False
@@ -250,22 +254,19 @@ class _FlowBase:
         q = ctx.callback_query
         tap_user = ctx.effective_user
         tap_msg = ctx.effective_message
+        # * answer_ack swallows every non-cancellation failure itself, so
+        # * it is awaited bare: a wrapper here would only swallow
+        # * cancellation and let the flow continue during shutdown.
         if tap_user is None or tap_msg is None:
             if q is not None:
-                try:
-                    await answer_ack(q)
-                except Exception as exc:
-                    log.debug("%s recheck q.answer failed: %s", self.action, exc)
+                await answer_ack(q)
             return False
         if await guards.recheck_executor_rank(
             tap_msg, tap_user.id, min_role=self.min_role
         ):
             return True
         if q is not None:
-            try:
-                await answer_ack(q)
-            except Exception as exc:
-                log.debug("%s recheck q.answer failed: %s", self.action, exc)
+            await answer_ack(q)
         self._clear_scope(ctx)
         return False
 
@@ -277,22 +278,29 @@ class _FlowBase:
             await self._ignore_stale_callback(ctx)
             return None
         self._clear_scope(ctx)
-        locale = await locale_for_update(ctx)
-        results = await asyncio.gather(
+        # * Ack and locale settle together: the ack never needs the locale,
+        # * and the edit text does, so neither waits for the other.
+        ack_r, locale_r = await asyncio.gather(
             answer_ack(q),
-            safe_edit_cb(
-                q,
-                t("reason.cancel.body", locale, action=self.action, plain=True),
-                reply_markup=None,
-            ),
+            locale_for_update(ctx),
             return_exceptions=True,
         )
-        throw_if_cancelled(results)
-        if isinstance(results[1], BaseException):
+        throw_if_cancelled((ack_r, locale_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        try:
+            await safe_edit_cb(
+                q,
+                t("reason.cancel.body", locale_r, action=self.action, plain=True),
+                reply_markup=None,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
             log.debug(
                 "%s cancel edit failed (message may already be gone): %s",
                 self.action,
-                results[1],
+                exc,
             )
         return ConversationHandler.END
 
@@ -362,41 +370,36 @@ class _ProofStepMixin(_FlowBase):
         scope = flow_scope(ctx)
         if scope.get(self._step_key) != "proof":
             raise ContinuePropagation()
-        locale = await locale_for_update(ctx)
+        # * Emptiness is sync-known, so only the empty branch pays the
+        # * locale layer before its alert; every other branch acks first.
         msgs: list = scope.get(self._proof_msgs_key, [])
         if not msgs:
-            try:
-                await answer_alert(
-                    q,
-                    t(
-                        "proof.empty.body",
-                        locale,
-                        done=t("button.done", locale, plain=True),
-                        plain=True,
-                    ),
-                )
-            except Exception as exc:
-                log.debug("%s done-proof empty answer failed: %s", self.action, exc)
+            locale = await locale_for_update(ctx)
+            await answer_alert(
+                q,
+                t(
+                    "proof.empty.body",
+                    locale,
+                    done=t("button.done", locale, plain=True),
+                    plain=True,
+                ),
+            )
             return WAITING_PROOF
         if scope.get(self._exec_key):
-            try:
-                await answer_ack(q)
-            except Exception as exc:
-                log.debug("%s done-proof dup q.answer failed: %s", self.action, exc)
+            await answer_ack(q)
             return ConversationHandler.END
         # * Claim the execution slot before the first await. The flag is the
         # * only replay guard and two taps on the same button can be
         # * processed concurrently, so claiming it after the role recheck
         # * would let both taps through and the loser would run with an
-        # * empty target.
+        # * empty target. The ack follows the claim and precedes the
+        # * recheck: the recheck refusal still replies in chat, so no
+        # * feedback is lost by answering first.
         scope[self._exec_key] = True
+        await answer_ack(q)
         if not await self._recheck_tapper(ctx):
             scope.pop(self._exec_key, None)
             return ConversationHandler.END
-        try:
-            await answer_ack(q)
-        except Exception as exc:
-            log.debug("%s done-proof q.answer failed: %s", self.action, exc)
         try:
             await self.executor(ctx)
         except BaseException:
@@ -429,35 +432,26 @@ class _ProofStepMixin(_FlowBase):
         if scope.get(self._step_key) != "proof":
             raise ContinuePropagation()
         if scope.get(self._exec_key):
-            try:
-                await answer_ack(q)
-            except Exception as exc:
-                log.debug("%s skip-proof dup q.answer failed: %s", self.action, exc)
+            await answer_ack(q)
             return ConversationHandler.END
         # * Claim the execution slot before the first await, exactly like the
         # * Done button does, so a concurrent double tap cannot run the
         # * executor twice.
         scope[self._exec_key] = True
+        # * Answer before the recheck, exactly like Done: the claim above
+        # * already guards concurrent taps, and the recheck refusal still
+        # * replies in chat. Side effects begin only after both.
+        await answer_ack(q)
         if not await self._recheck_tapper(ctx):
             scope.pop(self._exec_key, None)
             return ConversationHandler.END
         try:
-            qa_result, exec_result = await asyncio.gather(
-                answer_ack(q),
-                self.executor(ctx),
-                return_exceptions=True,
-            )
-            throw_if_cancelled((qa_result, exec_result))
+            await self.executor(ctx)
         except BaseException:
             # * A cancelled Skip must not wedge the flow with its executing
             # * flag still set; clear the scope like the Done path does.
             self._clear_scope(ctx)
             raise
-        if isinstance(qa_result, BaseException):
-            log.debug("%s skip-proof q.answer failed: %s", self.action, qa_result)
-        if isinstance(exec_result, BaseException):
-            self._clear_scope(ctx)
-            raise exec_result
         if self.action == "warn":
             # * The warn executor answers with a separate reply; replace the
             # * prompt card so its Done/Skip buttons are not left live.
@@ -555,6 +549,10 @@ class _ReasonStepMixin(_FlowBase):
             return None
         if flow_scope(ctx).get(self._step_key) == "proof":
             raise ContinuePropagation()
+        # * Answer the tap before the rank re-read, like the Done and
+        # * Skip-proof taps: the recheck refusal still replies in chat,
+        # * and its own late ack is a no-op once this one landed.
+        await answer_ack(q)
         if not await self._recheck_tapper(ctx):
             return ConversationHandler.END
         scope = flow_scope(ctx)
@@ -570,9 +568,8 @@ class _ReasonStepMixin(_FlowBase):
             extra_info,
             locale,
         )
-        # * Answer the tap first; the shared proof step owns the one edit.
-        # * Editing here and again in _show_proof_prompt raced the same message.
-        await answer_ack(q)
+        # * The shared proof step owns the one edit. Editing here and
+        # * again in _show_proof_prompt raced the same message.
         return await self._after_reason(ctx, prompt_txt)
 
     async def _after_reason(self, ctx: Ctx, prompt_txt: str) -> int:

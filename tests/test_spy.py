@@ -130,3 +130,57 @@ def test_cmd_spy_renders_found_groups_and_unchecked_footer(
     assert "<code>-2</code>" in text
     assert "2 of 5" in text
     assert "<footer>1 group(s) could not be checked.</footer>" in text
+
+
+def test_cmd_spy_fetches_the_avatar_alongside_memberships(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Memberships wait on the avatar gate, so only concurrency completes."""
+    sent: list[str] = []
+    media: list[object] = []
+
+    async def _reply(_msg: object, text: str, **kwargs: object) -> None:
+        sent.append(text)
+        media.append(kwargs.get("media"))
+
+    async def _run() -> None:
+        gate = asyncio.Event()
+
+        async def _photo(_bot: object, _uid: int) -> object:
+            gate.set()
+            return "avatar"
+
+        async def _memberships(_bot: object, _uid: int) -> tuple[list[Any], int, int]:
+            await asyncio.wait_for(gate.wait(), timeout=2)
+            return ([{"chat_id": -1, "title": "Dev"}], 1, 0)
+
+        async def _access(_uid: object, **_kwargs: object) -> object:
+            return spy.StaffAccess.ALLOWED
+
+        async def _locale(_ctx: object) -> str:
+            return "en-US"
+
+        async def _target(*_args: object, **_kwargs: object) -> tuple[int, str]:
+            return 7, "Alice"
+
+        monkeypatch.setattr(spy, "reply_rich", _reply)
+        monkeypatch.setattr(spy.guards, "staff_access", _access)
+        monkeypatch.setattr(spy, "locale_for_update", _locale)
+        monkeypatch.setattr(spy.extraction, "extract_target", _target)
+        monkeypatch.setattr(spy, "memberships", _memberships)
+        monkeypatch.setattr(spy, "profile_photo", _photo)
+
+        ctx = SimpleNamespace(
+            effective_message=SimpleNamespace(text="/spy 7"),
+            effective_user=SimpleNamespace(id=1),
+            effective_chat=SimpleNamespace(id=1),
+            bot=None,
+            update_id=1,
+            callback_query=None,
+        )
+        await spy.cmd_spy(ctx)  # type: ignore[arg-type]
+
+    asyncio.run(_run())
+
+    assert media == [["avatar"]]
+    assert "1 of 1" in sent[0]

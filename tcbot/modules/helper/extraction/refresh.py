@@ -293,6 +293,8 @@ async def _refresh_identity(bot: Client, target_id: int) -> None:
     """Run :func:`sync_user_identity` and swallow failures at debug level."""
     try:
         await sync_user_identity(bot, target_id)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("background identity refresh failed for %d: %s", target_id, exc)
 

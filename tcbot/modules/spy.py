@@ -86,6 +86,8 @@ async def profile_photo(bot: Client, user_id: int) -> InputRichMessageMedia | No
                 data = await bot.download_media(chat_photo.big_file_id, in_memory=True)
                 if isinstance(data, BytesIO):
                     return InputRichMessageMedia(id="pp", media=InputMediaPhoto(data))
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("profile photo of %d unavailable: %s", user_id, exc)
     return None
@@ -120,10 +122,21 @@ async def cmd_spy(ctx: Ctx) -> None:
     msg = ctx.effective_message
     if msg is None:
         return
-    locale = await locale_for_update(ctx)
-
     user = ctx.effective_user
-    access = await guards.staff_access(user.id if user else None, min_role="moderator")
+    # * Locale and staff access read different stores independently, so
+    # * they settle together; failures keep propagating as before.
+    locale_r, access_r = await asyncio.gather(
+        locale_for_update(ctx),
+        guards.staff_access(user.id if user else None, min_role="moderator"),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, access_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    if isinstance(access_r, BaseException):
+        raise access_r
+    locale = locale_r
+    access = access_r
     if access is StaffAccess.DENIED:
         await reply_rich(msg, replies.refuse_rank_insufficient(locale, plain=True))
         return
@@ -138,8 +151,22 @@ async def cmd_spy(ctx: Ctx) -> None:
         await reply_rich(msg, replies.err_cannot_resolve(locale, plain=True))
         return
 
-    found, total, unchecked = await memberships(ctx.bot, target_id)
-    avatar = await profile_photo(ctx.bot, target_id)
+    # * The avatar depends only on the target, so it fetches alongside the
+    # * membership fan-out instead of after it.
+    memberships_r, avatar_r = await asyncio.gather(
+        memberships(ctx.bot, target_id),
+        profile_photo(ctx.bot, target_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((memberships_r, avatar_r))
+    if isinstance(memberships_r, BaseException):
+        raise memberships_r
+    found, total, unchecked = memberships_r
+    if isinstance(avatar_r, BaseException):
+        log.debug("profile photo of %d unavailable: %s", target_id, avatar_r)
+        avatar = None
+    else:
+        avatar = avatar_r
     user_ref = Safe(display_ref(target_id, target_name, locale=locale))
 
     text = photo("tg://photo?id=pp") if avatar else ""
@@ -148,7 +175,9 @@ async def cmd_spy(ctx: Ctx) -> None:
         t("spy.result.summary", locale, user=user_ref, found=len(found), total=total)
     )
     if found:
-        text += bullet_list([esc(g["title"]) or code(g["chat_id"]) for g in found])
+        text += bullet_list(
+            [esc(g["title"] or "") or code(g["chat_id"]) for g in found]
+        )
     else:
         text += paragraph(t("spy.result.none", locale))
     if unchecked:

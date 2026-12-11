@@ -121,6 +121,8 @@ async def _edit_via(
     try:
         await deliver_rich(payload, do_edit, label=log_label or "edit")
         return True
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         if is_edit_not_modified_error(exc):
             return True

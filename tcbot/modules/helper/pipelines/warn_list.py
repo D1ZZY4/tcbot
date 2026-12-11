@@ -15,6 +15,7 @@ from tcbot.modules.helper.context import Ctx, chat_id_of
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.reply_msg import reply_rich
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.text import truncate
@@ -39,28 +40,36 @@ async def execute_warnlist(
     if chat is None:
         return
     chat_id = chat_id_of(chat)
-    locale = await locale_for_update(ctx)
-    try:
-        # * Cap the numbered render: a pathological history must not
-        # * become an unbounded message. Total count stays honest via
-        # * the header; the list shows the 50 most recent.
-        warns = await db.warns_db.get_warns(
-            target_id, chat_id, newest_first=True, limit=50
+    # * Locale, history, and count are independent reads with inputs at
+    # * entry, so they settle in one layer. Precedence is preserved below:
+    # * a warns failure replies retry, a count failure falls back to the
+    # * fetched length. The render stays capped at the 50 most recent.
+    locale_r, warns_r, total_r = await asyncio.gather(
+        locale_for_update(ctx),
+        db.warns_db.get_warns(target_id, chat_id, newest_first=True, limit=50),
+        db.warns_db.warn_count(target_id, chat_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((locale_r, warns_r, total_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
+    if isinstance(warns_r, BaseException):
+        log.error(
+            "get_warns read failed for target=%d chat=%d: %s",
+            target_id,
+            chat_id,
+            warns_r,
+            exc_info=warns_r,
         )
-    except Exception:
-        log.exception("get_warns read failed for target=%d chat=%d", target_id, chat_id)
         await reply_rich(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_warnlist DB-fail",
         )
         return
-    try:
-        total = await db.warns_db.warn_count(target_id, chat_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        total = len(warns)
+    warns = warns_r
+    total = len(warns) if isinstance(total_r, BaseException) else total_r
     count = max(total, len(warns))
     if count == 0:
         await reply_rich(

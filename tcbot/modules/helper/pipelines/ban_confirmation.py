@@ -14,9 +14,6 @@ from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import ConversationHandler
 from tcbot.modules.helper.rich.edit_msg import answer_ack
 from tcbot.modules.helper.scope import callback_is_current, flow_scope
-from tcbot.utils.logger import get_logger
-
-log = get_logger(__name__)
 
 
 async def stale_ban_callback(ctx: Ctx) -> bool:
@@ -54,10 +51,9 @@ async def on_ban_update_continue(ctx: Ctx) -> int | None:
         for key in _ban_keys():
             scope.pop(key, None)
         return ConversationHandler.END
-    try:
-        await answer_ack(q)
-    except Exception as exc:
-        log.debug("Ban continue answer failed: %s", exc)
+    # * answer_ack swallows every non-cancellation failure itself; an
+    # * outer handler here would only swallow cancellation.
+    await answer_ack(q)
     tapper = ctx.effective_user
     if tapper is None or not await guards.recheck_executor_rank(
         msg, tapper.id, min_role="developer"

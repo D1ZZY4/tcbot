@@ -522,13 +522,16 @@ class RejectMixin:
         reviewer first, so rejecting follows the same executor-versus-target
         rule as approving and /tcunban.
         """
-        role_r, name_r = await asyncio.gather(
+        role_r, name_r, locale_r = await asyncio.gather(
             db.users_roles.get_effective_role(target_id, fresh=True),
             db.users_cache.get_first_name(target_id, str(target_id)),
+            locale_for_update(ctx),
             return_exceptions=True,
         )
-        throw_if_cancelled((role_r, name_r))
-        staff_locale = await locale_for_update(ctx)
+        throw_if_cancelled((role_r, name_r, locale_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        staff_locale = locale_r
         if isinstance(role_r, BaseException):
             log.warning(
                 "reject_appeal role lookup failed for user=%d: %s",
@@ -667,7 +670,6 @@ class AppealReviewMixin(AppealVerdictsMixin):
             except Exception as exc:
                 log.debug("Appeal decision answer failed with no user: %s", exc)
             return
-        locale = await locale_for_update(ctx)
         data = callback_text_of(q)
         if not data or not data.startswith(("appeal_approve_", "appeal_reject_")):
             try:
@@ -702,17 +704,29 @@ class AppealReviewMixin(AppealVerdictsMixin):
             log.warning("Appeal decision payload malformed: %r", data)
             try:
                 await answer_alert(
-                    q, t("appeals.review.stale_card", locale, plain=True)
+                    q,
+                    t(
+                        "appeals.review.stale_card",
+                        await locale_for_update(ctx),
+                        plain=True,
+                    ),
                 )
             except Exception as exc:
                 log.debug("Appeal malformed-payload answer failed: %s", exc)
             return
-        role_result, ban_result = await asyncio.gather(
+        # * Locale joins the role+ban gather: all three inputs are available
+        # * at entry, and the per-branch alert reservation below is preserved
+        # * because no answer is sent until the gather settles.
+        locale_r, role_result, ban_result = await asyncio.gather(
+            locale_for_update(ctx),
             db.users_roles.get_effective_role(admin.id, fresh=True),
             db.bans_db.get_ban(ban_id),
             return_exceptions=True,
         )
-        throw_if_cancelled((role_result, ban_result))
+        throw_if_cancelled((locale_r, role_result, ban_result))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
         # * The query is answered per branch, never up front: Telegram
         # * accepts one answer, so an early ack would swallow every alert
         # * below and leave a refused tapper with no feedback at all.
