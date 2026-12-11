@@ -276,9 +276,7 @@ class TwoLevelCache[T]:
         pattern = f"{self._namespace()}:{self._redis_prefix}:v2:*"
 
         def _close_window() -> None:
-            # * Close the window: reads that overlapped the sweep are
-            # * discarded by the second epoch bump, and anything they
-            # * already wrote into L1 is cleared here.
+            # * Second epoch bump discards reads that overlapped the sweep.
             self._mem.clear()
             self._sweep_depth = max(0, self._sweep_depth - 1)
             self._epoch += 1
@@ -288,6 +286,11 @@ class TwoLevelCache[T]:
             try:
                 live = await self._client()
                 if live is None:
+                    if cfg.redis_url:
+                        log.error(
+                            "Redis clear_all skipped for %s: no usable client",
+                            self._redis_prefix,
+                        )
                     return
                 cursor: int = 0
                 try:

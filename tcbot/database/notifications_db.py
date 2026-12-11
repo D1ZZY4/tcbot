@@ -14,7 +14,7 @@ from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot.database.base import moderation_notification_tasks
-from tcbot.database.engine import run_transaction
+from tcbot.database.engine import db_call, fetch_one, run_transaction
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
 
@@ -145,9 +145,10 @@ async def claim_due_tasks(
     died after its claim committed must not keep re-editing the card
     past the ceiling on every later tick.
     """
+    exhausted: list[dict[str, object]] = []
 
     async def _work(sess: AsyncSession) -> list[dict[str, object]]:
-        await sess.execute(
+        result = await sess.execute(
             text(
                 """
                 UPDATE moderation_notification_tasks
@@ -156,10 +157,12 @@ async def claim_due_tasks(
                        updated_at = now()
                  WHERE state = 'pending'
                    AND attempts >= :max_attempts
+                RETURNING id, action_id, chat_id, message_id
                 """
             ),
             {"max_attempts": max_attempts},
         )
+        exhausted.extend(dict(row) for row in result.mappings())
         result = await sess.execute(
             _CLAIM_DUE,
             {
@@ -170,7 +173,19 @@ async def claim_due_tasks(
         )
         return [dict(row) for row in result.mappings()]
 
-    return await run_transaction(_work)
+    claimed = await run_transaction(_work)
+    # * Log only after the transaction commits, so a rolled-back
+    # * terminalization never reports a failure that did not land.
+    for row in exhausted:
+        log.error(
+            "Review-card edit exhausted its attempt budget for action=%s "
+            "chat=%s message=%s (task %s)",
+            row.get("action_id"),
+            row.get("chat_id"),
+            row.get("message_id"),
+            row.get("id"),
+        )
+    return claimed
 
 
 async def release_claim(
@@ -206,15 +221,16 @@ async def release_claim(
 
 
 async def load_task_action(task_id: int) -> dict[str, object] | None:
-    """Return the decision a card-edit task belongs to."""
+    """Return the decision a card-edit task belongs to.
 
-    async def _work(sess: AsyncSession) -> dict[str, object] | None:
-        row = (
-            (await sess.execute(_TASK_ACTION, {"task_id": task_id})).mappings().first()
-        )
-        return dict(row) if row is not None else None
-
-    return await run_transaction(_work)
+    One statement has statement-level snapshot consistency, so the
+    autocommit read path applies: it keeps the gate, circuit, and timeout
+    accounting of ``db_call`` without paying for a write transaction and
+    its commit.
+    """
+    statement = _TASK_ACTION.bindparams(task_id=task_id)
+    row = await db_call(lambda: fetch_one(statement))
+    return dict(row) if row is not None else None
 
 
 async def complete_task(

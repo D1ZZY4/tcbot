@@ -590,3 +590,97 @@ def test_is_bot_user_returns_none_for_a_nameless_peer(
     monkeypatch.setattr(mtproto, "_client", fake)
 
     assert asyncio.run(mtproto.is_bot_user(42)) is None
+
+
+def test_start_claims_the_lease_for_an_already_connected_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connected client without this process's lease must claim it once."""
+    _with_creds(monkeypatch, 12345, "hash")
+    _stub_lease(monkeypatch)
+    fake = _FakeClient(connected=True)
+    monkeypatch.setattr(mtproto, "_client", fake)
+
+    async def _scenario() -> tuple[bool, bool, Any]:
+        assert await mtproto.start() is True
+        owner = mtproto._lease_owner
+        heartbeat = mtproto._heartbeat_task
+        assert await mtproto.start() is True
+        assert mtproto._heartbeat_task is heartbeat
+        if heartbeat is not None:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+        return owner is not None, heartbeat is not None, heartbeat
+
+    owned, had_heartbeat, heartbeat = asyncio.run(_scenario())
+
+    assert owned is True
+    assert had_heartbeat is True
+    assert heartbeat is not None and heartbeat.done()
+
+
+def test_start_refuses_an_already_connected_client_without_the_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A peer holding the lease refuses a second connected start."""
+    _with_creds(monkeypatch, 12345, "hash")
+
+    async def _claim_denied(self: object, owner: str, *, ttl_s: float) -> bool:
+        return False
+
+    monkeypatch.setattr(
+        "tcbot.database.mtproto_store.PostgresStorage.claim_owner", _claim_denied
+    )
+    monkeypatch.setattr(mtproto, "_client", _FakeClient(connected=True))
+
+    assert asyncio.run(mtproto.start()) is False
+    assert mtproto._lease_owner is None
+    assert mtproto._heartbeat_task is None
+
+
+def test_an_unexpected_heartbeat_failure_requests_fatal_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A heartbeat dying outside its handled refresh paths fences the client."""
+    _with_creds(monkeypatch, 12345, "hash")
+    monkeypatch.setattr(mtproto, "_fatal_event", None)
+    monkeypatch.setattr(mtproto, "_fatal_reason", None)
+    monkeypatch.setattr(mtproto, "_stopping", False)
+
+    async def _scenario() -> str:
+        async def _dies() -> None:
+            raise RuntimeError("heartbeat exploded")
+
+        task = asyncio.get_running_loop().create_task(_dies())
+        monkeypatch.setattr(mtproto, "_heartbeat_task", task)
+        task.add_done_callback(mtproto._heartbeat_done)
+        await asyncio.gather(task, return_exceptions=True)
+        return await asyncio.wait_for(mtproto.wait_for_fatal_shutdown(), timeout=1)
+
+    reason = asyncio.run(_scenario())
+
+    assert "heartbeat failed" in reason
+
+
+def test_a_heartbeat_failure_during_stop_is_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleanup-time heartbeat failure stays local to the teardown."""
+    _with_creds(monkeypatch, 12345, "hash")
+    monkeypatch.setattr(mtproto, "_fatal_event", None)
+    monkeypatch.setattr(mtproto, "_fatal_reason", None)
+    monkeypatch.setattr(mtproto, "_stopping", True)
+
+    async def _scenario() -> None:
+        async def _dies() -> None:
+            raise RuntimeError("heartbeat exploded")
+
+        task = asyncio.get_running_loop().create_task(_dies())
+        monkeypatch.setattr(mtproto, "_heartbeat_task", task)
+        task.add_done_callback(mtproto._heartbeat_done)
+        await asyncio.gather(task, return_exceptions=True)
+        await asyncio.sleep(0)
+
+    asyncio.run(_scenario())
+
+    assert mtproto._fatal_event is None

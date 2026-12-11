@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
-from tcbot.database.engine import db_call, fetch_value, run_returning
+from tcbot.database.engine import db_call, run_returning
 
 
 async def request_erasure(
@@ -33,14 +33,3 @@ async def request_erasure(
     )
     value = rows[0]["request_id"] if rows else None
     return int(value) if value is not None else 0
-
-
-async def has_pending_erasure(user_id: int) -> bool:
-    """Return True when the account has an erasure request still pending."""
-    statement = text(
-        "SELECT EXISTS ("
-        " SELECT 1 FROM telegram_user_erasures"
-        " WHERE user_id = :user_id AND status = 'pending'"
-        ")"
-    ).bindparams(user_id=user_id)
-    return bool(await db_call(lambda: fetch_value(statement)))

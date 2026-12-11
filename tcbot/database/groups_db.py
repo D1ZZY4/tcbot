@@ -99,7 +99,10 @@ async def get_group_titles(chat_ids: list[int]) -> dict[int, str]:
             )
         )
     )
-    return {int(d["chat_id"]): d.get("title") or str(d["chat_id"]) for d in rows}
+    # * A row with no title stays absent: callers render the localized
+    # * unknown-group label for a missing entry, so the numeric id must
+    # * never be presented as the group's name.
+    return {int(d["chat_id"]): title for d in rows if (title := d.get("title"))}
 
 
 async def is_connected(chat_id: int, *, fresh: bool = False) -> bool:

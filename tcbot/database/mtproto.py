@@ -165,8 +165,9 @@ def _worker_count() -> int:
 
     Kurigram's default is ``min(32, cpu_count + 4)`` workers. More workers
     help when many independent chats are active, but every worker can hold a
-    handler and a database connection. The application caps handler
-    concurrency at 64, so a larger count only adds idle tasks and threads.
+    handler and a database connection. The application processor caps
+    handler concurrency from the database pool (floored at eight, capped at
+    64), so a larger count only adds idle tasks and threads.
     """
     if cfg.kurigram_workers:
         return cfg.kurigram_workers
@@ -197,8 +198,9 @@ def client() -> Client:
         PostgresStorage,
     )
 
-    # * Transport retry policy stays at the library default on purpose and
-    # * is bounded by the application deadlines around every call: the
+    # * Transport retry policy is pinned to the library defaults explicitly
+    # * (Session.MAX_RETRIES / SLEEP_THRESHOLD in the installed version) and
+    # * bounded by the application deadlines around every call: the
     # * session resends the identical RPC object (same random_id for sends),
     # * and retry decisions after an uncertain outcome belong to the
     # * durable, idempotent paths, never to silent replays here.
@@ -209,8 +211,24 @@ def client() -> Client:
         bot_token=cfg.bot_token,
         storage_engine=PostgresStorage(cfg.mtproto_session),
         workers=_worker_count(),
+        retries=10,
+        sleep_threshold=10,
     )
     return _client
+
+
+def _ensure_heartbeat(
+    c: Client, store: PostgresStorage, owner: str, claimed_at: float
+) -> None:
+    """Start the lease heartbeat exactly once for a claimed client."""
+    global _heartbeat_task
+    if _heartbeat_task is None or _heartbeat_task.done():
+        task = asyncio.get_running_loop().create_task(
+            _heartbeat_lease(c, store, owner, claimed_at),
+            name="tcbot-mtproto-heartbeat",
+        )
+        _heartbeat_task = task
+        task.add_done_callback(_heartbeat_done)
 
 
 async def start() -> bool:
@@ -235,6 +253,38 @@ async def start() -> bool:
     c = client()
     if c.is_connected:
         await _verify_bot_identity(c)
+        # * A live heartbeat under an already-claimed lease means this
+        # * process owns the session; a second start stays idempotent.
+        if (
+            _lease_owner is not None
+            and _heartbeat_task is not None
+            and not _heartbeat_task.done()
+        ):
+            return True
+        # * Connected without this process's lease would share one auth
+        # * key with a peer; claim ownership (or refuse) before trusting it.
+        from tcbot.database.mtproto_store import (  # noqa: PLC0415 (same as client())
+            PostgresStorage,
+        )
+
+        owner = _instance_id()
+        store = PostgresStorage(cfg.mtproto_session)
+        try:
+            claimed = await store.claim_owner(owner, ttl_s=_LEASE_TTL_S)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("MTProto owner-lease claim failed; startup will abort")
+            return False
+        if not claimed:
+            log.warning(
+                "MTProto owner lease held by another live instance; startup will "
+                "abort. Stop the duplicate instance if this one should own the "
+                "session."
+            )
+            return False
+        _lease_owner = owner
+        _ensure_heartbeat(c, store, owner, monotonic())
         return True
     from tcbot.database.mtproto_store import (  # noqa: PLC0415 (same as client())
         PostgresStorage,
@@ -323,13 +373,7 @@ async def start() -> bool:
         "MTProto connected (bot session, id=%s).",
         getattr(me, "id", "?"),
     )
-    if _heartbeat_task is None or _heartbeat_task.done():
-        task = asyncio.get_running_loop().create_task(
-            _heartbeat_lease(c, store, owner, claimed_at),
-            name="tcbot-mtproto-heartbeat",
-        )
-        _heartbeat_task = task
-        task.add_done_callback(_heartbeat_done)
+    _ensure_heartbeat(c, store, owner, claimed_at)
     return True
 
 
@@ -343,6 +387,11 @@ def _heartbeat_done(task: asyncio.Task[None]) -> None:
     exc = task.exception()
     if exc is not None:
         log.error("MTProto lease heartbeat task failed: %s", exc, exc_info=exc)
+        # * An unexpected heartbeat death while the client should be running
+        # * loses lease ownership silently; fence through the same fatal
+        # * signal a lost lease uses instead of polling on unowned.
+        if not _stopping:
+            request_fatal_shutdown(f"the MTProto lease heartbeat failed: {exc!r}")
 
 
 async def _release_lease_quietly(store: PostgresStorage, owner: str) -> None:
