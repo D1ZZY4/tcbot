@@ -35,6 +35,8 @@ def _stub_shutdown_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(identity_refresh, "identity_refresh_tasks", no_drain)
     monkeypatch.setattr(connect_common, "harvest_tasks", no_drain)
     monkeypatch.setattr(main_mod, "drain_proof_sessions", _noop)
+    monkeypatch.setattr(main_mod, "drain_enforcement_releases", _noop)
+    monkeypatch.setattr(main_mod, "drain_review_card_releases", _noop)
     monkeypatch.setattr(error_reporter, "drain_pending", _noop)
     monkeypatch.setattr(main_mod, "_member_cache_tasks", no_drain)
     monkeypatch.setattr(main_mod, "_startup_tasks", no_drain)
@@ -177,3 +179,31 @@ def test_remaining_drains_run_after_an_early_cancellation(
         "redis",
         "database",
     ]
+
+
+def test_claim_release_drains_run_before_the_database_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Detached worker claim releases drain while the database is still open."""
+    _stub_shutdown_steps(monkeypatch)
+    reached: list[str] = []
+
+    async def _track(name: str) -> None:
+        reached.append(name)
+
+    async def _enforcement_releases() -> None:
+        await _track("enforcement-releases")
+
+    async def _review_releases() -> None:
+        await _track("review-releases")
+
+    async def _close_database() -> None:
+        await _track("database")
+
+    monkeypatch.setattr(main_mod, "drain_enforcement_releases", _enforcement_releases)
+    monkeypatch.setattr(main_mod, "drain_review_card_releases", _review_releases)
+    monkeypatch.setattr(main_mod, "close_database", _close_database)
+
+    asyncio.run(main_mod._shutdown_subsystems())
+
+    assert reached == ["enforcement-releases", "review-releases", "database"]
