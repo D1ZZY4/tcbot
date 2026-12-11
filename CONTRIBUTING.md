@@ -152,11 +152,15 @@ Run the checks relevant to the change. For most code changes:
 ```bash
 uv run ruff format --check .
 uv run ruff check .
-uv run pyright .
+uv run pyright
+uv run python scripts/check_file_size.py
 uv run python -m compileall -q tcbot
 uv run python -c "import tcbot"
 git diff --check
 ```
+
+The pre-commit hooks auto-fix lint and formatting locally; the commands
+above are check-only and match CI.
 
 When your change touches behavior and the test suite is available, also run:
 

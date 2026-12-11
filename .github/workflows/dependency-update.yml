@@ -5,23 +5,26 @@ on:
     - cron: "0 4 * * 1"  # Weekly Monday 04:00 UTC
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-  models: read
-
 jobs:
   update-dependencies:
     name: Update dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      models: read
 
     concurrency:
       group: dependency-update
       cancel-in-progress: true
 
     steps:
+      # * Do not persist the write token in local git config for every
+      # * step; the Create PR step authenticates git explicitly instead.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -145,6 +148,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
 
           git checkout -b "$BRANCH"
           git add uv.lock
@@ -178,16 +182,16 @@ jobs:
               --head "$BRANCH"
           }
 
-          if create_pr; then
+          # * Prefer BOT_PAT when configured: a PR opened with
+          # * github.token does not trigger further workflow runs, so
+          # * the lint, test, and CodeQL checks would never report on
+          # * it. github.token is only the fallback for repositories
+          # * without the PAT secret.
+          if [ -n "${BOT_PAT:-}" ] && GH_TOKEN="$BOT_PAT" create_pr; then
             exit 0
           fi
 
-          # * github.token cannot create PRs when the repository toggle
-          # * ("Allow GitHub Actions to create and approve pull requests")
-          # * is off. Retry once with BOT_PAT, the personal token the
-          # * runner already documents as recommended for self-chaining.
-          if [ -n "${BOT_PAT:-}" ] && GH_TOKEN="$BOT_PAT" create_pr; then
-            echo "::notice::PR created with the BOT_PAT fallback. Enable the workflow-permissions toggle so github.token works next time."
+          if create_pr; then
             exit 0
           fi
 

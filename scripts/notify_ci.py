@@ -30,15 +30,35 @@ from tcbot.modules.helper.rich.send_msg import send_rich  # noqa: E402
 load_dotenv(find_dotenv("config.env") or find_dotenv(".env"))
 
 
-async def _notify() -> None:
-    """Send one rich status message to the configured owner."""
+async def _notify() -> int:
+    """Send one rich status message to the configured owner.
+
+    Returns 0 when the notice was sent or deliberately skipped because
+    credentials are absent (fork runs), and 1 when credentials exist but
+    sending failed, so a broken secret cannot hide behind a green step.
+    """
     token = os.getenv("BOT_TOKEN", "")
     owner = os.getenv("OWNER_ID", "")
     api_id = os.getenv("API_ID", "")
     api_hash = os.getenv("API_HASH", "")
     run_url = os.getenv("CI_RUN_URL", "")
     if not all((token, owner, api_id, api_hash)) or token.startswith("test:"):
-        return
+        missing = [
+            name
+            for name, value in (
+                ("BOT_TOKEN", token),
+                ("OWNER_ID", owner),
+                ("API_ID", api_id),
+                ("API_HASH", api_hash),
+            )
+            if not value
+        ]
+        if missing:
+            print(
+                f"::warning::CI notification skipped; missing {', '.join(missing)}",
+                file=sys.stderr,
+            )
+        return 0
     try:
         receiver = int(owner)
         payload = html_message(
@@ -60,7 +80,9 @@ async def _notify() -> None:
         # * Never print the token or the raw exception text: either can carry
         # * a credential-bearing URL from the transport.
         print(f"CI notification failed: {type(exc).__name__}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(_notify())
+    raise SystemExit(asyncio.run(_notify()))

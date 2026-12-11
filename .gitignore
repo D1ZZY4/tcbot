@@ -41,6 +41,7 @@ coverage.json
 # Tool caches
 .cache/
 .ruff_cache/
+.benchmarks/
 
 # Build outputs
 dist/

@@ -49,7 +49,16 @@ jobs:
         run: uv run ruff check .
 
       - name: Check file-size budget
-        run: uv run python -c "import pathlib, sys; over = [(len(p.read_text().splitlines()), str(p)) for p in pathlib.Path('tcbot').rglob('*.py') if '__pycache__' not in str(p) and len(p.read_text().splitlines()) > 1000]; print('\n'.join(f'{n} {p}' for n, p in over) or 'file-size budget OK'); sys.exit(1 if over else 0)"
+        run: uv run python scripts/check_file_size.py
 
       - name: Import check
         run: uv run python -c "import tcbot; print('import OK')"
+
+      # * The benchmark workspace is outside the runtime package and the
+      # * default test path, so smoke-import it here: a rename in the rich,
+      # * cache, or dispatch helpers must fail this gate, not the next
+      # * manual benchmark run. Measurements stay manual-only.
+      - name: Benchmarks import and collect check
+        run: |
+          uv run python -c "import benchmarks.hot_paths, benchmarks.micro, benchmarks.profiles; print('benchmarks import OK')"
+          uv run pytest benchmarks --collect-only -q -p no:cacheprovider

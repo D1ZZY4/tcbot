@@ -113,6 +113,9 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Unwarn and reset-warns live in `warn_manage.py`** (`tcbot/modules/helper/pipelines/warn_manage.py`, `tcbot/modules/helper/pipelines/warn_executor.py`, `tcbot/modules/warns.py`): the two management executors moved out of the warn executor, which keeps filing and the threshold ban. Behavior changes: none; both refusal gates, including the repeat gate immediately before the clear, are preserved.
 - **The container starts the bot's interpreter directly** (`Dockerfile`): the image command no longer goes through `uv run`, so container stop signals reach Python without an intermediary process and container starts skip an environment re-sync. Behavior changes: none observable beyond a faster, directly signalled start.
 - **The Compose healthchecks inherit the image definition** (`docker-compose.yml`): the bot service override with its shorter start period is gone, so the Dockerfile `HEALTHCHECK` is the single healthcheck definition again. Behavior changes: none for healthy instances; the startup grace is the image's own period.
+- **Dependency pull requests prefer the PAT token** (`.github/workflows/dependency-update.yml`): the workflow created its PR with `github.token` first, and GitHub does not start workflow runs for pull requests opened with that token, so the PR's own lint, test, and CodeQL checks never reported. `BOT_PAT` is now tried first and `github.token` is the fallback. Behavior changes: dependency PRs receive their CI verdicts when the PAT secret is configured.
+- **Dependabot tracks only the workflow pins** (`.github/dependabot.yml`): the `uv` ecosystem entry is removed because the weekly dependency workflow already upgrades the lockfile with full validation, so one producer owns dependency updates.
+- **The module-size budget has its own checker** (`scripts/check_file_size.py`): the lint workflow's inline scan is now a standalone script shared with local validation, enforcing the same 1000-line budget over `tcbot/**/*.py`.
 
 ### Fixed
 
@@ -393,6 +396,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **A connected MTProto client claims its lease at start** (`tcbot/database/mtproto.py`): calling `start()` on an already-connected client now claims the owner lease or refuses instead of running unleased, a heartbeat that dies unexpectedly fences the client through the fatal-shutdown path, and the client pins its retry budget explicitly.
 - **A `clear_all` that cannot reach Redis is an error** (`tcbot/database/cache/twolevel.py`): when Redis is configured but no usable client exists, the sweep now logs an error instead of returning silently, so a revocation that cannot reach the shared cache is visible in the logs.
 - **Exhausted review-card edits are logged after the claim lands** (`tcbot/database/notifications_db.py`): rows terminalized for exhausting their attempt budget are collected inside the transaction and logged per row after commit, so a rolled-back terminalization cannot log failures that never landed.
+- **A failed CI notice is a failed step** (`scripts/notify_ci.py`): the notifier now exits non-zero when credentials exist but sending fails, instead of reporting success for an undelivered notice. Missing credentials still skip deliberately.
 
 ### Removed
 
