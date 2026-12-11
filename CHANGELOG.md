@@ -117,6 +117,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Dependency pull requests prefer the PAT token** (`.github/workflows/dependency-update.yml`): the workflow created its PR with `github.token` first, and GitHub does not start workflow runs for pull requests opened with that token, so the PR's own lint, test, and CodeQL checks never reported. `BOT_PAT` is now tried first and `github.token` is the fallback. Behavior changes: dependency PRs receive their CI verdicts when the PAT secret is configured.
 - **Dependabot tracks only the workflow pins** (`.github/dependabot.yml`): the `uv` ecosystem entry is removed because the weekly dependency workflow already upgrades the lockfile with full validation, so one producer owns dependency updates.
 - **The module-size budget has its own checker** (`scripts/check_file_size.py`): the lint workflow's inline scan is now a standalone script shared with local validation, enforcing the same 1000-line budget over `tcbot/**/*.py`.
+- **Workflow checkouts do not persist credentials** (`.github/workflows/dependency-update.yml`, `.github/workflows/run-bot.yml`, `.github/workflows/docker-build.yml`): `persist-credentials: false` keeps the checkout token out of the workspace, and the dependency workflow authenticates git explicitly before pushing its pull request.
 
 ### Fixed
 
@@ -401,6 +402,8 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Exhausted review-card edits are logged after the claim lands** (`tcbot/database/notifications_db.py`): rows terminalized for exhausting their attempt budget are collected inside the transaction and logged per row after commit, so a rolled-back terminalization cannot log failures that never landed.
 - **A failed CI notice is a failed step** (`scripts/notify_ci.py`): the notifier now exits non-zero when credentials exist but sending fails, instead of reporting success for an undelivered notice. Missing credentials still skip deliberately.
 - **Locust counts degraded verdicts as answered** (`benchmarks/locustfile.py`, `benchmarks/profiles.py`): the isolated benchmark health server now serves threaded like production, and HTTP 503 health verdicts count as answered requests instead of load-test failures.
+- **The runner log artifact masks federation identifiers** (`scripts/scrub_log.py`): the scrubber masked credential values but left the Owner id and configured chat destinations in the public log artifact. Exact configured identifier values, including chat/thread composites and list parts, are now masked with the same longest-first rule as secrets. Behavior changes: scrubbed logs no longer enumerate the federation's chats or Owner.
+- **The runner handover dispatches its own ref** (`.github/workflows/run-bot.yml`): the successor run is dispatched to the ref that started the current run instead of a hardcoded `main`.
 
 ### Removed
 
