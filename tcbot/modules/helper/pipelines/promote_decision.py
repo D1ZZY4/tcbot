@@ -277,15 +277,32 @@ async def execute_promo_decision(ctx: Ctx) -> None:
         if not await _still_owner(q, locale, admin.id):
             return
         # * Resolve first and atomically: only the winner may mutate the UI.
+        # * The claim re-checks ownership under the transfer lock, mirroring
+        # * approve, so a transfer landing after the pre-check cannot leave
+        # * a just-demoted reviewer terminally rejecting the request.
         try:
-            resolved = await db.queues_db.resolve(request_id, "rejected", admin.id)
+            resolved = await db.queues_db.resolve_and_reject(request_id, admin.id)
         except Exception:
             log.exception("resolve(rejected) failed for request %s", request_id)
             # * A failed write leaves the request pending; keep the card.
             await answer_alert(q, t("admins.decision.reject_fail", locale, plain=True))
             return
         if not resolved:
-            # * Another tapper already settled the request; close the card.
+            # * False covers a concurrent decision and lost ownership. Only
+            # * the first closes the card; the second keeps it live.
+            still_pending = False
+            try:
+                current = await db.queues_db.get_request_by_id(request_id)
+            except Exception as exc:
+                log.warning(
+                    "promo_reject post-check read failed for %s: %s", request_id, exc
+                )
+                current = None
+            if current is not None:
+                still_pending = current.get("status") == "pending"
+            if still_pending:
+                await answer_alert(q, replies.perm_owner_only(locale, plain=True))
+                return
             await answer_ack(q)
             await cb_error_edit(
                 q,

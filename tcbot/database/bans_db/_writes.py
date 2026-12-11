@@ -10,7 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import msgspec
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from tcbot import cfg
@@ -20,6 +20,7 @@ from tcbot.database.base import (
     moderation_appeals,
     moderation_messages,
 )
+from tcbot.database.connection_options import advisory_scope
 from tcbot.database.documents import BanDoc
 from tcbot.database.engine import (
     constraint_name,
@@ -156,6 +157,23 @@ async def _supersede_active_mute(
     )
 
 
+async def _lock_mute_writer(sess: AsyncSession, target_id: int) -> None:
+    """Serialize ban creation with the mute writer on ``mute:{target}``.
+
+    ``record_mute`` holds this advisory lock across its ban check and its
+    insert, and ban creation holds it across the ban insert and the mute
+    supersede below. Without the shared lock two READ COMMITTED writers
+    cannot see each other's uncommitted row: the supersede updates zero
+    mutes, the mute ban check sees no ban, and both decisions commit
+    active side by side. Lock order matches the mute writer (mute lock
+    first, then the case lock inside ``open_case``), so no cycle forms.
+    """
+    await sess.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
+        {"scope": advisory_scope(cfg.db_schema, f"mute:{target_id}")},
+    )
+
+
 async def create_ban(
     target_id: int,
     reason: str,
@@ -204,6 +222,7 @@ async def create_ban(
     now = utc_now()
 
     async def _work(sess: AsyncSession) -> dict[str, Any] | None:
+        await _lock_mute_writer(sess, target_id)
         case_id = await _open_case(
             sess, target_id, admin_id, reason, requires_evidence=requires_evidence
         )
@@ -378,6 +397,7 @@ async def update_ban(
     external_ref = make_ban_id()
 
     async def _work(sess: AsyncSession) -> dict[str, Any] | None:
+        await _lock_mute_writer(sess, target_id)
         case_id = await _open_case(
             sess, target_id, admin_id, reason, requires_evidence=True
         )

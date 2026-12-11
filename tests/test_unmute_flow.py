@@ -60,6 +60,7 @@ def _install(
     monkeypatch: pytest.MonkeyPatch,
     *,
     mute: Any = "default",
+    ban: Any = "default",
     groups: Any = "default",
     revoke: Any = "default",
     report: dict[str, Any] | None = None,
@@ -82,8 +83,12 @@ def _install(
             return {"user_id": user_id}
         return mute
 
-    async def _no_active_ban(_user_id: int) -> None:
-        return None
+    async def _get_active_ban(user_id: int) -> Any:
+        if isinstance(ban, BaseException):
+            raise ban
+        if ban == "default":
+            return None
+        return ban
 
     async def _active_groups() -> Any:
         if isinstance(groups, BaseException):
@@ -121,7 +126,7 @@ def _install(
         SimpleNamespace(main_group=-1, exec_group=-2, logs=(-3, None)),
     )
     monkeypatch.setattr(db.mutes_db, "get_active_mute", _get_active_mute)
-    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_active_ban)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _get_active_ban)
     monkeypatch.setattr(db.mutes_db, "revoke_mute_and_queue_unmute", _revoke)
     monkeypatch.setattr(db.groups_db, "active_groups", _active_groups)
     monkeypatch.setattr(mute_executor, "deliver_queued_run", _deliver)
@@ -346,3 +351,34 @@ def test_a_failed_inline_delivery_stays_queued(
     assert calls["reports"] == [7]
     assert len(msg.replies) == 1
     assert "queued" in msg.replies[0]
+
+
+def test_a_ban_read_failure_replies_retry_without_revoking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _install(
+        monkeypatch,
+        ban=RuntimeError("ban store down"),
+        groups=[{"chat_id": 5, "title": "G"}],
+    )
+    msg, bot = _FakeMsg(), _FakeBot()
+    asyncio.run(mute_executor.execute_unmute(_ctx(bot, msg), 42, "T"))
+    assert calls["revoke"] == []
+    assert calls["deliver"] == []
+    assert msg.replies == [_retry()]
+
+
+def test_simultaneous_read_failures_keep_the_mute_failure_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _install(
+        monkeypatch,
+        mute=RuntimeError("mute store down"),
+        ban=RuntimeError("ban store down"),
+        groups=RuntimeError("groups down"),
+    )
+    msg, bot = _FakeMsg(), _FakeBot()
+    asyncio.run(mute_executor.execute_unmute(_ctx(bot, msg), 42, "T"))
+    assert calls["revoke"] == []
+    assert calls["deliver"] == []
+    assert msg.replies == [_retry()]

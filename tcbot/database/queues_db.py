@@ -355,11 +355,51 @@ async def cancel_pending_for_user(user_id: int, resolved_by: int) -> int:
     )
 
 
+async def resolve_and_reject(request_id: str, resolved_by: int) -> bool:
+    """Claim a pending request as rejected under the ownership lock.
+
+    Mirror of :func:`resolve_and_grant_admin` for the reject side: the
+    ownership re-check happens inside the same transaction that claims
+    the request, so a reviewer demoted by a transfer that lands after
+    the callback pre-check cannot terminally reject the request. The
+    caller disambiguates a ``False`` result (lost ownership keeps the
+    request pending; an already-resolved request does not) by re-reading
+    the row, exactly as the approve path does.
+    """
+
+    async def _work(sess: AsyncSession) -> bool:
+        await lock_owner_transfer(sess)
+        if not await owner_holds(sess, resolved_by):
+            return False
+        result = cast(
+            "CursorResult[Any]",
+            await sess.execute(
+                promotion_requests.update()
+                .where(
+                    promotion_requests.c.request_id == request_id,
+                    promotion_requests.c.status == "pending",
+                    _pending_in_force(),
+                )
+                .values(
+                    status="rejected",
+                    resolved_at=func.now(),
+                    resolved_by_user_id=resolved_by,
+                )
+            ),
+        )
+        return result.rowcount == 1
+
+    return await run_transaction(_work)
+
+
 async def resolve(request_id: str, status: RequestStatus, resolved_by: int) -> bool:
     """Mark a pending promotion request as resolved.
 
     The ``pending`` filter makes the claim atomic: concurrent decisions on
     the same request resolve exactly once, and late taps get ``False``.
+    Production decisions go through :func:`resolve_and_grant_admin` and
+    :func:`resolve_and_reject`, which re-check ownership under the
+    transfer lock; this primitive remains for tests and seeding.
     """
     # ! Only terminal states may be stored: an arbitrary string here would
     # ! break the pending filters every other helper relies on.

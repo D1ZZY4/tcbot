@@ -446,6 +446,45 @@ async def execute_warn(
                     log_label="Warn threshold rank-refusal before ban",
                 )
                 return
+            # * Verify the threshold demote landed before filing, mirroring
+            # * ban and mute: a surviving role beside an automated ban has
+            # * no rejoin-repair path, because a banned user cannot rejoin.
+            # * A failed verify read keeps best-effort semantics; a
+            # * successful read that still finds a role refuses the ban.
+            try:
+                live_role = await db.users_roles.get_effective_role(
+                    target_id, fresh=True
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.warning(
+                    "Warn threshold demote verify read failed for target=%d; "
+                    "proceeding best-effort",
+                    target_id,
+                )
+                live_role = None
+            if live_role:
+                log.warning(
+                    "Warn threshold ban refused: target=%d still holds role %s "
+                    "after the demote gate",
+                    target_id,
+                    live_role,
+                )
+                await reply_rich(
+                    msg,
+                    t(
+                        "warnings.exempt.failed",
+                        locale,
+                        user=Safe(
+                            identity.display_ref(target_id, target_name, locale=locale)
+                        ),
+                        role=live_role,
+                    ),
+                    log_label="Warn threshold demote verify refusal",
+                    reply_markup=proof_btn,
+                )
+                return
             try:
                 # * The threshold ban is taken by the bot, not by a
                 # * moderator, so it is an automated decision: the proof

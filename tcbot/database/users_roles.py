@@ -9,10 +9,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 
+from tcbot import cfg
 from tcbot.database.base import (
     moderation_actions,
     permission_definitions,
@@ -23,6 +24,7 @@ from tcbot.database.base import (
 )
 from tcbot.database.cache import effective_role_cache, owner_id_cache
 from tcbot.database.cache.singletons import _OWNER_KEY
+from tcbot.database.connection_options import advisory_scope
 from tcbot.database.documents import AdminDoc, RoleRefDoc
 from tcbot.database.engine import (
     db_call,
@@ -590,6 +592,17 @@ async def _assign_role_in_session(
     # * The assignment references both accounts. A target the member
     # * cache has never seen must not fail the promotion on a foreign key.
     await ensure_users(sess, user_id, assigned_by)
+    # ! CRITICAL: serialize with ban creation on the same per-user case
+    # * lock moderation_db.open_case takes (case:{user}), then re-read the
+    # * active ban under it below. Without the shared lock a ban committing
+    # * between that read and the assignment insert (or the insert and the
+    # * caller commit) leaves a banned user holding federation rank; the
+    # * database trigger re-check narrows that window but cannot close it
+    # * under READ COMMITTED.
+    await sess.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
+        {"scope": advisory_scope(cfg.db_schema, f"case:{user_id}")},
+    )
     # ! CRITICAL: the banned-target gate is a read in the caller, so a ban
     # ! that commits after that read could otherwise grant rank to a banned
     # ! user. Re-read the active community ban inside the same transaction

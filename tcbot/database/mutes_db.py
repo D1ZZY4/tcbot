@@ -44,6 +44,11 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
+
+class ActiveBanPresent(Exception):
+    """Raised when a mute would be recorded over an active community ban."""
+
+
 # ──────────────────────────── Tables ────────────────────────────── #
 # * The surrogate primary key stays out of the returned documents: the
 # * helpers expose the community fields, not the storage identity.
@@ -112,11 +117,51 @@ async def record_mute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
             {"scope": advisory_scope(cfg.db_schema, f"mute:{user_id}")},
         )
+
+        async def _active_ban_id() -> int | None:
+            """Return the in-force community ban id, or None."""
+            ban_row = (
+                (
+                    await sess.execute(
+                        select(moderation_actions.c.id)
+                        .where(
+                            moderation_actions.c.target_user_id == user_id,
+                            moderation_actions.c.action_type == "ban",
+                            moderation_actions.c.scope_type == "community",
+                            moderation_actions.c.status == "active",
+                            (moderation_actions.c.expires_at.is_(None))
+                            | (moderation_actions.c.expires_at > func.now()),
+                        )
+                        .with_for_update()
+                        .limit(1)
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            return int(ban_row["id"]) if ban_row is not None else None
+
+        # * The ban wins inside this transaction, not only at the executor's
+        # * late read: a ban committing in that window must not leave active
+        # * ban and mute rows coexisting. The first check runs before the
+        # * active mute row is locked below, so lock order cannot cycle with
+        # * a ban writer superseding this mute.
+        if await _active_ban_id() is not None:
+            raise ActiveBanPresent(user_id)
         # * Read the clock after the lock and hold the active row: an
         # * unmute may have revoked it while this writer waited, and the
         # * trigger would reject a supersession of a no-longer-active row.
         now = utc_now()
         case_id = await _open_case(sess, user_id, admin_id, reason)
+        # ! CRITICAL: re-check under the case lock _open_case just took.
+        # * Ban creation serializes on the same case:{user} advisory lock
+        # * before inserting its decision and superseding any active mute,
+        # * so a ban that committed while this writer waited at _open_case
+        # * is visible to this second read. The first read alone is stale
+        # * exactly in that window and would file an active mute beside the
+        # * active ban. Raising here rolls the just-opened case back too.
+        if await _active_ban_id() is not None:
+            raise ActiveBanPresent(user_id)
         upload_id = None
         if proof_items and destination_chat_id:
             upload_id = await moderation_db.archive_proof(

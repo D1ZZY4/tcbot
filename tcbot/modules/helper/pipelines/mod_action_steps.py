@@ -212,11 +212,14 @@ class _FlowBase:
 
     async def _show_proof_prompt(self, ctx: Ctx, prompt_txt: str) -> int:
         """Render the proof prompt and enter the proof state."""
-        flow_scope(ctx)[self._step_key] = "proof"
         locale = await locale_for_update(ctx)
         if not await self._edit_prompt(ctx, prompt_txt, self.proof.keyboard(locale)):
             self._clear_scope(ctx)
             return ConversationHandler.END
+        # * Mark the stage only after the prompt landed: marking it first
+        # * wedged the flow in proof (no Done button on the still-shown
+        # * reason prompt) when cancellation hit during the edit.
+        flow_scope(ctx)[self._step_key] = "proof"
         return WAITING_PROOF
 
     def _callback_is_live(self, ctx: Ctx) -> bool:

@@ -103,26 +103,35 @@ async def execute_kick(
     # * window must not be actioned by a moderator who no longer outranks
     # * them. The check runs before the audit row and the proof upload so
     # * a refused kick leaves no record and no orphan proof behind.
-    refusal = await guards.enforcement_refusal(
-        admin_id,
-        target_id,
-        min_role="moderator",
-        action="Kick",
-        locale=locale,
+    # * The rank refusal and the cross-state reads are independent pure
+    # * reads; settle them in one layer and reapply refusal-first precedence.
+    refusal_r, cross_r = await asyncio.gather(
+        guards.enforcement_refusal(
+            admin_id,
+            target_id,
+            min_role="moderator",
+            action="Kick",
+            locale=locale,
+        ),
+        _active_restriction_refusal(target_id, target_name, locale),
+        return_exceptions=True,
     )
-    if refusal is not None:
+    throw_if_cancelled((refusal_r, cross_r))
+    if isinstance(refusal_r, BaseException):
+        raise refusal_r
+    if isinstance(cross_r, BaseException):
+        raise cross_r
+    if refusal_r is not None:
         await reply_rich(
             msg,
-            refusal,
+            refusal_r,
             log_label="execute_kick rank-refusal",
         )
         return
-
-    cross_refusal = await _active_restriction_refusal(target_id, target_name, locale)
-    if cross_refusal is not None:
+    if cross_r is not None:
         await reply_rich(
             msg,
-            cross_refusal,
+            cross_r,
             log_label="execute_kick cross-state refusal",
         )
         return
@@ -248,6 +257,49 @@ async def execute_kick(
                     ),
                 ),
                 log_label="Kick Owner protection",
+            )
+            return
+        # * Verify the demote landed before touching Telegram, mirroring
+        # * ban and mute: a merely kicked staff holder who rejoins clean
+        # * gets no join-time repair, so a surviving role would keep
+        # * federation rank until a manual demote. A failed verify read
+        # * keeps the documented best-effort semantics; a successful read
+        # * that still finds a role refuses and fails the audit row.
+        try:
+            live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning(
+                "Kick demote verify read failed for target=%d; proceeding best-effort",
+                target_id,
+            )
+            live_role = None
+        if live_role:
+            log.warning(
+                "Kick refused: target=%d still holds role %s after the demote gate",
+                target_id,
+                live_role,
+            )
+            try:
+                await db.kicks_db.mark_kick_failed(kick_action_id)
+            except Exception:
+                log.exception(
+                    "Kick status ctx failed on demote verify refusal for action=%s",
+                    kick_action_id,
+                )
+            await reply_rich(
+                msg,
+                t(
+                    "identity.refuse.kick.owner",
+                    locale,
+                    line=Safe(
+                        identity.display_ref(target_id, target_name, locale=locale)
+                    ),
+                )
+                if live_role == "owner"
+                else replies.err_db_retry(locale, plain=True),
+                log_label="Kick demote verify refusal",
             )
             return
         # * The demote gate awaits a fresh role read, a role write, a log send
@@ -487,17 +539,37 @@ async def execute_kick(
             # * like a timeout, so treat it as landed and unban defensively.
             ban_landed = True
         if kick_action_id is not None and not kick_delivered:
-            try:
-                await db.kicks_db.mark_kick_failed(kick_action_id)
-            except Exception:
-                log.exception(
-                    "Kick status ctx failed during cancellation for action=%s",
-                    kick_action_id,
-                )
             # * A cancellation after the ban landed but before the unban is
             # * the one case with no in-place repair: mark failed, then queue
             # * the durable reconcile run before the cancellation propagates.
-            await _queue_unban_repair()
+            # * Shield the pair: a second cancellation during those writes
+            # * must not lose the only durable record that the ban landed.
+            async def _repair_after_cancel() -> None:
+                try:
+                    await db.kicks_db.mark_kick_failed(kick_action_id)
+                except Exception:
+                    log.exception(
+                        "Kick status ctx failed during cancellation for action=%s",
+                        kick_action_id,
+                    )
+                await _queue_unban_repair()
+
+            repair_task = asyncio.ensure_future(_repair_after_cancel())
+            while not repair_task.done():
+                try:
+                    await asyncio.shield(repair_task)
+                except asyncio.CancelledError:
+                    if repair_task.done():
+                        break
+            if not repair_task.cancelled():
+                repair_exc = repair_task.exception()
+                if repair_exc is not None:
+                    # * No exc_info here: this log runs inside the outer
+                    # * cancellation handler, so logging.exception would
+                    # * attach the cancellation traceback instead of the
+                    # * repair failure. The mark and queue steps already
+                    # * log their own failures with tracebacks.
+                    log.warning("Kick cancellation repair failed: %s", repair_exc)
         raise
     except Exception as exc:
         # * An unaddressable target or lost right is an expected outcome.

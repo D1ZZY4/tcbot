@@ -131,7 +131,7 @@ queue.
 | Owner target | Refused on approve: rewriting an Owner assignment as Admin would leave the federation ownerless |
 | Ban guard | `banned_target_refusal()` on approve; a request filed before a ban must not grant rank |
 | Bot guard | `bot_grant_refusal(..., "admin", ...)` on approve; a proven bot or an indeterminate verdict alerts and leaves the request `pending` |
-| Claim and grant | `queues_db.resolve_and_grant_admin()` claims the request and grants Admin in one transaction, so a concurrent tap cannot win a claim without the role. Reject uses `queues_db.resolve()` to claim before editing the card. |
+| Claim and grant | `queues_db.resolve_and_grant_admin()` claims the request and grants Admin in one transaction, so a concurrent tap cannot win a claim without the role. Reject uses `queues_db.resolve_and_reject()`, which re-checks ownership under the transfer lock before claiming the request as rejected. |
 | Acknowledge | `answer_ack()` after the decision is reached but before the notification fan-out, so the spinner stops exactly once |
 
 A failed grant rolls the claim back, leaving the request pending for another

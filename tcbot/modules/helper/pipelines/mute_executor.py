@@ -89,11 +89,22 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
     # * channels.editBanned replaces the participant's complete rights. A
     # * mute sent while a ban is active would clear the ban in Telegram while
     # * the database still records it. A ban is the stronger decision; refuse
-    # * the mute until the ban is lifted.
-    try:
-        active_ban = await db.bans_db.get_active_ban(target_id)
-    except Exception:
-        log.exception("execute_mute active-ban read failed for target=%d", target_id)
+    # * the mute until the ban is lifted. The ban read and the group list are
+    # * independent, so they settle together; failure precedence below
+    # * matches the previous sequential order.
+    ban_r, groups_r = await asyncio.gather(
+        db.bans_db.get_active_ban(target_id),
+        db.groups_db.active_groups(),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((ban_r, groups_r))
+    if isinstance(ban_r, BaseException):
+        log.error(
+            "execute_mute active-ban read failed for target=%d: %s",
+            target_id,
+            ban_r,
+            exc_info=ban_r,
+        )
         await safe_edit_message(
             bot,
             prompt_chat,
@@ -104,7 +115,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
-    if active_ban is not None:
+    if ban_r is not None:
         await safe_edit_message(
             bot,
             prompt_chat,
@@ -119,10 +130,13 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
-    try:
-        groups = await db.groups_db.active_groups()
-    except Exception:
-        log.exception("execute_mute: active_groups failed for target=%d", target_id)
+    if isinstance(groups_r, BaseException):
+        log.error(
+            "execute_mute: active_groups failed for target=%d: %s",
+            target_id,
+            groups_r,
+            exc_info=groups_r,
+        )
         await safe_edit_message(
             bot,
             prompt_chat,
@@ -137,6 +151,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
+    groups = groups_r
     groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,))
     proof_upload: ProofUpload | None = None
     if proof_msgs:
@@ -195,6 +210,44 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             reply_markup=None,
             log_level="debug",
             log_label="Mute Owner protection",
+            catch_all=True,
+        )
+        return
+    # * Verify the demote landed before the decision is written, mirroring
+    # * the ban executor: a role surviving beside a fresh mute would need a
+    # * manual demote. A failed verify read keeps the documented
+    # * best-effort demote semantics; a successful read that still finds a
+    # * role refuses.
+    try:
+        live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.warning(
+            "Mute demote verify read failed for target=%d; proceeding best-effort",
+            target_id,
+        )
+        live_role = None
+    if live_role:
+        log.warning(
+            "Mute refused: target=%d still holds role %s after the demote gate",
+            target_id,
+            live_role,
+        )
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            t(
+                "identity.refuse.mute.owner",
+                locale,
+                line=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
+            )
+            if live_role == "owner"
+            else replies.err_db_retry(locale, plain=True),
+            reply_markup=None,
+            log_level="debug",
+            log_label="Mute demote verify refusal",
             catch_all=True,
         )
         return
@@ -290,6 +343,24 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         )
     except asyncio.CancelledError:
         raise
+    except db.mutes_db.ActiveBanPresent:
+        # * A ban landed after the late read; the transaction refused the
+        # * mute write, so no decision exists to clean up.
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            t(
+                "muting.note.banned",
+                locale,
+                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
+            ),
+            reply_markup=None,
+            log_level="debug",
+            log_label="execute_mute in-transaction banned-target",
+            catch_all=True,
+        )
+        return
     except Exception as exc:
         record_r = exc
     if record_r is not None:
@@ -478,16 +549,32 @@ async def execute_unmute(
             log_label="execute_unmute rank-refusal",
         )
         return
-    try:
-        active_mute = await db.mutes_db.get_active_mute(target_id)
-    except Exception:
-        log.exception("get_active_mute failed for target=%d", target_id)
+    # * The mute, ban, and group-list reads are independent, so they settle
+    # * together; precedence below matches the previous sequential order.
+    # * The group list is still fetched before revoking: if it cannot be
+    # * loaded we abort with the mute record intact so a retry re-drives
+    # * the full scope instead of losing the record to an empty target set.
+    mute_r, ban_r, groups_r = await asyncio.gather(
+        db.mutes_db.get_active_mute(target_id),
+        db.bans_db.get_active_ban(target_id),
+        db.groups_db.active_groups(),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((mute_r, ban_r, groups_r))
+    if isinstance(mute_r, BaseException):
+        log.error(
+            "get_active_mute failed for target=%d: %s",
+            target_id,
+            mute_r,
+            exc_info=mute_r,
+        )
         await reply_rich(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute DB-fail",
         )
         return
+    active_mute = mute_r
     if active_mute is None:
         await reply_rich(
             msg,
@@ -502,17 +589,20 @@ async def execute_unmute(
     # * An unmute clears the participant's complete banned rights in
     # * Telegram. If a federation ban is active, lifting the mute would also
     # * lift the ban while the database still records it. The ban wins.
-    try:
-        active_ban = await db.bans_db.get_active_ban(target_id)
-    except Exception:
-        log.exception("get_active_ban failed for target=%d", target_id)
+    if isinstance(ban_r, BaseException):
+        log.error(
+            "get_active_ban failed for target=%d: %s",
+            target_id,
+            ban_r,
+            exc_info=ban_r,
+        )
         await reply_rich(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute ban-read-fail",
         )
         return
-    if active_ban is not None:
+    if ban_r is not None:
         await reply_rich(
             msg,
             t(
@@ -523,19 +613,20 @@ async def execute_unmute(
             log_label="execute_unmute banned-target",
         )
         return
-    # * Fetch the group list before revoking: if it cannot be loaded we
-    # * must abort with the mute record intact so a retry re-drives the
-    # * full scope instead of losing the record to an empty target set.
-    try:
-        groups = await db.groups_db.active_groups()
-    except Exception:
-        log.exception("active_groups failed during unmute of %d", target_id)
+    if isinstance(groups_r, BaseException):
+        log.error(
+            "active_groups failed during unmute of %d: %s",
+            target_id,
+            groups_r,
+            exc_info=groups_r,
+        )
         await reply_rich(
             msg,
             replies.err_db_retry(locale, plain=True),
             log_label="execute_unmute groups-fail",
         )
         return
+    groups = groups_r
     groups = db.groups_db.with_primary_groups(groups, (cfg.main_group,))
     chat_ids = [
         int(grp.get("chat_id", 0)) for grp in groups if int(grp.get("chat_id", 0) or 0)
