@@ -17,7 +17,7 @@ from tcbot import database as db
 from tcbot.database import users_cache
 from tcbot.database.cache import user_mention_cache
 from tcbot.modules.helper import guards
-from tcbot.modules.helper.pipelines import mute_executor, warn_executor
+from tcbot.modules.helper.pipelines import mute_executor, warn_executor, warn_manage
 from tcbot.modules.helper.pipelines.connect_added import connection
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 
@@ -158,11 +158,11 @@ def test_unwarn_refusal_skips_the_count(monkeypatch: pytest.MonkeyPatch) -> None
         return 1
 
     monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _refuse)
-    monkeypatch.setattr(warn_executor, "reply_rich", _reply)
-    monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(warn_manage, "reply_rich", _reply)
+    monkeypatch.setattr(warn_manage, "locale_for_update", _locale)
     monkeypatch.setattr(db.warns_db, "warn_count", _count)
 
-    asyncio.run(warn_executor.execute_unwarn(_ctx(), 42, "Target"))
+    asyncio.run(warn_manage.execute_unwarn(_ctx(), 42, "Target"))
     assert called == ["reply"]
 
 

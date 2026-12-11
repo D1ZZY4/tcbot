@@ -133,7 +133,7 @@ flowchart TD
 `any_ban_ok` is true when an active ban already existed before this warning, at
 least one group accepted the new ban, or a delivery is still pending. A newly
 created decision row alone is not success; a pending delivery is not a failure.
-Clearing is owned by `workers/enforcement.py`:
+Clearing is owned by `workers/enforcement/core.py`:
 
 - The worker reads the per-target outcome and calls `clear_warns_for_chats` only
   for the chats where the automated ban landed.
@@ -195,10 +195,10 @@ keys. Failures log with the target and chat identifiers.
 | `cmd_warn` | `warns.py` | Command entry point. |
 | `warn_conversation` | `warn_conversation.py` | ConversationHandler factory. |
 | `execute_warn` | `warn_executor.py` | Filing and threshold orchestration. |
-| `_clear_landed_warns` | `workers/enforcement.py` | Complete versus partial clearing after an automated ban. |
-| `execute_unwarn` | `warn_executor.py` | Single warn removal. |
-| `execute_warnlist` | `warn_executor.py` | Paginated history view. |
-| `execute_resetwarns` | `warn_executor.py` | Group-wide clear. |
+| `_clear_landed_warns` | `workers/enforcement/gates.py` | Complete versus partial clearing after an automated ban. |
+| `execute_unwarn` | `warn_manage.py` | Single warn removal. |
+| `execute_warnlist` | `warn_list.py` | Paginated history view. |
+| `execute_resetwarns` | `warn_manage.py` | Group-wide clear. |
 | `add_warn` | `warns_db.py` | Locked filing transaction. |
 | `federation_warn_count` | `warns_db.py` | Federation-wide live sum. |
 | `clear_warns`, `clear_warns_for_chats` | `warns_db.py` | Threshold and group clearing paths. |

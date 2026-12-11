@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tcbot.modules.helper.pipelines import warn_executor
+from tcbot.modules.helper.pipelines import warn_executor, warn_manage
 from tests.test_role_assignment_rules import _bot
 
 
@@ -41,11 +41,11 @@ def test_warn_manage_delivery_cancellation_propagates(
     # * The executor re-checks the pair before removing the warning; supply
     # * a current role so this test reaches the delivery gather it names.
     monkeypatch.setattr(warn_executor.db.users_roles, "get_effective_role", _role)
-    monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(warn_manage, "locale_for_update", _locale)
     monkeypatch.setattr(warn_executor.db.warns_db, "warn_count", _count)
     monkeypatch.setattr(warn_executor.db.warns_db, "remove_last_warn", _removed)
-    monkeypatch.setattr(warn_executor, "reply_rich", _reply)
-    monkeypatch.setattr(warn_executor, "send_log", _cancelled_log)
+    monkeypatch.setattr(warn_manage, "reply_rich", _reply)
+    monkeypatch.setattr(warn_manage, "send_log", _cancelled_log)
 
     ctx = SimpleNamespace(
         bot=_bot(),
@@ -55,4 +55,4 @@ def test_warn_manage_delivery_cancellation_propagates(
     )
 
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(warn_executor.execute_unwarn(ctx, 42, "Target"))  # type: ignore[arg-type]
+        asyncio.run(warn_manage.execute_unwarn(ctx, 42, "Target"))  # type: ignore[arg-type]
