@@ -79,7 +79,9 @@ def serve(seconds: float) -> None:
     # * this runs it locally for load measurement, never in a deployment.
     from tcbot.alive import _app  # noqa: PLC0415
 
-    server = make_server(_SERVE_HOST, _SERVE_PORT, _app)
+    # * Threaded like the production keep-alive server: a single-threaded
+    # * server resets queued locust connections once two users overlap.
+    server = make_server(_SERVE_HOST, _SERVE_PORT, _app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, name="bench-health")
     thread.start()
     print(f"serving http://{_SERVE_HOST}:{_SERVE_PORT}/health for {seconds:.0f}s")

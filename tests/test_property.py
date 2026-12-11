@@ -40,10 +40,13 @@ def test_esc_escapes_every_html_special(text: str) -> None:
 @given(st.text(max_size=60))
 @settings(max_examples=MAX_EXAMPLES)
 def test_parse_list_never_raises(text: str) -> None:
-    """parse_list returns a list of strings for any input shape."""
+    """parse_list returns non-empty strings for any input shape."""
     result = parse_list(text)
     assert isinstance(result, list)
     assert all(isinstance(item, str) for item in result)
+    # * Both the literal and the CSV fallback drop blank entries: an empty
+    # * string would become an empty prefix, module name, or guard entry.
+    assert all(item != "" for item in result)
 
 
 @given(
@@ -54,12 +57,14 @@ def test_parse_list_never_raises(text: str) -> None:
 def test_message_link_roundtrip_style(chat_id: int, message_id: int) -> None:
     """message_link strips one -100 prefix and formats the canonical URL."""
     link = message_link(chat_id, message_id)
-    assert link == f"https://t.me/c/{chat_id_to_link_id(chat_id)}/{message_id}"
-    assert message_id != 0
-    # * Supergroup ids keep working through the strip rule only when they
-    # * were -100-prefixed; other negatives lose only the minus sign.
-    assert chat_id_to_link_id(chat_id) == (
+    # * The expected URL spells the strip rule out with plain string
+    # * operations instead of calling chat_id_to_link_id, so a wrong strip
+    # * inside either function cannot agree with itself.
+    expected_id = (
         str(chat_id)[4:]
         if str(chat_id).startswith("-100")
         else str(chat_id).lstrip("-")
     )
+    assert link == f"https://t.me/c/{expected_id}/{message_id}"
+    assert message_id != 0
+    assert chat_id_to_link_id(chat_id) == expected_id

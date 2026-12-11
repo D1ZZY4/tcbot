@@ -25,5 +25,14 @@ class HealthUser(HttpUser):
 
     @task
     def health(self) -> None:
-        """Read the health verdict once."""
-        self.client.get("/health")
+        """Read the health verdict once.
+
+        The isolated loopback server has no database or polling, so the
+        documented degraded verdict is HTTP 503. Count both 200 and 503
+        as answered requests; anything else is a real failure.
+        """
+        with self.client.get("/health", catch_response=True) as response:
+            if response.status_code in (200, 503):
+                response.success()
+            else:
+                response.failure(f"unexpected health status {response.status_code}")

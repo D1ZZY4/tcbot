@@ -60,9 +60,10 @@ uv run locust -f benchmarks/locustfile.py --host http://127.0.0.1:5099 --headles
 ```
 
 The standalone server has no database or polling loop, so `/health` answers
-its documented `503` degraded verdict; locust counts that as a failure and
-exits non-zero. That is the expected result of an isolated server, not a
-defect of the endpoint. Run it against a fully started instance to see `200`.
+its documented `503` degraded verdict. The locust user counts both `200` and
+`503` as answered requests (failure is reserved for anything else), so an
+isolated run reports latency with a zero failure rate instead of looking
+broken. Run it against a fully started instance to see `200`.
 
 ## Methodology
 
@@ -70,9 +71,13 @@ defect of the endpoint. Run it against a fully started instance to see `200`.
   batches of `iterations` operations each with `time.perf_counter_ns`.
 - A batch duration is divided by its iteration count before statistics are
   taken, so every value is a per-operation latency in milliseconds.
-- Percentiles use nearest rank over the sorted samples. With thirty samples
-  an interpolated percentile would suggest precision the sample does not
-  carry; p50 therefore equals the median by construction.
+- Percentiles use nearest rank over the sorted samples: index
+  `round(fraction * (n - 1))`. With thirty samples an interpolated value
+  would suggest precision the sample does not carry. For even sample counts
+  the nearest-rank p50 is the lower of the two middle values, while the
+  reported median averages both middle values, so p50 and median differ by
+  construction. Tail percentiles are degenerate at small samples: p99
+  equals the maximum at n=30.
 - `ops/s` is derived from the median latency (`1000 / median_ms`).
 - The host load average is recorded with every standalone run. A run beside
   other work measures contention, not the code: on the same host, identical

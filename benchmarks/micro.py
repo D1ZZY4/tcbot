@@ -48,11 +48,14 @@ def _blocks_fragment(loops: int) -> float:
 
 
 def main() -> None:
-    """Register the microbenchmarks with pyperf."""
+    """Register the microbenchmarks with pyperf and run them."""
     runner = pyperf.Runner(program_args=("-m", "benchmarks.micro"))
     runner.bench_time_func("text.display_width ascii", _display_ascii)
     runner.bench_time_func("text.display_width cjk+emoji", _display_wide)
     runner.bench_time_func("rich.blocks fragment", _blocks_fragment)
+    # * Registration alone runs nothing: parse_args is the pyperf trigger
+    # * that calibrates, spawns workers, and honors --fast.
+    runner.parse_args()
 
 
 if __name__ == "__main__":
