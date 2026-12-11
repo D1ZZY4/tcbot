@@ -100,3 +100,19 @@ async def test_an_unrelated_api_refusal_keeps_the_group(
     monkeypatch.setattr(maintenance, "bot_identity", _identity)
 
     assert await maintenance._should_remove(_Bot(), {"chat_id": -101}, 42) is False
+
+
+@pytest.mark.asyncio
+async def test_a_probe_timeout_reraises_instead_of_pruning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stalled probe re-raises so fan_out settles it against the circuit."""
+
+    class _SlowBot:
+        async def get_chat_member(self, _chat_id: int, _user_id: int) -> None:
+            await asyncio.sleep(1)
+
+    monkeypatch.setattr(maintenance, "_MEMBERSHIP_CHECK_TIMEOUT", 0.01)
+
+    with pytest.raises(TimeoutError):
+        await maintenance._should_remove(_SlowBot(), {"chat_id": -101}, 42)  # type: ignore[arg-type]

@@ -280,6 +280,23 @@ class ConnectionReplayMixin:
             raise RuntimeError(
                 f"cannot read federation decisions for chat {chat_id}"
             ) from mute_docs
+        # * Chat title and admin harvest are enrichment only: their failures
+        # * must stay visible without blocking enforcement replay.
+        if isinstance(chat_result, BaseException):
+            log.warning(
+                "Connect replay chat lookup failed for chat %d: %s",
+                chat_id,
+                chat_result,
+                exc_info=chat_result,
+            )
+        if isinstance(admins_result, BaseException):
+            log.warning(
+                "Connect replay admins collection failed for chat %d; "
+                "identity harvest skipped: %s",
+                chat_id,
+                admins_result,
+                exc_info=admins_result,
+            )
         # * Snapshot taken before activation: anything filed afterwards must be
         # * detected by the post-activation re-read below, because a decision
         # * committed before ``add_group`` did not see this group in its own
@@ -332,24 +349,26 @@ class ConnectionReplayMixin:
         # * is reported, not hidden: the window stays possible but visible.
         delta_user_ids: list[int] = []
         delta_read_failed = False
-        try:
-            post_ban_uids, post_mute_docs = await asyncio.gather(
-                db.bans_db.active_ban_user_ids(),
-                db.mutes_db.active_mute_docs(),
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
+        delta_results = await asyncio.gather(
+            db.bans_db.active_ban_user_ids(),
+            db.mutes_db.active_mute_docs(),
+            return_exceptions=True,
+        )
+        if any(isinstance(result, asyncio.CancelledError) for result in delta_results):
+            raise asyncio.CancelledError
+        ban_r, mute_r = delta_results
+        if isinstance(ban_r, BaseException) or isinstance(mute_r, BaseException):
             delta_read_failed = True
-            log.exception(
-                "Connect replay delta read failed for chat %d; a decision filed "
-                "during activation may be missing",
+            failure = ban_r if isinstance(ban_r, BaseException) else mute_r
+            log.error(
+                "Connect replay delta read failed for chat %d; a decision "
+                "filed during activation may be missing: %s",
                 chat_id,
+                failure,
+                exc_info=failure,
             )
         else:
-            post_ids = set(post_ban_uids) | {
-                int(doc.get("user_id", 0)) for doc in post_mute_docs
-            }
+            post_ids = set(ban_r) | {int(doc.get("user_id", 0)) for doc in mute_r}
             delta_user_ids = sorted(post_ids - snapshot_user_ids)
         chat_username: str | None = (
             getattr(chat_result, "username", None)
@@ -423,10 +442,15 @@ class ConnectionReplayMixin:
                 chunk = pending_user_ids[start : start + _REPLAY_QUEUE_CHUNK]
                 for attempt in range(_REPLAY_QUEUE_ATTEMPTS):
                     try:
+                        # * System replay records no requester: the connecting
+                        # * owner is not the decision filer, and the delivery
+                        # * rank gate would permanently cancel staff targets
+                        # * for a chat owner holding no federation role. The
+                        # * idempotency key carries chat and invocation token.
                         queued += await db.moderation_delivery.queue_connect_replay(
                             chat_id,
                             chunk,
-                            owner_id,
+                            None,
                             replay_token=replay_token,
                         )
                         break

@@ -47,14 +47,12 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     async def _kick(user_id: int, chat_id: int, actor: int, reason: str) -> int:
         seen["kicks"].append((user_id, chat_id, actor, reason))
+        # * The production helper queues the reconcile run inside the same
+        # * transaction as the kick row, so recording the row records the run.
+        seen["runs"].append((7, chat_id, actor))
         return 7
 
-    async def _queue(action_id: int, chat_id: int, actor: int) -> int:
-        seen["runs"].append((action_id, chat_id, actor))
-        return 9
-
     monkeypatch.setattr(db.kicks_db, "log_repair_kick", _kick)
-    monkeypatch.setattr(db.moderation_delivery, "queue_kick_unban_repair", _queue)
     return seen
 
 
@@ -572,3 +570,69 @@ async def test_an_unverifiable_owner_is_never_banned_on_join(
 
     assert bot.bans == []
     assert queued == [(31, -100, None)]
+
+
+@pytest.mark.asyncio
+async def test_the_configured_owner_is_not_removed_when_both_reads_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An outage cannot fail-close the configured Owner out of the group.
+
+    The ban read and the role read fail together. The configured initial
+    Owner stays exempt without the store, while every other joiner still
+    takes the fail-closed removal.
+    """
+
+    async def _harvest(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _ban(_user_id: int) -> None:
+        raise RuntimeError("ban store unavailable")
+
+    async def _mute(_user_id: int) -> None:
+        return None
+
+    async def _role_down(_user_id: int, *, fresh: bool) -> str:
+        raise RuntimeError("role store unavailable")
+
+    monkeypatch.setattr(db.users_cache, "harvest_user_identity", _harvest)
+    monkeypatch.setattr(greeting, "_ban_state_with_retry", _ban)
+    monkeypatch.setattr(greeting, "_mute_state_with_retry", _mute)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role_down)
+
+    bot = _Bot(None, [None])
+    owner_id = cfg.initial_owner_id
+    member = SimpleNamespace(
+        id=owner_id, is_bot=False, first_name="M", username=None, last_name=None
+    )
+    chat = SimpleNamespace(id=-100, title="Group")
+
+    await greeting._handle_member(
+        member,
+        SimpleNamespace(chat=chat),
+        chat,
+        bot,
+        "en-US",
+        greet=False,  # type: ignore[arg-type]
+    )
+
+    assert bot.bans == []
+    assert bot.unbans == []
+
+
+@pytest.mark.asyncio
+async def test_the_owner_probe_falls_back_to_the_configured_owner_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed role read exempts only the configured initial Owner."""
+
+    async def _role_down(_user_id: int, *, fresh: bool) -> str:
+        raise RuntimeError("role store unavailable")
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role_down)
+
+    owner_id = cfg.initial_owner_id
+    assert await greeting._protected_owner_on_failure(owner_id, "new_member") is True
+    assert (
+        await greeting._protected_owner_on_failure(owner_id + 1, "new_member") is False
+    )

@@ -420,16 +420,37 @@ async def cmd_reconnect(ctx: Ctx) -> None:
 _CONNECT_CMDS = build_prefixed_filters("tcconnect") | build_prefixed_filters("tccon")
 _RECONNECT_CMDS = build_prefixed_filters("tcreconnect")
 
+
+# * The wizard buttons are visible to every group member, and each tap used
+# * to pay a Telegram membership probe before the owner check. Throttle at
+# * the registration site so repeated taps stop at the bucket, not at the
+# * probe. The join decision enrols or leaves a federation group (with
+# * replay fan-out), so it shares the federation tier with /tcconnect;
+# * verify paging is navigation.
+@decorators.ratelimiter(decorators.THROTTLE_FEDERATION)
+@decorators.log_execution
+async def on_join_decision(ctx: Ctx) -> None:
+    """Rate-limit a connect decision tap before the owner proof runs."""
+    await connection.on_join_decision(ctx)
+
+
+@decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
+@decorators.log_execution
+async def on_verify_step(ctx: Ctx) -> None:
+    """Rate-limit a connect wizard page tap before the owner proof runs."""
+    await connection.on_verify_step(ctx)
+
+
 __handlers__ = [
     ChatMemberHandler(connection.on_bot_added),
     MessageHandler(_CONNECT_CMDS, cmd_tcconnect),
     MessageHandler(_RECONNECT_CMDS, cmd_reconnect),
     CallbackQueryHandler(
-        connection.on_join_decision,
+        on_join_decision,
         pattern=rf"^({connection.join_callback}|{connection.cancel_callback})$",
     ),
     CallbackQueryHandler(
-        connection.on_verify_step,
+        on_verify_step,
         pattern=rf"^{connection.verify_callback}_\d+$",
     ),
 ]

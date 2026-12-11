@@ -247,7 +247,7 @@ def test_complete_join_truncates_replay_and_is_blind(
     blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
     assert blind is True
     assert len(bot.banned) == _REPLAY_CAP
-    assert queued == [(-100, [uids[-1]], 1)]
+    assert queued == [(-100, [uids[-1]], None)]
 
 
 def test_complete_join_stops_at_the_replay_budget(
@@ -265,7 +265,7 @@ def test_complete_join_stops_at_the_replay_budget(
     blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
     assert blind is True
     assert bot.banned == []
-    assert queued == [(-100, [11, 22, 33], 1)]
+    assert queued == [(-100, [11, 22, 33], None)]
 
 
 def test_a_failed_replay_is_queued_not_dropped(
@@ -283,7 +283,7 @@ def test_a_failed_replay_is_queued_not_dropped(
     blind = asyncio.run(_join().complete_join(-100, "Group", 1, "Owner", bot))  # type: ignore[arg-type]
     assert blind is True
     assert bot.banned == [11]
-    assert queued == [(-100, [22], 1)]
+    assert queued == [(-100, [22], None)]
 
 
 def test_a_benign_replay_refusal_is_not_queued(
@@ -451,7 +451,7 @@ def test_a_circuit_skipped_ban_is_not_counted_as_applied(
         )  # type: ignore[arg-type]
 
     assert blind is True
-    assert queued == [(-100, [11], 1)]
+    assert queued == [(-100, [11], None)]
     assert "0 bans and 0 mutes applied." in caplog.text
 
 

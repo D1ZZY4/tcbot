@@ -88,6 +88,7 @@ def _cfg() -> SimpleNamespace:
         proofs=(-100456, 7),
         logs=(-100123, 8),
         community_name="TCF",
+        initial_owner_id=1,
     )
 
 

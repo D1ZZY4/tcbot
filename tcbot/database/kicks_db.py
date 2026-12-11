@@ -159,7 +159,10 @@ async def log_repair_kick(
     history. This helper writes that history as a failed kick so the durable
     reconcile run can finish the rejoin and operators can see the attempt.
     The row starts ``completed`` because the insert guard requires that status
-    for a kick, then moves to ``failed`` in the same transaction.
+    for a kick, then moves to ``failed`` in the same transaction, together
+    with the dormant reconcile run, mirroring :func:`log_kick`: a crash
+    between a separate queue call and this write would otherwise strand
+    the banned member with a failed kick and no durable repair.
     """
     now = utc_now()
 
@@ -197,6 +200,14 @@ async def log_repair_kick(
             .values(status="failed")
         )
         await moderation_db.close_case(sess, case_id, actor_user_id)
+        await moderation_delivery.queue_run(
+            sess,
+            action_id=action_id,
+            operation="reconcile",
+            idempotency_key=f"moderation:{action_id}:kick-unban:v1",
+            requested_by_user_id=actor_user_id,
+            chat_ids=(chat_id,),
+        )
         return action_id
 
     return await run_transaction(_work)

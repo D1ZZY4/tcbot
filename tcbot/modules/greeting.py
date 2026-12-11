@@ -119,6 +119,8 @@ async def _in_federation(chat_id: int, *, action: str) -> bool | None:
         return True
     try:
         return await db.groups_db.is_connected(chat_id, fresh=True)
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.warning(
             "is_connected check failed for chat=%d on %s: %s", chat_id, action, exc
@@ -154,12 +156,14 @@ async def _mute_state_with_retry(user_id: int) -> ActiveMuteDoc | None:
 
 
 async def _protected_owner_on_failure(user_id: int, source: str) -> bool:
-    """Return True only when a fresh role read proves the protected Owner.
+    """Return True when the joiner is proven protected or is the configured Owner.
 
-    A failed read cannot prove the exemption, so it returns False and the
-    fail-closed removal still runs. The ban or mute state was already
-    unverifiable at this point; skipping removal on an unknown role would
-    admit a possibly restricted member during an outage.
+    The fresh role read is authoritative when it succeeds. When it fails,
+    only the configured initial Owner, readable without the store, stays
+    exempt; every other joiner still takes the fail-closed removal, because
+    the ban or mute state was already unverifiable and skipping removal on
+    an unknown role would admit possibly restricted members during an
+    outage.
     """
     try:
         return await db.users_roles.get_effective_role(user_id, fresh=True) == "owner"
@@ -169,7 +173,7 @@ async def _protected_owner_on_failure(user_id: int, source: str) -> bool:
         log.warning(
             "Owner role check failed on %s for uid=%d: %s", source, user_id, exc
         )
-        return False
+        return user_id == cfg.initial_owner_id
 
 
 async def _fail_closed_join(
@@ -771,6 +775,11 @@ async def on_join_request(ctx: Ctx) -> None:
         log.warning(
             "Owner role check failed for uid=%d on join_request: %s", user.id, exc
         )
+        # * The configured initial Owner is readable without the store, so
+        # * an outage never declines their request; it stays pending for a
+        # * later approval instead.
+        if user.id == cfg.initial_owner_id:
+            return
         # * The owner exemption is the only reason to skip the ban check, so
         # * an unverifiable role must not leave the request pending for a
         # * later approval. Decline it exactly like a failed ban lookup.
@@ -779,6 +788,8 @@ async def on_join_request(ctx: Ctx) -> None:
                 ctx.bot.decline_chat_join_request(chat_id_of(chat), user.id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as decline_exc:
             log.warning(
                 "Failed to decline join request for uid=%d in chat=%d: %s",
@@ -815,6 +826,8 @@ async def on_join_request(ctx: Ctx) -> None:
                 ctx.bot.decline_chat_join_request(chat_id_of(chat), user.id),
                 timeout=TELEGRAM_ACTION_TIMEOUT,
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.warning(
                 "Failed to decline join request for uid=%d in chat=%d: %s",
@@ -837,6 +850,8 @@ async def on_join_request(ctx: Ctx) -> None:
             user.id,
             chat_id_of(chat),
         )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.warning(
             "Failed to decline join request for uid=%d in chat=%d: %s",

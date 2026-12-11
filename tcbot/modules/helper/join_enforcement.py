@@ -196,17 +196,16 @@ _REPAIR_REASON: str = "Fail-closed removal: rejoin could not be delivered"
 async def _repair_failed_removal(chat_id: int, user_id: int, source: str) -> None:
     """Record and queue the rejoin that a fail-closed removal could not finish.
 
-    Both writes are best effort: they run while the ban store may still be
-    down, and an outage here must not hide the original removal failure. Once
-    the database is reachable, the queued reconcile run finishes the unban and
-    the failed kick stays visible in the moderation history.
+    One transaction writes the failed kick and its dormant reconcile run,
+    so a crash cannot strand the removal between the two writes. The
+    write is best effort: it runs while the ban store may still be down,
+    and an outage here must not hide the original removal failure. Once
+    the database is reachable, the queued reconcile run finishes the
+    unban and the failed kick stays visible in the moderation history.
     """
     try:
-        action_id = await db.kicks_db.log_repair_kick(
+        await db.kicks_db.log_repair_kick(
             user_id, chat_id, cfg.initial_owner_id, _REPAIR_REASON
-        )
-        await db.moderation_delivery.queue_kick_unban_repair(
-            action_id, chat_id, cfg.initial_owner_id
         )
     except asyncio.CancelledError:
         raise
