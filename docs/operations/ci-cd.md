@@ -15,6 +15,7 @@ Related pages: [setup](../getting-started/setup.md) and
 | Lint (Pyright) | `lint-pyright.yml` | Push on main, feat/**, fix/**; PR on main | Static type check. |
 | Test (Pytest) | `test-pytest.yml` | Push on main, feat/**, fix/**; PR on main | PostgreSQL tests first, then the rest in parallel with coverage; a separate job smoke-tests the production observability extra. |
 | CodeQL | `codeql.yml` | Push and PR on main, weekly schedule | Security analysis for Python and Actions. |
+| Docker Build | `docker-build.yml` | Push and PR on container inputs, dispatch | Builds the image (never pushes), smoke-imports the installed extensions, and validates the Compose configuration. |
 | Dependency Updates | `dependency-update.yml` | Weekly schedule and dispatch | Upgrades `uv.lock` and opens a dependency PR. |
 | TCF Bot 24/7 Runner | `run-bot.yml` | Dispatch, every 15 minutes, and runtime pushes | Runs the bot with a watchdog and self-chaining handover. |
 
@@ -28,7 +29,11 @@ three in the workflow and supplies `PROOFS` from `tests/conftest.py`, so none of
 them needs real secrets.
 
 - Ruff runs `ruff format --check .` and `ruff check .`. It also enforces the
-  1,000-line file budget across `tcbot/` and checks that `import tcbot` works.
+  1,000-line file budget across `tcbot/`, checks that `import tcbot` works, and
+  smoke-imports the `benchmarks/` workspace (plus a collect-only pass over
+  `benchmarks/test_hot_paths.py`, which the default `testpaths` discovery
+  excludes) so a rename in the measured helpers fails here instead of at the
+  next manual benchmark run.
 - Pyright runs `uv run pyright`.
 - Pytest runs the `postgres`-marked group serially against a PostgreSQL 16
   service, then the remaining tests with `-n auto` and coverage. A Redis 7
@@ -55,9 +60,11 @@ opens a PR on branch `deps/auto-update-<date>` when the lock changed. It validat
 `ruff format --check`, `ruff check`, `pyright`, `import tcbot`, and the
 service-free Pytest group; a failing check stops before the PR is opened. It
 then generates a Conventional Commit title and body through GitHub Models with
-a static fallback. It retries PR creation with `BOT_PAT` when `github.token`
-lacks permission, and sends one rich Telegram notification to `OWNER_ID` only
-when the PR was created. `scripts/notify_ci.py` builds an `InputRichMessage`
+a static fallback. It creates the PR with `BOT_PAT` first when that secret is
+configured, because a PR opened with `github.token` triggers no further
+workflow runs and its lint, test, and CodeQL checks would never report;
+`github.token` is only the fallback. It then sends one rich Telegram
+notification to `OWNER_ID` only when the PR was created. `scripts/notify_ci.py` builds an `InputRichMessage`
 and uses the same Kurigram transport as the bot, so no Bot API parse-mode send
 path remains in the repository.
 
@@ -81,8 +88,10 @@ path remains in the repository.
 - With `BOT_PAT`, the run dispatches its successor shortly before handover,
   retrying three times. Without it, the 15-minute cron provides restarts.
 - Runtime secrets are passed as workflow environment variables. Logs are
-  scrubbed of token and URI-shaped credentials before being uploaded as a
-  public artifact, and a crash signature check saves the last 120 lines.
+  scrubbed of token and URI-shaped credentials plus the exact configured
+  secret and federation identifier values (Owner id and chat destinations)
+  before being uploaded as a public artifact, and a crash signature check
+  saves the last 120 lines. The checkout does not persist its token.
 
 ## Required secrets and variables
 
@@ -96,7 +105,7 @@ path remains in the repository.
 | `WARN_LIMIT`, `WARN_EXPIRY_DAYS`, `FED_WARN_LIMIT`, `PROMOTION_REQUEST_TTL_DAYS` | Runner | Moderation policy. |
 | `PREFIXES`, `COMMUNITY_NAME`, `LOG_LEVEL`, `ALBUM_DEBOUNCE_SECONDS` | Runner | Behavior and display. |
 | `MODULES_LOAD`, `MODULES_NO_LOAD`, `SENTRY_DSN`, `KURIGRAM_WORKERS` | Runner | Optional features. Unset `KURIGRAM_WORKERS` keeps automatic sizing. |
-| `BOT_PAT` | Runner, dependency updates | Self-chain dispatch and PR fallback. |
+| `BOT_PAT` | Runner, dependency updates | Self-chain dispatch and dependency PR creation (preferred, so PR checks trigger). |
 | `TCBOT_TEST_DATABASE_URL` | Test job | Local PostgreSQL service URL for the `postgres`-marked tests; not a production secret. |
 | `TCBOT_TEST_REDIS_URL` | Test job | Local Redis service URL for the Redis integration tests; not a production secret. |
 
@@ -119,9 +128,16 @@ Run the same commands locally before pushing:
 ```bash
 uv run ruff format --check .
 uv run ruff check .
-uv run pyright .
+uv run pyright
+uv run python scripts/check_file_size.py
+uv run python -c "import tcbot"
 uv run pytest tests/ -q -m "not postgres and not redis"
 ```
+
+CI additionally runs the serial postgres group and the observability-extra
+smoke job, which are deliberately not local gates. Dependabot manages only
+the `github-actions` ecosystem; the weekly dependency-update workflow is
+the single authoritative uv lockfile producer.
 
 The marker expression keeps the deployment-backed integration groups out of the
 local run. They rebuild a dedicated database schema and write cache keys, so
