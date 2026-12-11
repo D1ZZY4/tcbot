@@ -202,7 +202,11 @@ Commands & Aliases section is a table headed by the module name rather than one
 long bullet. Stats and check detail views apply the same helper to their
 assembled text. Send, reply, edit, and log transports call `text_message()`,
 which sets `command_table=False` so a command-looking line in a notice is not
-mistaken for a help table.
+mistaken for a help table. Telegram refuses rich HTML past 32,768 characters,
+so `text_message()` caps the converted fragment at 30,000 characters (leaving
+headroom for appended button rows): plain text is halved and reconverted until
+it fits, and structured markup is cut at a block boundary. A truncated send
+logs a warning with the original length.
 
 Key-value cards use richer structure directly. The ban detail card is a centered
 title, an identity table, the reason as a quote credited to the moderator, and a

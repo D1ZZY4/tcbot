@@ -100,6 +100,95 @@ def blocks_message(blocks: list[dict[str, Any]]) -> dict[str, Any]:
     return {"blocks": blocks}
 
 
+# * Telegram refuses rich HTML past 32,768 characters with an RPC error, and
+# * button rows are appended after this payload. Cap the converted fragment
+# * with headroom so one oversized notice degrades to a truncated message
+# * instead of failing the whole send. The hard cap is re-enforced after
+# * button rows are appended, because row count has no builder bound that
+# * guarantees the headroom survives.
+_RICH_HTML_MAX_CHARS: int = 30_000
+_RICH_HTML_HARD_MAX_CHARS: int = 32_768
+_TRUNCATION_MARKER: str = "…"
+_BLOCK_ENDINGS: tuple[str, ...] = (
+    "</p>",
+    "</li>",
+    "</table>",
+    "</td>",
+    "</tr>",
+    "</th>",
+    "</ul>",
+    "</ol>",
+    "</blockquote>",
+    "</details>",
+    "</pre>",
+    "</figcaption>",
+    "</figure>",
+    "</aside>",
+    "</footer>",
+    "</h1>",
+    "</h2>",
+    "</h3>",
+    "</h4>",
+    "</h5>",
+    "</h6>",
+    "<hr/>",
+)
+_TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9-]*)[^>]*?(/?)>")
+_VOID_TAGS: frozenset[str] = frozenset({"br", "hr", "img", "source", "wbr"})
+
+
+def _closing_tags(fragment: str) -> str:
+    """Return closers for every container still open at the fragment end."""
+    stack: list[str] = []
+    for match in _TAG_RE.finditer(fragment):
+        closing, name, self_closing = (
+            match.group(1),
+            match.group(2).lower(),
+            match.group(3),
+        )
+        if closing:
+            if name in stack:
+                while stack and stack[-1] != name:
+                    stack.pop()
+                stack.pop()
+        elif not self_closing and name not in _VOID_TAGS:
+            stack.append(name)
+    return "".join(f"</{name}>" for name in reversed(stack))
+
+
+def _truncate_rendered(rendered: str, limit: int = _RICH_HTML_MAX_CHARS) -> str:
+    """Cut structured markup at a block boundary inside *limit* characters.
+
+    The cut closes every container the prefix opened, so an inner ending
+    (a paragraph inside a details block) cannot leave the outer container
+    unclosed in the delivered payload.
+    """
+    marker = f"<p>{_TRUNCATION_MARKER}</p>"
+    candidates: set[int] = set()
+    for ending in _BLOCK_ENDINGS:
+        start = 0
+        while True:
+            index = rendered.find(ending, start, limit)
+            if index < 0:
+                break
+            candidates.add(index + len(ending))
+            start = index + len(ending)
+    for cut in sorted(candidates, reverse=True):
+        prefix = rendered[:cut]
+        closing = _closing_tags(prefix)
+        if len(prefix) + len(closing) + len(marker) <= limit:
+            return prefix + closing + marker
+    # * No whole block fits: slice plainly, but never end inside a tag.
+    plain = rendered[: limit - len(marker)]
+    if plain.rfind("<") > plain.rfind(">"):
+        plain = plain[: plain.rfind("<")].rstrip()
+    closing = _closing_tags(plain)
+    while plain and len(plain) + len(closing) + len(marker) > limit:
+        plain = plain[:-1]
+        closing = _closing_tags(plain)
+    return plain + closing + marker
+
+
 def text_message(text: str) -> dict[str, Any]:
     """Build a rich payload from a newline-separated rendered fragment.
 
@@ -109,7 +198,16 @@ def text_message(text: str) -> dict[str, Any]:
     Command-looking lines stay paragraphs here; only the help renderer opts
     into the command table.
     """
-    return html_message(blocks(text, command_table=False))
+    rendered = blocks(text, command_table=False)
+    if len(rendered) <= _RICH_HTML_MAX_CHARS:
+        return html_message(rendered)
+    log.warning(
+        "Rich message truncated to fit the Telegram limit: %d chars", len(rendered)
+    )
+    # * Always cut the rendered markup at a block boundary: halving the
+    # * source instead could split an inline tag or entity it carries,
+    # * which Telegram would reject outright.
+    return html_message(_truncate_rendered(rendered))
 
 
 def markup_has_buttons(reply_markup: Any | None) -> bool:
@@ -143,7 +241,22 @@ def message_with_buttons(
         return message
     payload = dict(message)
     separator = [] if html_value.rstrip().endswith("<hr/>") else [divider()]
-    payload["html"] = "\n".join([html_value, *separator, *rows])
+    rows_html = "\n".join([*separator, *rows])
+    combined = f"{html_value}\n{rows_html}"
+    if len(combined) > _RICH_HTML_HARD_MAX_CHARS:
+        budget = _RICH_HTML_HARD_MAX_CHARS - len(rows_html) - 1
+        if budget < 1:
+            log.error(
+                "Rich keyboard alone exceeds the Telegram limit; sending without buttons"
+            )
+            return message
+        log.warning(
+            "Rich message truncated to fit the Telegram limit with buttons: %d chars",
+            len(combined),
+        )
+        payload["html"] = _truncate_rendered(html_value, budget) + "\n" + rows_html
+        return payload
+    payload["html"] = combined
     return payload
 
 
