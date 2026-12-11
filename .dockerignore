@@ -1,57 +1,14 @@
-# Version control
+# * Build-context hygiene: the Dockerfile uses selective COPY statements,
+# * so these exclusions only keep local state out of the builder context.
 .git
-.gitignore
-.gitattributes
-
-# Agent and IDE configuration
-.agents/
-.trae/
-.roo/
-.github/
-
-# Python cache and build artifacts
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-*.egg-info/
-*.egg
-dist/
-build/
-.eggs/
-
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Development tools
-.ruff_cache/
-.mypy_cache/
-.pytest_cache/
-.coverage
-htmlcov/
-*.log
-*.log.*
-
-# Secrets and local config
+.venv
+.local
+attached_assets
 config.env
 .env
-*.env.local
-
-# Documentation and assets (not needed in image)
-docs/
-attached_assets/
-README.md
-AGENTS.md
-CHANGELOG.md
-
-# Temporary files
-*.tmp
-*.bak
-*.swp
-*.swo
-*~
-.DS_Store
-Thumbs.db
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.pyright

@@ -55,4 +55,7 @@ USER tcbot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD /app/.venv/bin/python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '5000') + '/health', timeout=4)" || exit 1
 
-CMD ["uv", "run", "--frozen", "--extra", "observability", "python", "-m", "tcbot"]
+# * Invoke the venv interpreter directly (like the HEALTHCHECK above) so
+# * PID 1 signals reach Python without an intermediary process; `uv run`
+# * would also re-verify the environment on every container start.
+CMD ["/app/.venv/bin/python", "-m", "tcbot"]

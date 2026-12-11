@@ -1,0 +1,54 @@
+name: Docker Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - pyproject.toml
+      - uv.lock
+      - .dockerignore
+      - ".github/workflows/docker-build.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - pyproject.toml
+      - uv.lock
+      - .dockerignore
+      - ".github/workflows/docker-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # * The image is the primary deployment path; a broken Dockerfile
+      # * must fail here instead of at the next manual deploy. The build
+      # * never pushes and never runs the bot.
+      - name: Build image
+        run: docker build -t tcbot:ci .
+
+      - name: Verify image contents and user
+        run: |
+          docker run --rm --entrypoint /app/.venv/bin/python tcbot:ci -c "import tcbot, hiredis, greenlet, prometheus_client; print('image imports OK')"
+          docker image inspect tcbot:ci --format '{{.Config.User}}'
+
+      - name: Validate Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-only-placeholder
+        run: docker compose config -q

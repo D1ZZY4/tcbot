@@ -15,12 +15,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://localhost:{os.environ.get(\"PORT\", \"5000\")}/health').read()"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
+    # * No healthcheck override here: the image HEALTHCHECK (60s start
+    # * period, project interpreter, loopback probe with a socket timeout)
+    # * is the single definition, so Compose and plain image runs agree.
     networks:
       - internal
 

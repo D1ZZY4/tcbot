@@ -183,11 +183,12 @@ Run exactly one live instance per token on exactly one target below. Every targe
 <details>
 <summary>GitHub Actions automation (lint, tests, dependencies, CodeQL)</summary>
 
-Six CI workflows run automatically. The lint, type-check, test, dependency-update, and CodeQL workflows need no repository secrets (validation steps use dummy values, so fork PRs work too). The 24/7 Run Bot workflow is the exception: it needs the deployment secrets listed in the next section. The Python workflows set up Python 3.14 with cached `uv`; CodeQL uses `build-mode: none` and needs no Python or `uv` setup.
+Seven CI workflows run automatically. The lint, type-check, test, dependency-update, CodeQL, and Docker-build workflows need no repository secrets (validation steps use dummy values, so fork PRs work too). The 24/7 Run Bot workflow is the exception: it needs the deployment secrets listed in the next section. The Python workflows set up Python 3.14 with cached `uv`; CodeQL uses `build-mode: none` and needs no Python or `uv` setup.
 
 - **Lint (Ruff)** (`lint-ruff.yml`), **Lint (Pyright)** (`lint-pyright.yml`), **Test (Pytest)** (`test-pytest.yml`): on push to `main`/`feat/**`/`fix/**` and PRs to `main`. Run `ruff format --check` + `ruff check` + the `import tcbot` check, `pyright`, and two Pytest passes respectively: a serial `pytest tests/ -q -m postgres` pass, then `pytest tests/ -q -m "not postgres" -n auto --cov=tcbot --cov-branch --cov-append`. Fail the PR subject to branch protection.
 - **Dependency Updates** (`dependency-update.yml`): weekly Monday 04:00 UTC and manual dispatch. Runs `uv lock --upgrade`, validates with `ruff format --check`, `ruff check`, `pyright`, the import check, and the non-integration Pytest suite, then opens a `deps/auto-update-YYYYMMDD` PR labeled `dependencies` against `main` (no-op when the lockfile is unchanged). Sends the owner a Telegram status DM through the Kurigram rich transport when `BOT_TOKEN`, `OWNER_ID`, `API_ID`, and `API_HASH` secrets exist, silently skips otherwise.
 - **CodeQL** (`codeql.yml`): on push/PR to `main` plus weekly Tuesday 15:38 UTC. Scans the `actions` and `python` languages with `build-mode: none`; findings land under the repository Security tab.
+- **Docker Build** (`docker-build.yml`): on pushes and PRs touching the container inputs, builds the image without pushing, smoke-imports the installed C extensions and observability extra, and validates the Compose configuration. The Lint (Ruff) workflow also smoke-imports the `benchmarks/` workspace so a rename there cannot bit-rot silently.
 - **Run Bot** (`run-bot.yml`): self-chaining 24/7 runner with Kurigram long polling, a watchdog, and a 15-minute cron resurrection fallback.
 
 Mirror the gate locally before pushing: `uv run ruff format --check .`, `uv run ruff check .`, the 1000-line file-size budget over `tcbot/`, and `uv run python -c "import tcbot"`. Full reference: [`docs/operations/ci-cd.md`](docs/operations/ci-cd.md).
@@ -212,7 +213,7 @@ Fail-fast guard: 5 deaths within 10 minutes aborts the run (usually bad config);
 2. `docker compose up --build` (bot plus `postgres:16-alpine` plus `redis:7-alpine`, each with health checks; the bot waits for both databases).
 3. Verify: `curl localhost:${PORT:-5000}/health` returns subsystem JSON with HTTP 200.
 
-Single image without compose: `docker build -t tcf-bot .` then `docker run --env-file .env -p 5000:5000 tcf-bot` (image command is `uv run --frozen --extra observability python -m tcbot`). If `PORT` in `.env` is not 5000, publish that same port explicitly. Point PostgreSQL/Redis at reachable hosts.
+Single image without compose: `docker build -t tcf-bot .` then `docker run --env-file .env -p 5000:5000 tcf-bot` (the image runs the venv interpreter directly, so container signals reach Python without an intermediary). If `PORT` in `.env` is not 5000, publish that same port explicitly. Point PostgreSQL/Redis at reachable hosts.
 </details>
 
 <details>
