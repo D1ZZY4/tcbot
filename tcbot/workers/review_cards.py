@@ -46,6 +46,9 @@ _BOT: Client | None = None
 _MAX_TASKS_PER_TICK: int = 10
 _MAX_ATTEMPTS: int = 5
 _RETRY_DELAY = timedelta(minutes=5)
+# * Shutdown bound for draining detached claim releases before the
+# * database closes; a release that outlives it is cancelled and observed.
+_CLAIM_RELEASE_DRAIN_TIMEOUT_S: float = 10.0
 
 # * Strong references to shielded claim releases. A second cancellation
 # * detaches the shielded task from its caller; the registry keeps it owned
@@ -74,6 +77,53 @@ def _start_claim_release(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
     return task
 
 
+async def drain_claim_releases() -> None:
+    """Await detached claim releases within a bounded shutdown window.
+
+    A second cancellation can detach a shielded release from its caller;
+    the registry keeps it owned until it finishes. Both phases wait with
+    ``asyncio.wait`` against a remaining budget, so a task that never
+    finishes (or suppresses one cancellation) cannot hold the join past
+    the deadline the way an unbounded gather could. Survivors are
+    cancelled, joined within a second bounded window, and reported at
+    warning level if they still outlive it; the done callbacks still
+    observe their outcomes.
+    """
+    if not _claim_release_tasks:
+        return
+    loop = asyncio.get_running_loop()
+    cancelled: asyncio.CancelledError | None = None
+
+    async def _wait_until(bound: float) -> None:
+        nonlocal cancelled
+        while _claim_release_tasks:
+            live = [task for task in list(_claim_release_tasks) if not task.done()]
+            if not live:
+                return
+            remaining = bound - loop.time()
+            if remaining <= 0:
+                return
+            try:
+                await asyncio.shield(asyncio.wait(live, timeout=remaining))
+            except asyncio.CancelledError as exc:
+                if cancelled is None:
+                    cancelled = exc
+
+    await _wait_until(loop.time() + _CLAIM_RELEASE_DRAIN_TIMEOUT_S)
+    if _claim_release_tasks:
+        for task in list(_claim_release_tasks):
+            task.cancel()
+        await _wait_until(loop.time() + _CLAIM_RELEASE_DRAIN_TIMEOUT_S)
+        if _claim_release_tasks:
+            log.warning(
+                "Review-card claim releases survived cancellation at shutdown; "
+                "leaving %d task(s).",
+                len(_claim_release_tasks),
+            )
+    if cancelled is not None:
+        raise cancelled
+
+
 def configure(bot: Client) -> None:
     """Attach the live bot the scheduled job must use."""
     global _BOT
@@ -91,6 +141,10 @@ async def run() -> None:
         raise
     except Exception:
         log.exception("Notification worker tick failed.")
+        # * Re-raise so the scheduler records the failed tick instead of a
+        # * silent success, matching the maintenance jobs in
+        # * tcbot/database/scheduler/jobs.py.
+        raise
 
 
 async def run_once(bot: Client) -> None:
@@ -354,10 +408,27 @@ async def _process_task(
                     and not is_local_peer_miss_or_pagination(exc),
                     probe_token=outcome_token,
                 )
-            if is_permanent_telegram_error(exc):
+            # * Gone edit targets and not-modified settle below as skipped/sent
+            # * even when their markers also appear on the permanent list:
+            # * for an edit caller a vanished card is benign (the dispatcher
+            # * documents the same split), while enforcement stays permanent.
+            if (
+                is_permanent_telegram_error(exc)
+                and not is_edit_target_gone_error(exc)
+                and not (is_bad_request(exc) and is_edit_not_modified_error(exc))
+            ):
                 # * Missing rights or lost membership cannot recover on retry.
                 # * Terminalize the card so an operator can see why it stayed
                 # * closed instead of spending five more edits on the same refusal.
+                log.exception(
+                    "Review-card edit permanently refused for action=%d chat=%d "
+                    "message=%d (attempt %d/%d)",
+                    action_id,
+                    chat_id,
+                    message_id,
+                    attempts,
+                    _MAX_ATTEMPTS,
+                )
                 await _complete(
                     state="failed",
                     error=str(exc),
@@ -450,4 +521,4 @@ async def _process_task(
         raise
 
 
-__all__ = ["configure", "run", "run_once"]
+__all__ = ["configure", "drain_claim_releases", "run", "run_once"]

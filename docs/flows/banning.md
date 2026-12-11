@@ -20,7 +20,7 @@ Ownership: the command entry lives in `bans.py`; the flat modules
 `ban_session.py` own execution, the conversation factory, proof handlers, and
 the proof-session registry. `ban_confirmation.py` owns the re-ban freshness
 guard; `menus/proof.py` owns the shared proof prompt. Durable delivery lives in
-`tcbot/workers/enforcement.py`; persistence lives in `bans_db/` and
+`tcbot/workers/enforcement/core.py`; persistence lives in `bans_db/` and
 `moderation_db.py`.
 
 ## Commands and access
@@ -178,7 +178,7 @@ the best-effort semantics. See
 sequenceDiagram
     participant Flow as execute_ban
     participant DB as bans_db and moderation_delivery
-    participant Work as tcbot.workers.enforcement
+    participant Work as tcbot.workers.enforcement.core
     participant Bot as Telegram
     participant Mod as Moderator
     participant Target as Banned user
@@ -292,7 +292,7 @@ new ban and `proof_caption_update` for a re-ban.
 | `on_ban_update_continue` | `ban_confirmation.py` | Re-ban confirmation handler. |
 | `stale_ban_callback` | `ban_confirmation.py` | Prompt freshness guard. |
 | `demote_before_enforcement` | `helper/demote_actions.py` | Best-effort pre-fanout demote. |
-| `run_once`, `deliver_queued_run` | `workers/enforcement.py` | Durable delivery. |
+| `run_once`, `deliver_queued_run` | `workers/enforcement/core.py` | Durable delivery. |
 
 ## Persistence touchpoints
 

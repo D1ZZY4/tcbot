@@ -46,7 +46,7 @@ from tcbot.utils.dispatch import (
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
-from tcbot.workers.enforcement import report_join_enforcement_failure
+from tcbot.workers.enforcement.reporting import report_join_enforcement_failure
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

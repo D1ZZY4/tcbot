@@ -43,7 +43,7 @@ owns, and how the process comes up. The flows drawn as diagrams are in
 | `tcbot/__main__.py` | Application lifecycle, error reporting, handler registration, Kurigram polling transport, and shutdown drains. |
 | `tcbot/alive.py` | Flask keep-alive server with `/health` and `/metrics` (the latter only with the observability extra installed). |
 | `tcbot/telegram_actions.py` | Shared member-restriction primitives used by join enforcement, kick handling, connect replay, fail-closed removal, and moderation delivery. |
-| `tcbot/workers/enforcement.py` | Claim and deliver queued `apply`, `revoke`, and `reconcile` runs with bounded concurrency and repair reporting. |
+| `tcbot/workers/enforcement/` | Claim and deliver queued `apply`, `revoke`, and `reconcile` runs with bounded concurrency and repair reporting (`core.py`), plus delivery gates, outcome reporting, and the claim-release registry submodules. |
 | `tcbot/workers/review_cards.py` | Retry review-card edits from the durable notification outbox. |
 | `tcbot/utils/errors/` | Error taxonomy: Telegram and database exception predicates (`exceptions.py`), classification labels and hints (`classify.py`), and exact-secret redaction (`redaction.py`). |
 | `tcbot/database/moderation_delivery.py` | Run, target, attempt, queue, claim, settlement, recovery, repair, and reporting projections. |
@@ -153,15 +153,17 @@ the database and Telegram-primitive layers and below the command handlers.
 
 | Path | Responsibility |
 |---|---|
-| `workers/enforcement.py` | Claim queued moderation runs, validate the action and target, deliver in bounded chunks, settle each target, and report a partial outcome. |
+| `workers/enforcement/core.py` | Claim queued moderation runs, validate the action and target, deliver in bounded chunks, settle each target, and report a partial outcome. |
 | `workers/review_cards.py` | Claim due review-card edits, respect the Telegram circuit, and settle only the claim it observed. |
 
 Workers never import command modules or conversation flows. The database layer
 never imports a worker. Startup passes the worker entry points into the
 scheduler, so a schema tool or a health-only host does not load delivery code.
-Claim sizing and probe ownership stay in `enforcement.py`: they share the
+Claim sizing and probe ownership stay in `enforcement/core.py`: they share the
 breaker's admission state with the delivery loop and do not form a separate
-domain boundary.
+domain boundary. The refusal matrix and corrective queueing live in
+`enforcement/gates.py`, outcome recording in `enforcement/reporting.py`, and
+the detached claim-release registry in `enforcement/releases.py`.
 
 ## Runtime utilities
 

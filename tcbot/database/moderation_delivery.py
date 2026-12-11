@@ -5,19 +5,26 @@
 """Durable moderation delivery: queue, claim, settle, recover, and repair.
 
 This module owns the moderation run, target, and attempt tables. Delivery
-orchestration lives in :mod:`tcbot.workers.enforcement`; the raw statements
+orchestration lives in :mod:`tcbot.workers.enforcement.core`; the raw statements
 live in :mod:`tcbot.database.moderation_delivery_sql`.
 """
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
 
 from tcbot import cfg
-from tcbot.database.engine import db_call, fetch_value, run_transaction
+from tcbot.database.engine import (
+    db_call,
+    fetch_all,
+    fetch_one,
+    fetch_value,
+    run_transaction,
+)
 from tcbot.database.moderation_delivery_sql import (
     _ATTEMPT_INSERT,
     _CANCEL_RUN,
@@ -28,6 +35,8 @@ from tcbot.database.moderation_delivery_sql import (
     _CLEAR_CANCELLED_RETRIES,
     _COMPLETE_EMPTY_RUN,
     _CONNECT_REPLAY_ACTIONS,
+    _CORRECTIVE_LATEST,
+    _CORRECTIVE_VERSION,
     _DEFER_RUNS,
     _HAS_DELIVERABLE_TARGET,
     _JOIN_ACTION_LOCK,
@@ -46,14 +55,15 @@ from tcbot.database.moderation_delivery_sql import (
     _RUN_BY_KEY,
     _RUN_CLAIM,
     _RUN_REPORT,
+    _RUN_TARGET_DISPOSITION,
     _STALE_RECOVERY,
     _TARGET_CLAIM,
     _TARGET_LOCK,
     _TARGET_REPORT,
     _TARGET_UPDATE,
+    _TERMINAL_WARN_CLEARS,
     _UNSETTLED_RUNS,
 )
-from tcbot.database.types import as_int
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import utc_now
 
@@ -65,6 +75,17 @@ MAX_ATTEMPTS: int = 3
 # * The worker and pg_cron share one stale window. A claim older than this
 # * belongs to a dead worker; a younger one still belongs to its claimant.
 STALE_AFTER: timedelta = timedelta(minutes=30)
+
+# * A kick's dormant reconcile run is queued in the same transaction as the
+# * kick row, before the executor delivers its inline ban+unban pair and
+# * cancels that run. Claiming it during that window would unban a user
+# * who is not banned yet, close the kick as repaired, and then leave the
+# * executor's later ban stranded behind a terminal run. Pending reconcile
+# * targets therefore stay unclaimable until the run is this old; the
+# * executor normally cancels within seconds, and a crashed executor
+# * leaves a run that becomes claimable once the grace passes. Due retries
+# * of an already-attempted reconcile are not gated.
+KICK_RECONCILE_GRACE: timedelta = timedelta(minutes=2)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -93,16 +114,6 @@ class RepairResult:
     targets: int = 0
 
 
-@dataclass(frozen=True)
-class DeliveryOutcome:
-    """The per-group delivery counts of one enforcement run."""
-
-    total: int
-    applied: int
-    failed: int
-    pending: int
-
-
 # ───────────────────────────── Claims ───────────────────────────── #
 
 
@@ -110,7 +121,13 @@ async def claim_runs(limit: int = 10) -> list[dict[str, object]]:
     """Claim queued enforcement runs for one worker."""
 
     async def _work(sess: AsyncSession) -> list[dict[str, object]]:
-        result = await sess.execute(_RUN_CLAIM, {"limit": limit})
+        result = await sess.execute(
+            _RUN_CLAIM,
+            {
+                "limit": limit,
+                "reconcile_grace_seconds": int(KICK_RECONCILE_GRACE.total_seconds()),
+            },
+        )
         return [dict(row) for row in result.mappings()]
 
     return await run_transaction(_work)
@@ -137,6 +154,7 @@ async def claim_targets(run_id: int, limit: int = 100) -> list[dict[str, object]
                 "run_id": run_id,
                 "limit": limit,
                 "primary_chat_id": cfg.main_group,
+                "reconcile_grace_seconds": int(KICK_RECONCILE_GRACE.total_seconds()),
             },
         )
         return [dict(row) for row in result.mappings()]
@@ -377,6 +395,45 @@ async def queue_connect_replay(
 # ───────────────────────────── Settlement ───────────────────────── #
 
 
+async def _queue_corrective_run(
+    sess: AsyncSession,
+    *,
+    action_id: int,
+    operation: str,
+    prefix: str,
+    targets: Sequence[int],
+) -> int:
+    """Queue one corrective run, minting a fresh version past a terminal one.
+
+    The latest run under *prefix* is reused while it is queued or running,
+    so repeated calls extend the corrective run for new chats. A terminal
+    latest (including ``cancelled``, which :func:`queue_run` refuses to
+    reuse) mints the next version instead of wedging every later call on
+    the same fixed key. Serialized per action by the action row lock, in
+    the same pattern as join repair.
+    """
+    await sess.execute(_JOIN_ACTION_LOCK, {"action_id": action_id})
+    params = {
+        "action_id": action_id,
+        "operation": operation,
+        "prefix": f"{prefix}%",
+    }
+    latest = (await sess.execute(_CORRECTIVE_LATEST, params)).mappings().first()
+    if latest is not None and str(latest["status"]) in ("queued", "running"):
+        key = str(latest["idempotency_key"])
+    else:
+        version = int(await sess.scalar(_CORRECTIVE_VERSION, params) or 0)
+        key = f"{prefix}v{version + 1}"
+    return await queue_run(
+        sess,
+        action_id=action_id,
+        operation=operation,
+        idempotency_key=key,
+        requested_by_user_id=None,
+        chat_ids=targets,
+    )
+
+
 async def queue_stale_apply_revoke(
     action_id: int, chat_ids: Sequence[int], *, token: str
 ) -> int | None:
@@ -393,13 +450,39 @@ async def queue_stale_apply_revoke(
         return None
 
     async def _work(sess: AsyncSession) -> int:
-        return await queue_run(
+        return await _queue_corrective_run(
             sess,
             action_id=action_id,
             operation="revoke",
-            idempotency_key=(f"moderation:{action_id}:revoke:stale-apply:{token}:v1"),
-            requested_by_user_id=None,
-            chat_ids=targets,
+            prefix=f"moderation:{action_id}:revoke:stale-apply:{token}:",
+            targets=targets,
+        )
+
+    return await run_transaction(_work)
+
+
+async def queue_corrective_apply(
+    action_id: int, chat_ids: Sequence[int], *, token: str
+) -> int | None:
+    """Queue a durable re-apply for chats a superseded lift already cleared.
+
+    Mirror of :func:`queue_stale_apply_revoke` for the opposite race: a
+    revoke chunk that landed before the worker noticed the superseding
+    decision lifted restrictions the newer decision had set. *token* is
+    the superseded revoke run id, so repeated calls for one run extend
+    the same corrective run instead of creating several.
+    """
+    targets = [chat_id for chat_id in dict.fromkeys(chat_ids) if chat_id]
+    if action_id <= 0 or not targets:
+        return None
+
+    async def _work(sess: AsyncSession) -> int:
+        return await _queue_corrective_run(
+            sess,
+            action_id=action_id,
+            operation="apply",
+            prefix=f"moderation:{action_id}:apply:corrective:{token}:",
+            targets=targets,
         )
 
     return await run_transaction(_work)
@@ -507,6 +590,23 @@ async def has_deliverable_target(run_id: int) -> bool:
     )
     value = await db_call(lambda: fetch_value(statement))
     return bool(value)
+
+
+async def run_target_disposition(run_id: int) -> tuple[int, int]:
+    """Return (total target rows, retryable target rows) for one run.
+
+    Retryable rows keep a future delivery path (pending, or failed with a
+    retry deadline) regardless of whether their chats are connected right
+    now. The empty-claim branch uses this to defer such runs instead of
+    cancelling them, which would clear their deadlines, and because
+    reconnect replay only re-queues applies, a cancelled revoke would
+    never be re-driven.
+    """
+    statement = _RUN_TARGET_DISPOSITION.bindparams(run_id=run_id)
+    row = await db_call(lambda: fetch_one(statement))
+    if row is None:
+        return 0, 0
+    return int(row["total_rows"] or 0), int(row["retryable_rows"] or 0)
 
 
 async def defer_runs(run_ids: Sequence[int]) -> int:
@@ -617,7 +717,24 @@ async def cancel_run(
             return "in_progress"
         return "terminal"
 
-    return await run_transaction(_work)
+    # * Cancellation locks targets before the run (through the refresh
+    # * trigger), while redrive locks the run first. The inverse orders can
+    # * deadlock; PostgreSQL aborts one transaction instead of hanging, and
+    # * cancellation is idempotent, so a bounded retry on deadlock or
+    # * serialization failure is safe. Other errors are not retried.
+    attempt = 0
+    while True:
+        try:
+            return await run_transaction(_work)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            attempt += 1
+            orig = getattr(exc, "orig", None)
+            sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+            if attempt >= 3 or sqlstate not in ("40P01", "40001"):
+                raise
+            await asyncio.sleep(0.05 * attempt)
 
 
 # ─────────────────────── Recovery and requeueing ────────────────── #
@@ -711,6 +828,25 @@ async def list_unsettled_runs(limit: int = 10) -> list[dict[str, object]]:
     return await run_transaction(_work)
 
 
+async def terminal_warn_clear_candidates(
+    limit: int = 50,
+) -> dict[int, list[int]]:
+    """Return landed chats of terminal automated bans that still hold live warns.
+
+    A process that dies after the final chunk settlement commits but
+    before its warn clear ran leaves the run terminal, so no worker ever
+    replays the clear. This sweep selection is self-terminating: once the
+    warns are cleared, the candidate disappears. Grouped by target user
+    in first-seen order.
+    """
+    statement = _TERMINAL_WARN_CLEARS.bindparams(limit=limit)
+    rows = await db_call(lambda: fetch_all(statement))
+    grouped: dict[int, list[int]] = {}
+    for row in rows:
+        grouped.setdefault(int(row["target_user_id"]), []).append(int(row["chat_id"]))
+    return grouped
+
+
 async def redrive_run(
     run_id: int,
     *,
@@ -749,109 +885,30 @@ async def redrive_run(
         await sess.execute(_REDRIVE_RUN, {"run_id": run_id})
         return RepairResult("queued", len(rows))
 
-    return await run_transaction(_work)
-
-
-def report_count(report: dict[str, object] | None, key: str, default: int = 0) -> int:
-    """Read one integer counter from a run report."""
-    return as_int((report or {}).get(key), default)
-
-
-def report_targets(report: dict[str, object] | None) -> list[dict[str, object]]:
-    """Return the target rows of a run report."""
-    raw = (report or {}).get("targets")
-    if not isinstance(raw, list):
-        return []
-    return [row for row in raw if isinstance(row, dict)]
-
-
-def failed_report_targets(
-    report: dict[str, object] | None,
-) -> list[dict[str, object]]:
-    """Return the targets whose delivery ended in failure."""
-    return [
-        target
-        for target in report_targets(report)
-        if str(target.get("status")) == "failed"
-    ]
-
-
-def landed_report_chat_ids(report: dict[str, object] | None) -> list[int]:
-    """Return the chats where the run did not fail."""
-    landed: list[int] = []
-    for target in report_targets(report):
-        if str(target.get("status")) not in ("succeeded", "skipped"):
-            continue
-        chat_id = target.get("chat_id")
-        if isinstance(chat_id, int):
-            landed.append(chat_id)
-    return landed
-
-
-def report_landed_count(report: dict[str, object] | None) -> int:
-    """Return the targets Telegram accepted or had nothing to do for."""
-    return report_count(report, "succeeded_count") + report_count(
-        report, "skipped_count"
-    )
-
-
-def delivery_outcome(
-    report: dict[str, object] | None, fallback_total: int = 0
-) -> DeliveryOutcome:
-    """Summarise from target rows, falling back to run counters.
-
-    *fallback_total* is the requested scope: a group disconnected during the
-    proof window has no target row and counts as pending. Run counters are
-    used only when the report could not be read at all.
-    """
-    targets = report_targets(report)
-    if targets:
-        statuses = [str(target.get("status") or "") for target in targets]
-        total = max(len(statuses), fallback_total)
-        applied = sum(status in ("succeeded", "skipped") for status in statuses)
-        failed = sum(status == "failed" for status in statuses)
-    else:
-        total = report_count(report, "target_count") or fallback_total
-        applied = report_landed_count(report)
-        failed = report_count(report, "failed_count")
-    return DeliveryOutcome(
-        total=total,
-        applied=applied,
-        failed=failed,
-        pending=max(0, total - applied - failed),
-    )
-
-
-def report_settled(report: dict[str, object] | None) -> bool:
-    """Return True when a run reached a terminal delivery status.
-
-    ``failed`` and ``partial`` are terminal for the current attempt: a
-    target that still has a retry deadline reopens the run as ``queued``
-    through the requeue pass, so those two states only describe a run with
-    no in-flight target. A report without a run status is settled only when
-    every target row it carries is terminal.
-    """
-    if report is None:
-        return False
-    if str(report.get("status") or "") in (
-        "completed",
-        "partial",
-        "failed",
-        "cancelled",
-    ):
-        return True
-    targets = report_targets(report)
-    return bool(targets) and all(
-        str(target.get("status") or "") in ("succeeded", "skipped", "failed")
-        for target in targets
-    )
+    # * Redrive locks the run before its targets, while claim and settle
+    # * lock targets before the run (through the refresh trigger). The
+    # * inverse orders can deadlock an operator re-drive against a live
+    # * delivery; the operation is idempotent, so a bounded retry on
+    # * deadlock or serialization failure is safe, exactly like cancel.
+    attempt = 0
+    while True:
+        try:
+            return await run_transaction(_work)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            attempt += 1
+            orig = getattr(exc, "orig", None)
+            sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+            if attempt >= 3 or sqlstate not in ("40P01", "40001"):
+                raise
+            await asyncio.sleep(0.05 * attempt)
 
 
 __all__ = [
     "MAX_ATTEMPTS",
     "STALE_AFTER",
     "CancelOutcome",
-    "DeliveryOutcome",
     "RepairResult",
     "RepairState",
     "cancel_run",
@@ -861,24 +918,20 @@ __all__ = [
     "complete_empty_run",
     "complete_target",
     "defer_runs",
-    "delivery_outcome",
-    "failed_report_targets",
     "has_deliverable_target",
-    "landed_report_chat_ids",
     "list_unsettled_runs",
     "load_run_action",
     "queue_connect_replay",
+    "queue_corrective_apply",
     "queue_join_enforcement",
     "queue_kick_unban_repair",
     "queue_run",
     "queue_stale_apply_revoke",
     "redrive_run",
     "release_claimed_targets",
-    "report_count",
-    "report_landed_count",
-    "report_settled",
-    "report_targets",
     "requeue_stale_runs",
     "run_id_by_idempotency_key",
     "run_report",
+    "run_target_disposition",
+    "terminal_warn_clear_candidates",
 ]

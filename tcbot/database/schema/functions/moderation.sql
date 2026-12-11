@@ -120,6 +120,54 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_moderation_actions_batch(p_limit integer) RETURNS bigint
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  v_expired_count bigint;
+BEGIN
+  -- * Bounded twin of expire_due_moderation_actions: only the oldest due
+  -- * p_limit decisions expire per call, so a large backlog commits
+  -- * progress per batch instead of rolling back as one unbounded sweep.
+  WITH picked AS (
+      SELECT id
+        FROM %SCHEMA%.moderation_actions
+       WHERE action_type IN ('ban', 'mute')
+         AND status = 'active'
+         AND expires_at IS NOT NULL
+         AND expires_at <= now()
+       ORDER BY expires_at, id
+       FOR UPDATE SKIP LOCKED
+       LIMIT p_limit
+  ), expired AS (
+      UPDATE %SCHEMA%.moderation_actions AS a
+         SET status = 'expired',
+             metadata = a.metadata - 'review_message_id' - 'review_timestamp'
+        FROM picked
+       WHERE a.id = picked.id
+       RETURNING a.id, a.action_type
+  ), withdrawn AS (
+      UPDATE %SCHEMA%.moderation_appeals AS ap
+         SET status = 'withdrawn',
+             resolved_at = now(),
+             decision_note = CASE expired.action_type
+                 WHEN 'mute' THEN 'Mute expired'
+                 ELSE 'Ban expired'
+             END
+        FROM expired
+       WHERE ap.action_id = expired.id
+         AND ap.status = 'pending'
+       RETURNING ap.id
+  )
+  SELECT count(*), (SELECT count(*) FROM withdrawn)
+    INTO v_expired_count
+    FROM expired;
+
+  RETURN v_expired_count;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_moderation_actions_and_queue_revokes() RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', '%SCHEMA%'
@@ -130,6 +178,22 @@ DECLARE
 BEGIN
     v_expired := %SCHEMA%.expire_due_moderation_actions();
     v_queued  := %SCHEMA%.queue_revoke_enforcement_for_expired_actions();
+
+    RETURN jsonb_build_object('expired_actions', v_expired,
+                              'revoke_runs_created', v_queued);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_moderation_actions_and_queue_revokes_batch(p_limit integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', '%SCHEMA%'
+    AS $$
+DECLARE
+    v_expired integer;
+    v_queued  integer;
+BEGIN
+    v_expired := %SCHEMA%.expire_due_moderation_actions_batch(p_limit);
+    v_queued  := %SCHEMA%.queue_revoke_enforcement_for_expired_actions_batch(p_limit);
 
     RETURN jsonb_build_object('expired_actions', v_expired,
                               'revoke_runs_created', v_queued);
@@ -585,6 +649,9 @@ CREATE OR REPLACE FUNCTION %SCHEMA%.prepare_moderation_enforcement_target() RETU
 DECLARE
   v_scope_type text;
   v_action_chat_id bigint;
+  v_repoint_source bigint := NULLIF(
+      current_setting('tcbot.chat_repoint_source', true), ''
+  )::bigint;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending'
@@ -629,8 +696,23 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  -- * The repoint transaction may move the chat of a target because
+  -- * Telegram retired the old id (the same exception the action guard
+  -- * grants). Every other field must stay identical, so this is a move,
+  -- * never a state transition smuggled through the repoint.
+  IF NEW.chat_id IS DISTINCT FROM OLD.chat_id THEN
+    IF v_repoint_source IS NOT NULL
+       AND OLD.chat_id = v_repoint_source
+       AND NEW.run_id = OLD.run_id
+       AND NEW.status = OLD.status
+       AND NEW.attempt_count = OLD.attempt_count
+       AND NEW.next_retry_at IS NOT DISTINCT FROM OLD.next_retry_at THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Enforcement target identity is immutable';
+  END IF;
+
   IF NEW.run_id IS DISTINCT FROM OLD.run_id
-     OR NEW.chat_id IS DISTINCT FROM OLD.chat_id
      OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'Enforcement target identity is immutable';
   END IF;
@@ -796,6 +878,48 @@ BEGIN
                WHERE r.action_id = a.id AND r.operation = 'revoke'
                  AND r.status <> 'cancelled'
            )
+    LOOP
+        PERFORM %SCHEMA%.queue_revoke_enforcement(
+            v_action_id,
+            format(
+                'moderation:%s:revoke:expire:v%s',
+                v_action_id,
+                (
+                    SELECT count(*) + 1
+                      FROM %SCHEMA%.moderation_enforcement_runs AS r
+                     WHERE r.action_id = v_action_id AND r.operation = 'revoke'
+                )
+            ),
+            NULL
+        );
+        v_count := v_count + 1;
+    END LOOP;
+
+    RETURN v_count;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION %SCHEMA%.queue_revoke_enforcement_for_expired_actions_batch(p_limit integer) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', '%SCHEMA%'
+    AS $$
+DECLARE
+    v_action_id bigint;
+    v_count     integer := 0;
+BEGIN
+    FOR v_action_id IN
+        SELECT a.id
+          FROM %SCHEMA%.moderation_actions AS a
+         WHERE a.status = 'expired'
+           AND a.action_type IN ('ban', 'mute')
+           AND a.expires_at IS NOT NULL
+           AND NOT EXISTS (
+               SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
+               WHERE r.action_id = a.id AND r.operation = 'revoke'
+                 AND r.status <> 'cancelled'
+           )
+         ORDER BY a.expires_at, a.id
+         LIMIT p_limit
     LOOP
         PERFORM %SCHEMA%.queue_revoke_enforcement(
             v_action_id,

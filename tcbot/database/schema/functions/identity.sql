@@ -97,6 +97,8 @@ DECLARE
     v_dropped_members integer;
     v_requests  integer;
     v_settings  integer;
+    v_targets   integer;
+    v_notifications integer;
     v_was_active boolean;
 BEGIN
     IF p_old_chat_id IS NULL OR p_new_chat_id IS NULL
@@ -209,6 +211,33 @@ BEGIN
      WHERE chat_id = p_old_chat_id OR origin_chat_id = p_old_chat_id;
     GET DIAGNOSTICS v_actions = ROW_COUNT;
 
+    -- * Pending delivery follows the group. A still-untouched pending
+    -- * target whose run already targets the new chat is dropped instead
+    -- * of colliding with it; retryable failed targets keep their attempt
+    -- * history and move even when the run also covers the new chat is
+    -- * impossible, so a conflict there simply leaves the row stranded on
+    -- * the retired chat, which the claim never selects.
+    DELETE FROM %SCHEMA%.moderation_enforcement_targets AS t
+     WHERE t.chat_id = p_old_chat_id
+       AND t.status = 'pending'
+       AND t.attempt_count = 0
+       AND EXISTS (
+           SELECT 1 FROM %SCHEMA%.moderation_enforcement_targets AS n
+            WHERE n.run_id = t.run_id AND n.chat_id = p_new_chat_id
+       );
+
+    UPDATE %SCHEMA%.moderation_enforcement_targets
+       SET chat_id = p_new_chat_id
+     WHERE chat_id = p_old_chat_id
+       AND (status = 'pending'
+            OR (status = 'failed' AND next_retry_at IS NOT NULL));
+    GET DIAGNOSTICS v_targets = ROW_COUNT;
+
+    UPDATE %SCHEMA%.moderation_notification_tasks
+       SET chat_id = p_new_chat_id, updated_at = now()
+     WHERE chat_id = p_old_chat_id AND state = 'pending';
+    GET DIAGNOSTICS v_notifications = ROW_COUNT;
+
     UPDATE %SCHEMA%.join_requests
        SET chat_id = p_new_chat_id
      WHERE chat_id = p_old_chat_id AND status = 'pending';
@@ -236,7 +265,9 @@ BEGIN
         'moved_members', v_members,
         'dropped_members', v_dropped_members,
         'moved_requests', v_requests,
-        'moved_settings', v_settings
+        'moved_settings', v_settings,
+        'moved_targets', v_targets,
+        'moved_notifications', v_notifications
     );
 END;
 $$;

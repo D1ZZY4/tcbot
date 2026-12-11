@@ -78,13 +78,14 @@ database and never `development`. `pg_restore --clean` drops objects in the
 target; that is safe only when the whole target database is disposable.
 
 ```bash
-PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore --dbname="$TARGET_DATABASE_URL" \
+PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore --dbname="$SAFE_TARGET_DATABASE_URL" \
   --schema=public \
   --clean --if-exists \
   tcbot-public.backup
 ```
 
-`$TARGET_DATABASE_URL` must point at the disposable restore database. Do not
+`$SAFE_TARGET_DATABASE_URL` is the credential-free URL of the disposable
+restore database (built the same way as `$SAFE_DATABASE_URL` above). Do not
 run this command against the URL the bot uses in production. `--schema=public`
 selects the dumped source schema; it does not rename it and does not make a live
 deployment safe.
@@ -96,13 +97,28 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0037_erasure_guard_columns`). The bot applies any pending revisions at
+`0039_repoint_delivery_targets`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
-Revision `0029` has a no-op downgrade: the retired function overloads are not
-recreated. Revision `0033` is the same: the dropped broadcast tables and
-helpers are not recreated by a downgrade. Restoring a database newer than the
-running code therefore requires the matching application version, not a
-downgrade.
+Downgrades do not rewind most recent revisions. For `0029` through `0037`:
+
+| Revision | Downgrade behaviour |
+|---|---|
+| `0029_drop_stale_overloads` | No-op: retired overloads stay dropped |
+| `0030_index_active_expiry` | Drops the expiry index |
+| `0031_drop_blank_reason_check` | Restores the check, and fails when blank reasons exist |
+| `0032_lock_run_refresh` | No-op: locked refresh functions and revocations stay |
+| `0033_drop_broadcast` | No-op: broadcast tables and helpers stay absent |
+| `0034_recovery_guards` | No-op: created tables, indexes, and schema objects stay |
+| `0035_revoke_guards` | No-op: retired definer functions stay dropped |
+| `0036_remove_transfer_permission` | Restores the transfer permission and Owner grant |
+| `0037_erasure_guard_columns` | No-op: the stricter erasure guard stays |
+| `0038_expiry_batches` | Drops the claim index; the additive batch functions stay |
+| `0039_repoint_delivery_targets` | No-op: scoped cron names and repoint moves stay |
+
+A downgrade across a no-op revision moves only the version stamp. Running
+older code against a schema that already applied those revisions can
+therefore fail. Restoring a database newer than the running code requires
+the matching application version or a backup restore, not a downgrade.
 
 ## Post-restore checks
 

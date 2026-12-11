@@ -37,7 +37,7 @@ from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
-from tcbot.workers.enforcement import deliver_queued_run
+from tcbot.workers.enforcement.core import deliver_queued_run
 
 log = get_logger(__name__)
 

@@ -10,21 +10,27 @@ outcome, and retries a transient failure. Executors import the immediate
 delivery entry point from here; the scheduler imports the tick entry point.
 The work is idempotent: a ban, mute, unban, or restore can be delivered more
 than once without harm.
+
+The claim loop in this module must stay together: its correctness depends
+on shared mutable state (in-flight claims, probe token, chunk results)
+flowing through claim, fan-out, settlement, post-chunk re-read, and
+warn-clear in one frame, with the caller's ``finally`` releasing exactly
+the claims this frame still owns.
 """
 
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from datetime import datetime
 
 from pyrogram import Client
 
 from tcbot import database as db
 from tcbot import telegram_actions
-from tcbot.database import moderation_delivery
+from tcbot.database import moderation_delivery, moderation_delivery_report
 from tcbot.database.types import as_int
 from tcbot.modules.helper.demote_actions import demote_before_enforcement
+from tcbot.modules.helper.guards import outranks
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.dispatch import (
@@ -34,67 +40,29 @@ from tcbot.utils.dispatch import (
     is_permanent_telegram_error,
     throw_if_cancelled,
 )
-from tcbot.utils.errors.exceptions import (
-    UnresolvableTarget,
-    flood_wait_delay,
-    matches_expected_refusal_token,
-)
+from tcbot.utils.errors.exceptions import UnresolvableTarget
 from tcbot.utils.logger import get_logger
-from tcbot.utils.time_and_date import to_utc
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
+from tcbot.workers.enforcement.gates import (
+    _clear_landed_warns,
+    _corrective_lift_queued,
+    _delivery_expiry_refusal,
+    _delivery_refusal,
+    _queue_corrective_reapply,
+    _queue_stale_apply_revoke,
+)
+from tcbot.workers.enforcement.releases import Claim, _start_claim_release
+from tcbot.workers.enforcement.reporting import _record_target
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-log = get_logger(__name__)
-
-# * run_id, target_id, attempt_count observed at claim time.
-Claim = tuple[int, int, int]
+# * Logger name kept at the pre-split path so log filters and test capture
+# * keyed on the worker module keep matching after the package split.
+log = get_logger("tcbot.workers.enforcement")
 
 _BOT: Client | None = None
 _MAX_RUNS_PER_TICK: int = 10
 _MAX_TARGETS_PER_RUN: int = 100
 # * Upper bound on one delivery chunk; the breaker headroom tightens it further.
 _DELIVERY_CHUNK: int = 10
-_MAX_ATTEMPTS: int = moderation_delivery.MAX_ATTEMPTS
-_RETRY_DELAY = timedelta(minutes=5)
-
-
-# * Strong references to shielded claim releases. A second cancellation
-# * detaches the shielded task from its caller; the registry keeps it owned
-# * (and observable) until it finishes instead of relying on the caller.
-_claim_release_tasks: set[asyncio.Task[None]] = set()
-
-
-def _observe_release(task: asyncio.Task[None]) -> None:
-    """Observe a compensating release that outlives a cancelled caller."""
-    _claim_release_tasks.discard(task)
-    if task.cancelled():
-        return
-    exc = task.exception()
-    if exc is not None:
-        log.error("Enforcement claim release failed: %s", exc, exc_info=exc)
-
-
-async def _release_and_defer(claims: Sequence[Claim], run_ids: Sequence[int]) -> None:
-    """Return the claims this worker still owns, then defer their runs."""
-    # * The target release is fenced by the attempt claimed here; a run-scoped
-    # * write could terminalise another worker's delivery.
-    pairs = [(target_id, attempt) for _run_id, target_id, attempt in claims]
-    await moderation_delivery.release_claimed_targets(pairs)
-    await moderation_delivery.defer_runs(run_ids)
-
-
-def _start_claim_release(
-    claims: Sequence[Claim], run_ids: Sequence[int]
-) -> asyncio.Task[None]:
-    """Own a shielded release so a second cancellation cannot strand it."""
-    task = asyncio.create_task(
-        _release_and_defer(claims, run_ids), name="tcbot-enforcement-claim-release"
-    )
-    _claim_release_tasks.add(task)
-    task.add_done_callback(_observe_release)
-    return task
 
 
 def configure(bot: Client) -> None:
@@ -113,7 +81,12 @@ async def run() -> None:
     except asyncio.CancelledError:
         raise
     except Exception:
+        # * Re-raise after logging, like the review-card worker: a tick
+        # * that swallowed its failure would record a successful scheduler
+        # * run while the queue stalled. Per-run failures are already
+        # * isolated inside run_once, so only tick-level failures land here.
         log.exception("Enforcement worker tick failed.")
+        raise
 
 
 async def run_once(bot: Client) -> None:
@@ -124,6 +97,7 @@ async def run_once(bot: Client) -> None:
     starve every other expiry in the same tick.
     """
     await moderation_delivery.requeue_stale_runs()
+    await _sweep_terminal_warn_clears()
     # * Claiming a target consumes one of its three attempts even when the
     # * Telegram circuit is open and the call is skipped before it leaves the
     # * process. Leave the work queued while the circuit is OPEN so an outage
@@ -200,14 +174,14 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
     """Deliver one queued run now; return False when another worker owns it.
 
     The caller has already committed the decision and its run, so failing
-    to claim it is not an error: the scheduled worker delivers it, and the
+    to claim it is not a problem: the scheduled worker delivers it, and the
     run stays recoverable if this process dies before the claim.
 
     An OPEN Telegram circuit skips the claim entirely. A slot skipped by
-    the breaker never reaches Telegram, and recording it as a failed
-    attempt would exhaust the target's retry budget without a delivery.
-    The run stays queued for the scheduled worker, which pauses while the
-    circuit is open.
+    the breaker never reaches Telegram, and recording it as a failed attempt
+    would exhaust the target's retry budget without a delivery. The run
+    stays queued for the scheduled worker, which pauses while the circuit
+    is open.
     """
     state = _cb.telegram.state
     if state is CircuitState.OPEN:
@@ -258,83 +232,6 @@ async def deliver_queued_run(bot: Client, run_id: int) -> bool:
                 raise
             except Exception:
                 log.exception("Could not return an immediate run to the queue")
-
-
-def _delivery_refusal(
-    action: dict[str, object], operation: str
-) -> tuple[str, bool] | None:
-    """Return the reason and expected flag when a run must not deliver."""
-    action_status = str(action.get("action_status") or "")
-    action_type = str(action.get("action_type") or "")
-    supported = (
-        (
-            operation == "apply"
-            and action_status == "active"
-            and action_type in ("ban", "mute")
-        )
-        or (
-            operation == "revoke"
-            and action_status in ("expired", "revoked")
-            and action_type in ("ban", "mute")
-        )
-        or (
-            operation == "reconcile"
-            and action_status in ("completed", "failed")
-            and action_type == "kick"
-        )
-    )
-    if not supported:
-        return (
-            f"unsupported {operation!r} run for "
-            f"{action_type!r} action in {action_status!r} state",
-            False,
-        )
-    if operation == "revoke" and bool(action.get("newer_active")):
-        return (
-            "a newer active decision of the same type supersedes this revoke",
-            True,
-        )
-    if (
-        operation == "apply"
-        and action_type == "mute"
-        and bool(action.get("active_ban"))
-    ):
-        # * A queued mute applied after a ban would replace the ban's complete
-        # * ChatBannedRights with a mute. The ban wins.
-        return ("an active federation ban supersedes this mute apply", True)
-    if (
-        operation == "revoke"
-        and action_type == "mute"
-        and bool(action.get("active_ban"))
-    ):
-        # * channels.editBanned replaces all rights. An unmute would clear an
-        # * active federation ban while the ban record stays in force.
-        return ("an active federation ban supersedes this mute revoke", True)
-    if operation == "reconcile" and bool(action.get("active_ban")):
-        return ("an active federation ban supersedes the kick repair", True)
-    return None
-
-
-def _delivery_expiry_refusal(
-    action: dict[str, object], operation: str, action_type: str
-) -> tuple[str, bool] | None:
-    """Return the reason a timed apply is no longer enforceable."""
-    if operation != "apply":
-        return None
-    expires_at = action.get("expires_at")
-    if not isinstance(expires_at, datetime):
-        return None
-    server_now = action.get("server_now")
-    if not isinstance(server_now, datetime):
-        return ("the run carries no server clock", False)
-    remaining = to_utc(expires_at) - to_utc(server_now)
-    if remaining <= timedelta(0):
-        return ("the decision expired before its delivery", True)
-    if action_type == "mute" and not telegram_actions.mute_is_enforceable(
-        until_date=expires_at, server_now=server_now
-    ):
-        return ("the mute would reach Telegram with too little time left", True)
-    return None
 
 
 async def _process_run(
@@ -460,6 +357,60 @@ async def _process_run(
                 expected=True,
             )
             return
+        filed_by = as_int(action.get("requested_by_user_id"))
+        # * System-produced runs carry no human filer to outrank: automated
+        # * threshold bans, connect replay (whose recorded requester is the
+        # * connecting chat owner, not the decision actor), and any run whose
+        # * requester differs from the decision actor. Deferring those would
+        # * deadlock against the demote gate below, which is what resolves a
+        # * promoted target, so they skip the rank comparison entirely while
+        # * owner protection and the demote gate still run.
+        run_key = str(action.get("run_idempotency_key") or "")
+        actor_id = as_int(action.get("actor_user_id"))
+        system_run = (
+            str(action.get("action_origin") or "") in ("automated", "system")
+            or ":connect-replay:" in run_key
+            or (filed_by > 0 and actor_id > 0 and filed_by != actor_id)
+        )
+        if filed_by > 0 and not system_run:
+            # * Independent fresh reads, so they settle together before the
+            # * outrank decision; a failed read defers instead of delivering.
+            executor_r, target_r = await asyncio.gather(
+                db.users_roles.get_effective_role(filed_by, fresh=True),
+                db.users_roles.get_effective_role(target_user_id, fresh=True),
+                return_exceptions=True,
+            )
+            throw_if_cancelled((executor_r, target_r))
+            if isinstance(executor_r, BaseException) or isinstance(
+                target_r, BaseException
+            ):
+                failed = (
+                    executor_r if isinstance(executor_r, BaseException) else target_r
+                )
+                log.error(
+                    "Filing-executor rank check failed for run=%d; deferring: %s",
+                    run_id,
+                    failed,
+                    exc_info=failed,
+                )
+                return
+            if not outranks(executor_r, target_r):
+                log.warning(
+                    "Enforcement run=%d cancelled: filing executor=%d no longer "
+                    "outranks target=%d role=%s",
+                    run_id,
+                    filed_by,
+                    target_user_id,
+                    target_r,
+                )
+                await moderation_delivery.cancel_run(
+                    run_id,
+                    error_detail=(
+                        "the filing executor no longer outranks the target role"
+                    ),
+                    expected=True,
+                )
+                return
         if (
             action_type in ("ban", "mute")
             and action.get("has_claimable_target") is not False
@@ -484,6 +435,30 @@ async def _process_run(
                     expected=True,
                 )
                 return
+            # * A landed demote leaves no live role. A surviving staff role
+            # * means the removal did not land, so deferring keeps federation
+            # * rank beside an active decision instead of delivering past it.
+            try:
+                live_role = await db.users_roles.get_effective_role(
+                    target_user_id, fresh=True
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception(
+                    "Live role re-read failed for enforcement run=%d; deferring",
+                    run_id,
+                )
+                return
+            if live_role in db.users_roles.STAFF_ROLES:
+                log.warning(
+                    "Enforcement run=%d deferred: target=%d still holds role=%s "
+                    "after the demote",
+                    run_id,
+                    target_user_id,
+                    live_role,
+                )
+                return
     # * A warn-threshold ban is deferred to this worker. The handler cannot
     # * clear warnings for chats that have not landed yet, so every chunk of
     # * this run clears its own landed chats. Manual bans never touch warns.
@@ -495,6 +470,49 @@ async def _process_run(
         and str(action.get("action_origin") or "") == "automated"
     ):
         warn_clear_user = target_user_id
+        # * A crash after a chunk settled but before its warn clear ran is
+        # * replayed from the durable landed targets, so clearing warns stays
+        # * idempotent across restarts instead of depending on memory.
+        try:
+            prior_report = await moderation_delivery.run_report(run_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception(
+                "Prior warn-clear replay read failed for run=%d; continuing",
+                run_id,
+            )
+            prior_report = None
+        prior_landed = moderation_delivery_report.landed_report_chat_ids(prior_report)
+        if prior_landed:
+            await _clear_landed_warns(warn_clear_user, prior_landed)
+
+    # * The demote gate above can wait on Telegram sends; a timed decision may
+    # * have expired or been superseded in that window. Re-read once before
+    # * claiming so the first chunk never delivers a stale restriction.
+    fresh_action = await moderation_delivery.load_run_action(run_id)
+    if fresh_action is None:
+        if await _corrective_lift_queued(run_id, action, operation):
+            await moderation_delivery.cancel_run(
+                run_id, error_detail="the action disappeared before delivery"
+            )
+        return
+    fresh_refusal = _delivery_refusal(
+        fresh_action, operation
+    ) or _delivery_expiry_refusal(fresh_action, operation, action_type)
+    if fresh_refusal is not None:
+        reason, expected = fresh_refusal
+        if not await _corrective_lift_queued(run_id, action, operation):
+            log.error(
+                "Enforcement run=%d deferred: corrective revoke could not be "
+                "queued before a stale first chunk",
+                run_id,
+            )
+            return
+        await moderation_delivery.cancel_run(
+            run_id, error_detail=reason, expected=expected
+        )
+        return
 
     # * Claim in small chunks capped by the breaker's remaining failure
     # * headroom. A claim consumes one of the target's three attempts before
@@ -547,19 +565,41 @@ async def _process_run(
                 # * A repair with no claimable target is not a successful
                 # * unban: the chat may be disconnected, so the record stays
                 # * failed and visible.
-                await moderation_delivery.complete_empty_run(run_id)
-                # * A run with rows but no deliverable target would be
-                # * claimed and deferred on every tick forever. Close it once
-                # * with an explicit reason instead.
-                if not await moderation_delivery.has_deliverable_target(run_id):
-                    await moderation_delivery.cancel_run(
-                        run_id,
-                        error_detail=(
-                            "no target of the run is deliverable: every "
-                            "remaining chat is disconnected or not due for retry"
-                        ),
-                        expected=True,
-                    )
+                if await moderation_delivery.has_deliverable_target(run_id):
+                    # * Another worker owns the claimable work; the caller's
+                    # * finally defers this run back to the queue.
+                    pass
+                else:
+                    (
+                        total_rows,
+                        retryable_rows,
+                    ) = await moderation_delivery.run_target_disposition(run_id)
+                    if total_rows == 0:
+                        await moderation_delivery.complete_empty_run(run_id)
+                    elif retryable_rows > 0:
+                        # ! CRITICAL: defer, do not cancel. Retryable targets
+                        # * exist but cannot reach Telegram now (disconnected
+                        # * chats or a future retry deadline). Cancelling
+                        # * would clear their deadlines, and reconnect replay
+                        # * only re-queues applies, so a lost revoke would
+                        # * never be re-driven after the chat returns.
+                        log.debug(
+                            "Enforcement run=%d deferred: %d retryable "
+                            "target(s) undeliverable this tick",
+                            run_id,
+                            retryable_rows,
+                        )
+                    else:
+                        # * Every target is terminal; nothing can be delivered
+                        # * by waiting. Close once with an explicit reason.
+                        await moderation_delivery.cancel_run(
+                            run_id,
+                            error_detail=(
+                                "no target of the run is deliverable: every "
+                                "remaining chat is disconnected or not due for retry"
+                            ),
+                            expected=True,
+                        )
             break
         for target in targets:
             target_id = as_int(target.get("id"))
@@ -665,8 +705,13 @@ async def _process_run(
                 break
         # * A revoke or reconcile chunk must not keep lifting restrictions
         # * after a superseding decision lands: the next chunk would clear
-        # * rights a newer ban or mute just set. Stop before it instead.
-        if operation in ("revoke", "reconcile") and landed:
+        # * rights a newer ban or mute just set. Re-read after every chunk,
+        # * landed or not: this side has no corrective counterpart for an
+        # * all-failure chunk, so gating the re-read on landed let the next
+        # * chunk lift a restriction the superseding decision had already
+        # * settled. Stop before it, and queue a durable re-apply for the
+        # * chats this chunk already lifted before cancelling.
+        if operation in ("revoke", "reconcile"):
             current = await moderation_delivery.load_run_action(run_id)
             if current is None:
                 log.error(
@@ -688,6 +733,20 @@ async def _process_run(
                     len(landed),
                     reason,
                 )
+                if not await _queue_corrective_reapply(
+                    run_id, current, operation, action_type, landed
+                ):
+                    # * The chunk already lifted these chats. Cancelling
+                    # * now would leave them unrestored with no durable
+                    # * re-apply, so defer: the caller's finally returns
+                    # * the run to the queue for the next tick.
+                    log.error(
+                        "Enforcement run=%d deferred: corrective re-apply for "
+                        "%d lifted chat(s) could not be queued",
+                        run_id,
+                        len(landed),
+                    )
+                    break
                 await moderation_delivery.cancel_run(
                     run_id, error_detail=reason, expected=expected
                 )
@@ -738,167 +797,24 @@ async def _deliver(
             await telegram_actions.unmute_member(bot, chat_id, user_id)
 
 
-def report_partial_failure(
-    *,
-    action: str,
-    target_id: int,
-    failed: int,
-    total: int,
-    run_id: int,
-    failed_targets: Sequence[Mapping[str, object]],
-) -> None:
-    """Surface an incomplete durable delivery at the right severity.
+async def _sweep_terminal_warn_clears() -> None:
+    """Replay warn clears a crash or a failed clear lost at terminal settlement.
 
-    The ledger's stored classification is authoritative: a target the
-    delivery path marked ``permanent`` cannot recover on retry, so it is an
-    expected operational outcome and must not page operators. Details are
-    consulted only for rows without that classification, which keeps a
-    flattened local peer miss from being re-read as a server refusal. One
-    unexpected target still reaches the error channel, so a genuine bug
-    beside an ordinary rights loss is never downgraded.
+    The refresh trigger terminalizes the run in the same commit as the
+    final settlement, before the per-chunk clear runs. A death or clear
+    failure in that window used to lose the clear permanently because no
+    path re-claims a terminal run. The candidate selection is
+    self-terminating: cleared warns no longer match it.
     """
-
-    def _detail(target: Mapping[str, object]) -> str:
-        return str(target.get("last_error_detail") or "")
-
-    def _expected(target: Mapping[str, object]) -> bool:
-        # * "permanent" comes from a Telegram refusal the delivery path proved
-        # * unrecoverable. "expected_cancel" is a terminal decision outcome.
-        # * A bare "cancelled" is an internal defect and stays reportable.
-        if str(target.get("last_error_kind") or "") in (
-            "permanent",
-            "expected_cancel",
-        ):
-            return True
-        return matches_expected_refusal_token(_detail(target))
-
-    if failed <= 0:
-        return
-    if failed_targets and all(_expected(target) for target in failed_targets):
-        log.warning(
-            "%s enforcement for user=%d left %d/%d group(s) refused (run %s): %s",
-            action,
-            target_id,
-            failed,
-            total,
-            run_id,
-            _detail(failed_targets[0]),
-        )
-        return
-    unexpected = next(
-        (_detail(target) for target in failed_targets if not _expected(target)), ""
-    )
-    log.error(
-        "%s enforcement for user=%d left %d/%d group(s) failed (run %s)",
-        action,
-        target_id,
-        failed,
-        total,
-        run_id,
-        exc_info=RuntimeError(unexpected) if unexpected else None,
-    )
-
-
-def report_join_enforcement_failure(
-    *,
-    action: str,
-    user_id: int,
-    chat_id: int,
-    exc: BaseException,
-) -> bool:
-    """Log one join-time enforcement refusal and return True when it is benign.
-
-    The severity decision belongs with the other enforcement outcomes so a
-    rights loss or an unaddressable target is never shipped as a code incident.
-    Call from inside the ``except`` block: unexpected failures keep their live
-    traceback through ``log.exception``. A benign refusal needs no repair; a
-    permanent refusal stays visible in the ledger's durable record.
-    """
-    if is_benign_telegram_error(exc):
-        log.debug(
-            "%s on join was benign for uid=%d in chat=%d: %s",
-            action,
-            user_id,
-            chat_id,
-            exc,
-        )
-        return True
-    if is_permanent_telegram_error(exc):
-        log.warning(
-            "%s on join refused for uid=%d in chat=%d: %s",
-            action,
-            user_id,
-            chat_id,
-            exc,
-        )
-        return False
-    log.exception(
-        "%s on join failed for uid=%d in chat=%d",
-        action,
-        user_id,
-        chat_id,
-    )
-    return False
-
-
-async def _clear_landed_warns(user_id: int, chat_ids: list[int]) -> None:
-    """Clear the warnings of chats where an automated ban actually landed."""
-    if user_id <= 0 or not chat_ids:
-        return
     try:
-        await db.warns_db.clear_warns_for_chats(user_id, chat_ids)
+        candidates = await moderation_delivery.terminal_warn_clear_candidates()
     except asyncio.CancelledError:
         raise
     except Exception:
-        log.exception("Warn cleanup failed for user=%d after enforcement", user_id)
-
-
-async def _corrective_lift_queued(
-    run_id: int, action: dict[str, object], operation: str
-) -> bool:
-    """Queue lifts for chats an earlier chunk of this run already restricted.
-
-    Returns True when the run may be cancelled (nothing landed, or the
-    corrective lift is durable) and False when the lift could not be
-    queued, meaning the run must be deferred instead of cancelled.
-    """
-    if operation != "apply":
-        return True
-    report = await moderation_delivery.run_report(run_id)
-    landed = moderation_delivery.landed_report_chat_ids(report)
-    if not landed:
-        return True
-    return await _queue_stale_apply_revoke(
-        run_id, as_int(action.get("action_id")), landed
-    )
-
-
-async def _queue_stale_apply_revoke(
-    run_id: int, action_id: int, chat_ids: Sequence[int]
-) -> bool:
-    """Queue a durable lift for chats a superseded apply already restricted.
-
-    The apply and the revoke are separate runs, so a revoke that commits while
-    a chunk is in flight can be overtaken by that chunk. This is the repair
-    path for the chats the stale chunk reached; it is idempotent per apply run.
-    Returns False when the lift could not be queued: the caller must defer
-    the run instead of cancelling it, or the restricted chats would keep
-    the stale restriction with no durable lift.
-    """
-    try:
-        queued_id = await moderation_delivery.queue_stale_apply_revoke(
-            action_id, chat_ids, token=str(run_id)
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception(
-            "Could not queue a corrective revoke for run=%d action=%d",
-            run_id,
-            action_id,
-        )
-        return False
-    return queued_id is not None
+        log.exception("Terminal warn-clear sweep selection failed")
+        return
+    for user_id, chat_ids in candidates.items():
+        await _clear_landed_warns(user_id, chat_ids)
 
 
 async def _close_repaired_kick(action_id: int) -> None:
@@ -913,72 +829,9 @@ async def _close_repaired_kick(action_id: int) -> None:
         log.exception("Kick status restore failed for action=%s", action_id)
 
 
-async def _record_target(target: dict[str, object], result: object) -> bool:
-    """Persist one target result and schedule a bounded retry on failure.
-
-    Returns ``True`` when the outcome was recorded for this claim. A stale
-    worker whose attempt was replaced gets ``False`` and must not treat the
-    target as delivered.
-    """
-    target_id = as_int(target.get("id"))
-    attempts = as_int(target.get("attempt_count"))
-    if target_id <= 0:
-        return False
-    if result is None:
-        return await moderation_delivery.complete_target(
-            target_id,
-            expected_attempt=attempts,
-            status="succeeded",
-            outcome="succeeded",
-        )
-    if isinstance(result, BaseException) and is_permanent_telegram_error(result):
-        # * A missing right or a lost membership cannot recover on its own.
-        # * The target is terminal so the failure stays visible to an
-        # * operator; retrying it would only repeat the same refusal.
-        return await moderation_delivery.complete_target(
-            target_id,
-            expected_attempt=attempts,
-            status="failed",
-            outcome="failed",
-            error_kind="permanent",
-            error_detail=str(result),
-        )
-    if isinstance(result, BaseException) and is_benign_telegram_error(result):
-        return await moderation_delivery.complete_target(
-            target_id,
-            expected_attempt=attempts,
-            status="skipped",
-            outcome="skipped",
-            error_kind=type(result).__name__,
-            error_detail=str(result),
-        )
-    detail = str(result)
-    retry = attempts < _MAX_ATTEMPTS
-    # * Retry at the deadline Telegram asked for. A fixed five-minute wait can
-    # * spend the whole attempt budget before a long flood cooldown expires.
-    delay = (
-        flood_wait_delay(result) if isinstance(result, BaseException) else None
-    ) or _RETRY_DELAY
-    # * The target trigger only accepts in_progress -> succeeded|skipped|failed.
-    # * A retry is a failed attempt with a due deadline, not a return to
-    # * pending; writing pending here aborts the attempt insert and strands
-    # * the target in_progress, which keeps its run running forever.
-    return await moderation_delivery.complete_target(
-        target_id,
-        expected_attempt=attempts,
-        status="failed",
-        outcome="failed",
-        error_kind=type(result).__name__ if isinstance(result, BaseException) else None,
-        error_detail=detail,
-        retry_after=delay if retry else None,
-    )
-
-
 __all__ = [
     "configure",
     "deliver_queued_run",
-    "report_join_enforcement_failure",
-    "report_partial_failure",
     "run",
     "run_once",
 ]

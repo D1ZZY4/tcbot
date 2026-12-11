@@ -19,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -105,6 +106,15 @@ Index(
 Index(
     "ix_moderation_enforcement_runs_requested_by",
     moderation_enforcement_runs.c.requested_by_user_id,
+)
+# * The worker claim filters queued runs and orders them by last-touched
+# * time; this partial index keeps that scan off the whole runs table as
+# * history grows.
+Index(
+    "ix_moderation_enforcement_runs_claim",
+    moderation_enforcement_runs.c.created_at,
+    moderation_enforcement_runs.c.id,
+    postgresql_where=text("status = 'queued'"),
 )
 
 # * The per-group result of one enforcement run.

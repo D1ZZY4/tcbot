@@ -58,9 +58,15 @@ from tcbot.utils.logger import ERROR_LEVEL, get_logger, set_text_scrubber
 from tcbot.utils.logger import setup as setup_logging
 from tcbot.utils.tasks import TaskTracker
 from tcbot.utils.transport import TELEGRAM_STARTUP_LOOKUP_TIMEOUT
-from tcbot.workers.enforcement import configure as configure_enforcement
-from tcbot.workers.enforcement import run as run_enforcement
+from tcbot.workers.enforcement.core import configure as configure_enforcement
+from tcbot.workers.enforcement.core import run as run_enforcement
+from tcbot.workers.enforcement.releases import (
+    drain_claim_releases as drain_enforcement_releases,
+)
 from tcbot.workers.review_cards import configure as configure_review_cards
+from tcbot.workers.review_cards import (
+    drain_claim_releases as drain_review_card_releases,
+)
 from tcbot.workers.review_cards import run as run_review_cards
 
 if TYPE_CHECKING:
@@ -578,6 +584,11 @@ async def _shutdown_subsystems() -> None:
         ("identity refresh", identity_refresh.identity_refresh_tasks.drain),
         ("member harvest", connect_common.harvest_tasks.drain),
         ("pending reports", report.drain_pending),
+        # * Detached claim releases write only to the database, which closes
+        # * last; drain them before the client stops so no release writes
+        # * against a closing pool.
+        ("enforcement claim releases", drain_enforcement_releases),
+        ("review-card claim releases", drain_review_card_releases),
         ("MTProto lease", mtproto_mod.stop),
         ("dispatcher", shutdown_dispatcher),
         ("MTProto park tasks", mtproto_mod.drain_park_tasks),

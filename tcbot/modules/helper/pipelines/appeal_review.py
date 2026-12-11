@@ -41,7 +41,8 @@ from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
-from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
+from tcbot.workers.enforcement.core import deliver_queued_run
+from tcbot.workers.enforcement.reporting import report_partial_failure
 
 if TYPE_CHECKING:
     from tcbot.database.documents import BanDoc
@@ -375,12 +376,12 @@ class ApproveMixin:
         except Exception:
             log.exception("approve_appeal: run report failed for run %s", run_id)
             report = None
-        failed = db.moderation_delivery.report_count(report, "failed_count")
+        failed = db.moderation_delivery_report.report_count(report, "failed_count")
         if failed:
             # * Reuse the single owner of partial-delivery reporting so the
             # * stored Telegram refusal becomes the attached exception. Logging
             # * the count alone produced an "Unknown / no exception" report.
-            failed_targets = db.moderation_delivery.failed_report_targets(report)
+            failed_targets = db.moderation_delivery_report.failed_report_targets(report)
             report_partial_failure(
                 action="Appeal approve",
                 target_id=target_id,
@@ -393,9 +394,9 @@ class ApproveMixin:
         # * every group accepted the lift. Promise the full outcome only for a
         # * settled run with no failed or pending target; anything else waits
         # * on the durable worker, and the copy says so.
-        outcome = db.moderation_delivery.delivery_outcome(report, len(chat_ids))
+        outcome = db.moderation_delivery_report.delivery_outcome(report, len(chat_ids))
         fully_lifted = (
-            db.moderation_delivery.report_settled(report)
+            db.moderation_delivery_report.report_settled(report)
             and outcome.failed == 0
             and outcome.pending == 0
         )

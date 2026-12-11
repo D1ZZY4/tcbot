@@ -14,7 +14,7 @@ import pytest
 from tcbot import database as db
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.dispatch import count_transient_errors
-from tcbot.workers import enforcement
+from tcbot.workers.enforcement import core as enforcement
 
 
 class _Bot:

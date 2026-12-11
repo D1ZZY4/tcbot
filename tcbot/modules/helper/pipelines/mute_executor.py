@@ -31,7 +31,8 @@ from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import fmt_duration, utc_now
-from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
+from tcbot.workers.enforcement.core import deliver_queued_run
+from tcbot.workers.enforcement.reporting import report_partial_failure
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -334,8 +335,8 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         except Exception:
             log.exception("Mute run report failed for run %s", run_id)
             report = None
-        failed_targets = db.moderation_delivery.failed_report_targets(report)
-        delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
+        failed_targets = db.moderation_delivery_report.failed_report_targets(report)
+        delivery = db.moderation_delivery_report.delivery_outcome(report, len(groups))
         total = delivery.total
         failed = delivery.failed
         pending = delivery.pending
@@ -606,9 +607,9 @@ async def execute_unmute(
     except Exception:
         log.exception("Unmute run report failed for run %s", run_id)
         report = None
-    settled = db.moderation_delivery.report_settled(report)
-    failed_targets = db.moderation_delivery.failed_report_targets(report)
-    delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
+    settled = db.moderation_delivery_report.report_settled(report)
+    failed_targets = db.moderation_delivery_report.failed_report_targets(report)
+    delivery = db.moderation_delivery_report.delivery_outcome(report, len(groups))
     total = delivery.total
     failed = delivery.failed
     pending = delivery.pending

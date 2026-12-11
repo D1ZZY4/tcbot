@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from tcbot.workers.enforcement import _delivery_refusal
+from tcbot.workers.enforcement.gates import _delivery_refusal
 
 
 def test_a_mute_apply_yields_to_an_active_ban() -> None:
@@ -50,3 +50,49 @@ def test_a_mute_revoke_without_an_active_ban_still_runs() -> None:
     }
 
     assert _delivery_refusal(action, "revoke") is None
+
+
+def test_a_ban_revoke_yields_to_an_active_mute() -> None:
+    """Lifting a ban replaces all rights, so it must not clear an active mute."""
+    action = {
+        "action_status": "revoked",
+        "action_type": "ban",
+        "active_mute": True,
+        "active_ban": False,
+    }
+
+    result = _delivery_refusal(action, "revoke")
+    assert result is not None
+    reason, expected = result
+
+    assert "active federation mute" in reason
+    assert expected is True
+
+
+def test_a_ban_revoke_without_an_active_mute_still_runs() -> None:
+    """The normal unban path is unchanged when no mute is in force."""
+    action = {
+        "action_status": "revoked",
+        "action_type": "ban",
+        "active_mute": False,
+        "active_ban": False,
+    }
+
+    assert _delivery_refusal(action, "revoke") is None
+
+
+def test_a_kick_reconcile_yields_to_an_active_mute() -> None:
+    """The kick repair lift must not clear an active mute either."""
+    action = {
+        "action_status": "failed",
+        "action_type": "kick",
+        "active_mute": True,
+        "active_ban": False,
+    }
+
+    result = _delivery_refusal(action, "reconcile")
+    assert result is not None
+    reason, expected = result
+
+    assert "active federation mute" in reason
+    assert expected is True

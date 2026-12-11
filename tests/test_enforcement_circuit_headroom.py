@@ -13,7 +13,7 @@ import pytest
 
 from tcbot.database import moderation_delivery
 from tcbot.utils import circuit_breaker as _cb
-from tcbot.workers import enforcement
+from tcbot.workers.enforcement import core as enforcement
 
 
 class _FakeBot:

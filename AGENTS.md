@@ -215,15 +215,21 @@ Current stack:
 │   ├── alive.py              Flask keep-alive and health/metrics endpoints
 │   ├── telegram_actions.py   Sole owner of member-restriction Telegram primitives
 │   ├── workers/              Standalone background delivery workers
-│   │   ├── enforcement.py    Durable delivery of queued moderation runs
+│   │   ├── enforcement/      Durable delivery of queued moderation runs
+│   │   │   ├── core.py       Run claiming, the chunk loop, and settlement
+│   │   │   ├── gates.py      Delivery refusals and corrective queueing
+│   │   │   ├── reporting.py  Outcome recording and failure reporting
+│   │   │   └── releases.py   Detached claim-release registry and drain
 │   │   └── review_cards.py   Retry the review-card edits through the durable outbox
 │   ├── database/             PostgreSQL helpers, one package per table/domain
 │   │   ├── users_cache.py    Member profile cache operations
 │   │   ├── users_roles.py    Role system: owners/admins/roles
+│   │   ├── ownership_guards.py  Ownership advisory-lock guards for role grants
 │   │   ├── bans_db/          Federation ban decisions and their appeal lifecycle
 │   │   ├── moderation_db.py  Shared moderation write path: case, proof, closing
 │   │   ├── moderation_delivery.py  Run, target, attempt, queue, claim, and repair
 │   │   ├── moderation_delivery_sql.py  Raw SQL owned by moderation delivery
+│   │   ├── moderation_delivery_report.py  Delivery outcome projections for executors
 │   │   ├── groups_db.py      Connected and pending groups
 │   │   ├── warns_db.py       Warnings
 │   │   ├── kicks_db.py       Kicks

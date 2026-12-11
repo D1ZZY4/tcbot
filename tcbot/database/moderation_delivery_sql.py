@@ -15,6 +15,10 @@ from sqlalchemy import text
 
 # ───────────────────────────── Claims ───────────────────────────── #
 
+# * Claim order is last-touched first-out, not oldest-created first: a
+# * deferred run bumps updated_at on both claim and defer, so gate-deferred
+# * or disconnected runs rotate behind fresh queued runs instead of
+# * occupying the same oldest slots every tick and starving new deliveries.
 _RUN_CLAIM = text(
     """
     WITH picked AS (
@@ -22,7 +26,11 @@ _RUN_CLAIM = text(
           FROM moderation_enforcement_runs
          WHERE status = 'queued'
            AND operation IN ('apply', 'revoke', 'reconcile')
-         ORDER BY created_at
+           AND (
+               operation <> 'reconcile'
+               OR created_at <= now() - make_interval(secs => :reconcile_grace_seconds)
+           )
+         ORDER BY updated_at, created_at
          FOR UPDATE SKIP LOCKED
          LIMIT :limit
     )
@@ -50,28 +58,36 @@ _CLAIM_ONE_RUN = text(
 _TARGET_CLAIM = text(
     """
     WITH picked AS (
-        SELECT id
-          FROM moderation_enforcement_targets
-         WHERE run_id = :run_id
+        SELECT t.id
+          FROM moderation_enforcement_targets AS t
+          JOIN moderation_enforcement_runs AS r ON r.id = t.run_id
+         WHERE t.run_id = :run_id
            AND EXISTS (
                SELECT 1
                  FROM connected_chats AS cc
-                WHERE cc.chat_id = moderation_enforcement_targets.chat_id
+                WHERE cc.chat_id = t.chat_id
                   AND (cc.is_active OR cc.chat_id = :primary_chat_id)
            )
            AND (
-               status = 'pending'
-               OR (status = 'failed' AND next_retry_at IS NOT NULL
-                   AND next_retry_at <= now()
+               (
+                   t.status = 'pending'
+                   AND (
+                       r.operation <> 'reconcile'
+                       OR r.created_at
+                           <= now() - make_interval(secs => :reconcile_grace_seconds)
+                   )
+               )
+               OR (t.status = 'failed' AND t.next_retry_at IS NOT NULL
+                   AND t.next_retry_at <= now()
                    AND EXISTS (
                        SELECT 1
                          FROM connected_chats AS cc
-                        WHERE cc.chat_id = moderation_enforcement_targets.chat_id
+                        WHERE cc.chat_id = t.chat_id
                           AND (cc.is_active OR cc.chat_id = :primary_chat_id)
                    ))
            )
-         ORDER BY id
-         FOR UPDATE SKIP LOCKED
+         ORDER BY t.id
+         FOR UPDATE OF t SKIP LOCKED
          LIMIT :limit
     )
     UPDATE moderation_enforcement_targets AS t
@@ -235,6 +251,31 @@ _JOIN_REPAIR_VERSION = text(
     """
 )
 
+_CORRECTIVE_LATEST = text(
+    """
+    SELECT id, status, idempotency_key
+      FROM moderation_enforcement_runs
+     WHERE action_id = :action_id
+       AND operation = :operation
+       AND idempotency_key LIKE :prefix
+     ORDER BY id DESC
+     LIMIT 1
+    """
+)
+
+_CORRECTIVE_VERSION = text(
+    """
+    SELECT COALESCE(
+        max(ltrim(substring(idempotency_key from '[^:]*$'), 'v')::integer),
+        0
+    )
+      FROM moderation_enforcement_runs
+     WHERE action_id = :action_id
+       AND operation = :operation
+       AND idempotency_key LIKE :prefix
+    """
+)
+
 _KICK_ACTION_EXISTS = text(
     """
     SELECT 1
@@ -288,6 +329,24 @@ _HAS_DELIVERABLE_TARGET = text(
     """
 )
 
+# * Target counts with no connected-chat condition: the empty-claim branch
+# * uses them to tell a truly empty run from retryable work whose chats are
+# * disconnected. Retryable work is deferred, never cancelled, because a
+# * cancelled run clears its deadlines and reconnect replay only re-queues
+# * applies, so a lost revoke would never be re-driven.
+_RUN_TARGET_DISPOSITION = text(
+    """
+    SELECT
+        count(*) AS total_rows,
+        count(*) FILTER (
+            WHERE status = 'pending'
+               OR (status = 'failed' AND next_retry_at IS NOT NULL)
+        ) AS retryable_rows
+      FROM moderation_enforcement_targets
+     WHERE run_id = :run_id
+    """
+)
+
 # * Cancellation records the requested reason even when the trigger already
 # * moved the run to a terminal status. Status changes only while the run is
 # * active and no other worker owns an in-progress target.
@@ -336,6 +395,7 @@ _CANCEL_TARGETS_LOCK = text(
     SELECT id, status
       FROM moderation_enforcement_targets
      WHERE run_id = :run_id
+     ORDER BY id
        FOR UPDATE
     """
 )
@@ -459,6 +519,9 @@ _RUN_ACTION = text(
             a.expires_at,
            now() AS server_now,
            r.operation,
+           r.requested_by_user_id,
+           r.idempotency_key AS run_idempotency_key,
+           a.actor_user_id AS actor_user_id,
            EXISTS (
                SELECT 1
                  FROM moderation_actions AS n
@@ -478,6 +541,49 @@ _RUN_ACTION = text(
                   AND b.status = 'active'
                   AND (b.expires_at IS NULL OR b.expires_at > now())
            ) AS active_ban,
+           (
+               SELECT n.id
+                 FROM moderation_actions AS n
+                WHERE n.target_user_id = a.target_user_id
+                  AND n.action_type = a.action_type
+                  AND n.scope_type = 'community'
+                  AND n.status = 'active'
+                  AND (n.expires_at IS NULL OR n.expires_at > now())
+                  AND n.id > a.id
+                ORDER BY n.id DESC
+                LIMIT 1
+           ) AS newer_action_id,
+           (
+               SELECT b.id
+                 FROM moderation_actions AS b
+                WHERE b.target_user_id = a.target_user_id
+                  AND b.action_type = 'ban'
+                  AND b.scope_type = 'community'
+                  AND b.status = 'active'
+                  AND (b.expires_at IS NULL OR b.expires_at > now())
+                ORDER BY b.id DESC
+                LIMIT 1
+           ) AS active_ban_action_id,
+           EXISTS (
+               SELECT 1
+                 FROM moderation_actions AS m
+                WHERE m.target_user_id = a.target_user_id
+                  AND m.action_type = 'mute'
+                  AND m.scope_type = 'community'
+                  AND m.status = 'active'
+                  AND (m.expires_at IS NULL OR m.expires_at > now())
+           ) AS active_mute,
+           (
+               SELECT m.id
+                 FROM moderation_actions AS m
+                WHERE m.target_user_id = a.target_user_id
+                  AND m.action_type = 'mute'
+                  AND m.scope_type = 'community'
+                  AND m.status = 'active'
+                  AND (m.expires_at IS NULL OR m.expires_at > now())
+                ORDER BY m.id DESC
+                LIMIT 1
+           ) AS active_mute_action_id,
            EXISTS (
                SELECT 1
                  FROM moderation_enforcement_targets AS t
@@ -503,6 +609,32 @@ _RUN_ACTION = text(
       FROM moderation_enforcement_runs AS r
       JOIN moderation_actions AS a ON a.id = r.action_id
      WHERE r.id = :run_id
+    """
+)
+
+_TERMINAL_WARN_CLEARS = text(
+    """
+    SELECT a.target_user_id AS target_user_id, t.chat_id AS chat_id
+      FROM moderation_enforcement_runs AS r
+      JOIN moderation_actions AS a ON a.id = r.action_id
+      JOIN moderation_enforcement_targets AS t
+        ON t.run_id = r.id AND t.status IN ('succeeded', 'skipped')
+     WHERE r.operation = 'apply'
+       AND r.status IN ('completed', 'partial', 'failed')
+       AND a.action_type = 'ban'
+       AND a.action_origin = 'automated'
+       AND a.status = 'active'
+       AND EXISTS (
+           SELECT 1
+             FROM moderation_actions AS w
+            WHERE w.action_type = 'warn'
+              AND w.target_user_id = a.target_user_id
+              AND w.chat_id = t.chat_id
+              AND w.status = 'completed'
+              AND (w.expires_at IS NULL OR w.expires_at > now())
+       )
+     ORDER BY r.finished_at, r.id, t.id
+     LIMIT :limit
     """
 )
 

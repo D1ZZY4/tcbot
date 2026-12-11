@@ -93,7 +93,7 @@ sequenceDiagram
     participant Cmd as cmd_unban
     participant Flow as execute_unban
     participant DB as bans_db transaction
-    participant Work as tcbot.workers.enforcement
+    participant Work as tcbot.workers.enforcement.core
     participant Bot as Telegram
     Cmd->>Flow: execute_unban with pre_ban
     Flow->>DB: active_groups and with_primary_groups
@@ -203,7 +203,7 @@ promising a retry that cannot happen. See [Connection](connection.md).
 | `execute_unban` | `unban_executor.py` | Durable unban executor. |
 | `revoke_ban_and_queue_unban` | `bans_db._lifecycle` | Atomic revoke, appeal cleanup, queue. |
 | `approve_appeal_and_queue_unban` | `bans_db._lifecycle` | Appeal approval transaction. |
-| `deliver_queued_run` | `workers/enforcement.py` | Immediate run delivery. |
+| `deliver_queued_run` | `workers/enforcement/core.py` | Immediate run delivery. |
 | `delivery_outcome` | `moderation_delivery.py` | Total, applied, failed, pending. |
 | `redrive_run` | `moderation_delivery.py` | Operator repair. |
 

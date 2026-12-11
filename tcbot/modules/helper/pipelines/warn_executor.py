@@ -32,7 +32,8 @@ from tcbot.modules.helper.scope import flow_scope
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
-from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
+from tcbot.workers.enforcement.core import deliver_queued_run
+from tcbot.workers.enforcement.reporting import report_partial_failure
 
 log = get_logger(__name__)
 
@@ -521,8 +522,10 @@ async def execute_warn(
             except Exception:
                 log.exception("Warn threshold run report failed for %s", ban_run_id)
                 report = None
-            failed_targets = db.moderation_delivery.failed_report_targets(report)
-            delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
+            failed_targets = db.moderation_delivery_report.failed_report_targets(report)
+            delivery = db.moderation_delivery_report.delivery_outcome(
+                report, len(groups)
+            )
             total_groups = delivery.total
             applied = delivery.applied
             failed_count = delivery.failed

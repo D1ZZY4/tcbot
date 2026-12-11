@@ -178,7 +178,7 @@ warning instead of a clean success.
 
 The eager pass is the only owner of immediate restriction on the newly connected
 chat. It never claims, settles, or retries a moderation enforcement target; those
-responsibilities stay with `workers/enforcement.py` and the durable queue. The
+responsibilities stay with `workers/enforcement/core.py` and the durable queue. The
 decision store remains authoritative, so a replayed decision is idempotent for
 the new chat and a later reconnect starts a fresh repair episode.
 

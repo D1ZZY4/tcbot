@@ -14,7 +14,7 @@ import pytest
 
 from tcbot.database import moderation_delivery
 from tcbot.utils.circuit_breaker import CircuitState
-from tcbot.workers import enforcement
+from tcbot.workers.enforcement import core as enforcement
 from tests.postgres_support import compile_sql
 
 

@@ -17,7 +17,8 @@ from tcbot import alive as alive_mod
 from tcbot.database import mtproto as mtproto_mod
 from tcbot.database import pg_cron
 from tcbot.database import scheduler as sched_mod
-from tcbot.workers import enforcement, review_cards
+from tcbot.workers import review_cards
+from tcbot.workers.enforcement import core as enforcement
 
 
 class _Client:

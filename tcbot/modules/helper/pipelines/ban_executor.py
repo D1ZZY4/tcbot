@@ -32,7 +32,8 @@ from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc, utc_now
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
-from tcbot.workers.enforcement import deliver_queued_run, report_partial_failure
+from tcbot.workers.enforcement.core import deliver_queued_run
+from tcbot.workers.enforcement.reporting import report_partial_failure
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -609,8 +610,8 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         except Exception:
             log.exception("Ban run report failed for run %s", enforcement_run_id)
             report = None
-        failed_targets = db.moderation_delivery.failed_report_targets(report)
-        delivery = db.moderation_delivery.delivery_outcome(report, len(groups))
+        failed_targets = db.moderation_delivery_report.failed_report_targets(report)
+        delivery = db.moderation_delivery_report.delivery_outcome(report, len(groups))
         total = delivery.total
         applied = delivery.applied
         failed = delivery.failed

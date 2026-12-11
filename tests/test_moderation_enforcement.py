@@ -17,9 +17,10 @@ from pyrogram.errors import BadRequest, PeerIdInvalid
 from pyrogram.raw.types import RpcError
 
 from tcbot import database as db
-from tcbot.database import moderation_delivery
+from tcbot.database import moderation_delivery, moderation_delivery_report
 from tcbot.utils import circuit_breaker as _cb
-from tcbot.workers import enforcement
+from tcbot.workers.enforcement import core as enforcement
+from tcbot.workers.enforcement import reporting
 
 
 def _failed_target(detail: str, *, kind: str = "") -> dict[str, object]:
@@ -36,6 +37,12 @@ def _target_is_not_owner(monkeypatch: pytest.MonkeyPatch) -> None:
         return False
 
     monkeypatch.setattr(db.users_roles, "is_owner", _is_owner)
+
+    async def _no_role(_user_id: int, *, fresh: bool = False) -> str | None:
+        _ = fresh
+        return None
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _no_role)
 
     async def _no_demote(*args: Any, **kwargs: Any) -> str | None:
         return None
@@ -292,7 +299,7 @@ def test_partial_durable_delivery_reaches_the_error_channel(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Mute",
             target_id=9,
             failed=2,
@@ -313,7 +320,7 @@ def test_an_unexpected_partial_delivery_reaches_the_error_channel(
         logging.ERROR,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Mute",
             target_id=9,
             failed=2,
@@ -334,7 +341,7 @@ def test_a_mixed_run_keeps_the_unexpected_failure_reportable(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -356,7 +363,7 @@ def test_all_expected_refusals_stay_a_warning(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -390,7 +397,7 @@ def test_a_stored_peer_refusal_stays_a_warning(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=18,
@@ -411,7 +418,7 @@ def test_a_stored_chat_write_refusal_stays_a_warning(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -432,7 +439,7 @@ def test_both_stored_refusals_in_one_run_stay_a_warning(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -454,7 +461,7 @@ def test_a_stored_refusal_beside_a_code_bug_is_reported(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -481,7 +488,7 @@ def test_a_terminal_local_miss_stays_a_warning(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=1,
@@ -500,7 +507,7 @@ def test_an_internal_cancellation_is_reported(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=1,
@@ -521,7 +528,7 @@ def test_a_permanent_failure_cannot_hide_a_code_bug(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=2,
@@ -543,7 +550,7 @@ def test_a_fully_delivered_run_is_not_an_error(
         logging.ERROR,
         logger="tcbot.workers.enforcement",
     ):
-        enforcement.report_partial_failure(
+        reporting.report_partial_failure(
             action="Ban",
             target_id=9,
             failed=0,
@@ -1001,7 +1008,7 @@ def test_a_stale_apply_repairs_the_chats_it_already_reached(
             "action_id": 2,
             "target_user_id": 9,
             "action_type": "ban",
-            "action_status": "active" if loads == 1 else "revoked",
+            "action_status": "active" if loads <= 2 else "revoked",
             "operation": "apply",
             "expires_at": None,
             "server_now": datetime.now(UTC),
@@ -1051,6 +1058,90 @@ def test_a_stale_apply_repairs_the_chats_it_already_reached(
     assert repaired == [(2, [-100], "1")]
     assert len(cancelled) == 1
     assert "unsupported 'apply' run" in cancelled[0][1]
+
+
+def test_a_stale_revoke_reapplies_to_the_chats_it_already_lifted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A superseding ban landing mid-revoke must stop the next chunk.
+
+    The first revoke chunk lifts the restriction in one chat. Before the
+    second chunk, the post-chunk re-read sees the newer active ban: the
+    worker queues a corrective re-apply for the lifted chat, cancels the
+    stale revoke, and never claims another target.
+    """
+    loads = 0
+    reapplied: list[tuple[int, list[int], str]] = []
+    cancelled: list[tuple[int, str]] = []
+    claimed: list[int] = []
+
+    async def _requeue(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _claim_runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "revoke"}]
+
+    async def _load(run_id: int) -> dict[str, object]:
+        nonlocal loads
+        loads += 1
+        superseded = loads > 2
+        return {
+            "action_id": 2,
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "revoked",
+            "operation": "revoke",
+            "expires_at": None,
+            "server_now": datetime.now(UTC),
+            "newer_active": superseded,
+            "active_ban": superseded,
+            "newer_action_id": 8 if superseded else None,
+            "active_ban_action_id": 8 if superseded else None,
+        }
+
+    async def _targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        claimed.append(run_id)
+        return [{"id": 3, "chat_id": -100, "attempt_count": 0}]
+
+    async def _complete(target_id: int, **kwargs: Any) -> bool:
+        return True
+
+    async def _reapply(action_id: int, chat_ids: Any, *, token: str) -> int:
+        reapplied.append((action_id, list(chat_ids), token))
+        return 6
+
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
+        cancelled.append((run_id, error_detail))
+
+    async def _defer(run_ids: list[int]) -> int:
+        return len(run_ids)
+
+    async def _release(pairs: Any) -> int:
+        return 0
+
+    async def _fan_out(coros: Any, **kwargs: Any) -> list[Any]:
+        return [await coro for coro in coros]
+
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _targets)
+    monkeypatch.setattr(moderation_delivery, "complete_target", _complete)
+    monkeypatch.setattr(moderation_delivery, "queue_corrective_apply", _reapply)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
+    monkeypatch.setattr(moderation_delivery, "release_claimed_targets", _release)
+    monkeypatch.setattr(enforcement, "fan_out", _fan_out)
+    bot = _FakeBot()
+
+    asyncio.run(enforcement.run_once(bot))  # type: ignore[arg-type]
+
+    assert bot.unbanned == [(-100, 9)]
+    assert claimed == [1]
+    assert reapplied == [(8, [-100], "1")]
+    assert len(cancelled) == 1
 
 
 def test_a_mute_with_under_30s_left_is_cancelled(
@@ -1273,7 +1364,7 @@ def test_a_delivery_outcome_keeps_pending_groups_out_of_applied() -> None:
         ],
     }
 
-    outcome = moderation_delivery.delivery_outcome(report, 9)
+    outcome = moderation_delivery_report.delivery_outcome(report, 9)
 
     assert (outcome.total, outcome.applied, outcome.failed, outcome.pending) == (
         9,
@@ -1281,11 +1372,11 @@ def test_a_delivery_outcome_keeps_pending_groups_out_of_applied() -> None:
         1,
         7,
     )
-    assert moderation_delivery.report_settled(report) is False
+    assert moderation_delivery_report.report_settled(report) is False
 
 
 def test_an_unreadable_report_is_not_a_successful_delivery() -> None:
-    outcome = moderation_delivery.delivery_outcome(None, 4)
+    outcome = moderation_delivery_report.delivery_outcome(None, 4)
 
     assert (outcome.total, outcome.applied, outcome.failed, outcome.pending) == (
         4,
@@ -1533,9 +1624,9 @@ def test_one_failed_run_does_not_stop_the_next(
 
     asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
 
-    # * Run 2 loads once at the gate and once more at the post-chunk
-    # * re-read that confirms its action state before settling.
-    assert loaded == [1, 2, 2]
+    # * Run 2 loads at the gate, once at the pre-claim re-read, and once
+    # * more at the post-chunk re-read that confirms its action state.
+    assert loaded == [1, 2, 2, 2]
     assert completed == [3]
 
 
@@ -1747,13 +1838,13 @@ def test_join_admin_right_loss_is_a_warning_not_an_error(
         logging.WARNING,
         logger="tcbot.workers.enforcement",
     ):
-        benign = enforcement.report_join_enforcement_failure(
+        benign = reporting.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,
             exc=BadRequest("Telegram says: [400 USER_NOT_PARTICIPANT]"),
         )
-        refused = enforcement.report_join_enforcement_failure(
+        refused = reporting.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,
@@ -1772,7 +1863,7 @@ def test_join_unexpected_failure_still_reports(
         logging.ERROR,
         logger="tcbot.workers.enforcement",
     ):
-        result = enforcement.report_join_enforcement_failure(
+        result = reporting.report_join_enforcement_failure(
             action="Ban on join",
             user_id=42,
             chat_id=-100,
@@ -1780,3 +1871,212 @@ def test_join_unexpected_failure_still_reports(
         )
     assert result is False
     assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_a_deferred_apply_cancels_when_the_filer_no_longer_outranks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A target promoted past the filing executor stops the queued apply."""
+    cancelled: list[str] = []
+    demoted: list[int] = []
+
+    async def _claim_run(run_id: int) -> dict[str, object] | None:
+        return {"id": 1, "action_id": 2, "operation": "apply"}
+
+    async def _load(run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active",
+            "operation": "apply",
+            "expires_at": None,
+            "requested_by_user_id": 5,
+        }
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str | None:
+        _ = fresh
+        return {5: "moderator", 9: "admin"}.get(user_id)
+
+    async def _demote(*args: Any, **kwargs: Any) -> str | None:
+        demoted.append(1)
+        return "admin"
+
+    async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
+        raise AssertionError("no enforcement target may be claimed")
+
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
+        cancelled.append(error_detail)
+
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _demote)
+
+    bot = _FakeBot()
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+
+    assert demoted == []
+    assert bot.banned == []
+    assert len(cancelled) == 1
+    assert "no longer outranks" in cancelled[0]
+
+
+@pytest.mark.asyncio
+async def test_a_surviving_role_defers_the_deferred_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A demote that leaves rank in place defers instead of delivering."""
+    deferred: list[int] = []
+    cancelled: list[int] = []
+
+    async def _claim_run(run_id: int) -> dict[str, object] | None:
+        return {"id": 1, "action_id": 2, "operation": "apply"}
+
+    async def _load(run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active",
+            "operation": "apply",
+            "expires_at": None,
+        }
+
+    async def _demote(*args: Any, **kwargs: Any) -> str:
+        return "admin"
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str | None:
+        _ = fresh
+        return "admin" if user_id == 9 else None
+
+    async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
+        raise AssertionError("no enforcement target may be claimed")
+
+    async def _defer(run_ids: list[int]) -> int:
+        deferred.extend(run_ids)
+        return len(run_ids)
+
+    async def _cancel(run_id: int, **kwargs: Any) -> None:
+        cancelled.append(run_id)
+
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "defer_runs", _defer)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(enforcement, "demote_before_enforcement", _demote)
+
+    bot = _FakeBot()
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+
+    assert bot.banned == []
+    assert deferred == [1]
+    assert cancelled == []
+
+
+@pytest.mark.asyncio
+async def test_an_apply_expiring_during_the_demote_gate_is_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pre-claim re-read catches a decision that expired while demoting."""
+    cancelled: list[str] = []
+    loads = 0
+    deadline = datetime.now(UTC) + timedelta(hours=1)
+
+    async def _claim_run(run_id: int) -> dict[str, object] | None:
+        return {"id": 1, "action_id": 2, "operation": "apply"}
+
+    async def _load(run_id: int) -> dict[str, object]:
+        nonlocal loads
+        loads += 1
+        return {
+            "target_user_id": 9,
+            "action_type": "mute",
+            "action_status": "active",
+            "operation": "apply",
+            "expires_at": deadline,
+            "server_now": datetime.now(UTC)
+            if loads == 1
+            else deadline + timedelta(hours=1),
+        }
+
+    async def _report(run_id: int) -> dict[str, object]:
+        return {"targets": []}
+
+    async def _no_target(*args: Any, **kwargs: Any) -> list[dict[str, object]]:
+        raise AssertionError("no enforcement target may be claimed")
+
+    async def _cancel(
+        run_id: int, *, error_detail: str, expected: bool = False
+    ) -> None:
+        cancelled.append(error_detail)
+
+    monkeypatch.setattr(moderation_delivery, "claim_run", _claim_run)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "run_report", _report)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_target)
+    monkeypatch.setattr(moderation_delivery, "cancel_run", _cancel)
+
+    bot = _FakeBot()
+    await enforcement.deliver_queued_run(bot, 1)  # type: ignore[arg-type]
+
+    assert bot.restricted == []
+    assert len(cancelled) == 1
+    assert "expired before its delivery" in cancelled[0]
+
+
+def test_an_automated_ban_replays_warn_clearing_for_landed_chats(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A restart between settlement and warn clearing replays the clear."""
+    cleared: list[tuple[int, list[int]]] = []
+
+    async def _requeue(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    async def _claim_runs(limit: int = 10) -> list[dict[str, object]]:
+        return [{"id": 1, "action_id": 2, "operation": "apply"}]
+
+    async def _load(run_id: int) -> dict[str, object]:
+        return {
+            "target_user_id": 9,
+            "action_type": "ban",
+            "action_status": "active",
+            "action_origin": "automated",
+            "operation": "apply",
+            "expires_at": None,
+        }
+
+    async def _report(run_id: int) -> dict[str, object]:
+        return {"targets": [{"status": "succeeded", "chat_id": -100}]}
+
+    async def _clear(user_id: int, chat_ids: Any) -> int:
+        cleared.append((user_id, list(chat_ids)))
+        return len(chat_ids)
+
+    async def _no_targets(run_id: int, limit: int = 100) -> list[dict[str, object]]:
+        return []
+
+    async def _empty(run_id: int) -> None:
+        return None
+
+    async def _has_deliverable(run_id: int) -> bool:
+        return True
+
+    monkeypatch.setattr(moderation_delivery, "requeue_stale_runs", _requeue)
+    monkeypatch.setattr(moderation_delivery, "claim_runs", _claim_runs)
+    monkeypatch.setattr(moderation_delivery, "load_run_action", _load)
+    monkeypatch.setattr(moderation_delivery, "run_report", _report)
+    monkeypatch.setattr(moderation_delivery, "claim_targets", _no_targets)
+    monkeypatch.setattr(moderation_delivery, "complete_empty_run", _empty)
+    monkeypatch.setattr(moderation_delivery, "has_deliverable_target", _has_deliverable)
+    monkeypatch.setattr(db.warns_db, "clear_warns_for_chats", _clear)
+
+    asyncio.run(enforcement.run_once(_FakeBot()))  # type: ignore[arg-type]
+
+    assert cleared == [(9, [-100])]

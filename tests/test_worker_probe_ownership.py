@@ -12,7 +12,8 @@ from typing import Any
 import pytest
 
 from tcbot.utils import circuit_breaker as _cb
-from tcbot.workers import enforcement, review_cards
+from tcbot.workers import review_cards
+from tcbot.workers.enforcement import core as enforcement
 
 
 def test_an_empty_enforcement_claim_keeps_another_callers_probe(

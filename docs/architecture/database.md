@@ -97,7 +97,7 @@ same revocation as a default privilege for later functions, so the
 the platform `service_role`.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0037_erasure_guard_columns`.
+`0039_repoint_delivery_targets`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at

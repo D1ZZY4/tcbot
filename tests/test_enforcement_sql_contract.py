@@ -25,14 +25,18 @@ def test_run_claim_locks_and_skips_rows() -> None:
     sql = compile_sql(ledger._RUN_CLAIM)
     assert "status = 'queued'" in sql
     assert "FOR UPDATE SKIP LOCKED" in sql
-    assert "ORDER BY created_at" in sql
+    assert "ORDER BY updated_at, created_at" in sql
+    # * A dormant kick reconcile must not be claimed before its grace ends.
+    assert ":reconcile_grace_seconds" in sql
 
 
 def test_target_claim_admits_due_retries_only_in_active_or_primary_chats() -> None:
     sql = compile_sql(ledger._TARGET_CLAIM)
-    assert "FOR UPDATE SKIP LOCKED" in sql
+    assert "FOR UPDATE OF t SKIP LOCKED" in sql
     assert "next_retry_at <= now()" in sql
     assert "cc.is_active OR cc.chat_id = :primary_chat_id" in sql
+    assert "r.operation <> 'reconcile'" in sql
+    assert ":reconcile_grace_seconds" in sql
 
 
 def test_run_queue_is_idempotent() -> None:

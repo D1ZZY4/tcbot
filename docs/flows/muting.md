@@ -76,7 +76,7 @@ sequenceDiagram
     participant Flow as execute_mute
     participant Guard as guards
     participant DB as mutes_db and moderation_delivery
-    participant Work as tcbot.workers.enforcement
+    participant Work as tcbot.workers.enforcement.core
     participant Bot as Telegram
     Flow->>Guard: enforcement_refusal min_role moderator
     Flow->>DB: active_groups and with_primary_groups

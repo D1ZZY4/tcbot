@@ -15,7 +15,7 @@ from pyrogram.errors import ChatAdminRequired, FloodWait
 
 from tcbot import database as db
 from tcbot.utils.errors import exceptions
-from tcbot.workers import enforcement
+from tcbot.workers.enforcement import core as enforcement
 
 
 def test_flood_wait_delay_uses_the_requested_seconds() -> None:

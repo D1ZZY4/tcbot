@@ -15,6 +15,8 @@ import pytest
 from tcbot.modules.helper.rich.button import mention_button as user_ref
 from tcbot.utils.tasks import TaskTracker
 from tcbot.utils.time_and_date import parse_duration
+from tcbot.workers import review_cards as review_cards_worker
+from tcbot.workers.enforcement import releases as enforcement_worker
 
 
 async def test_drain_is_bounded_when_a_task_suppresses_cancellation() -> None:
@@ -71,3 +73,42 @@ def test_short_durations_are_clamped_to_a_safe_restriction_floor() -> None:
     assert parse_duration("29s") == timedelta(seconds=60)
     assert parse_duration("90s") == timedelta(seconds=90)
     assert parse_duration("0s") is None
+
+
+async def _stubborn_task() -> None:
+    """Suppress one cancellation, then sleep: the unbounded-join trap."""
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.sleep(60)
+    await asyncio.sleep(60)
+
+
+async def test_enforcement_claim_release_drain_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A release suppressing cancellation must not hang enforcement shutdown."""
+    monkeypatch.setattr(enforcement_worker, "_CLAIM_RELEASE_DRAIN_TIMEOUT_S", 0.05)
+    task = asyncio.create_task(_stubborn_task())
+    enforcement_worker._claim_release_tasks.add(task)
+    task.add_done_callback(enforcement_worker._observe_release)
+    try:
+        await asyncio.wait_for(enforcement_worker.drain_claim_releases(), timeout=1)
+        assert not task.done()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_review_card_claim_release_drain_is_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A release suppressing cancellation must not hang review-card shutdown."""
+    monkeypatch.setattr(review_cards_worker, "_CLAIM_RELEASE_DRAIN_TIMEOUT_S", 0.05)
+    task = asyncio.create_task(_stubborn_task())
+    review_cards_worker._claim_release_tasks.add(task)
+    task.add_done_callback(review_cards_worker._observe_claim_release)
+    try:
+        await asyncio.wait_for(review_cards_worker.drain_claim_releases(), timeout=1)
+        assert not task.done()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

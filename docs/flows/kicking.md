@@ -75,7 +75,7 @@ sequenceDiagram
     participant Guard as guards
     participant DB as kicks_db
     participant Bot as Telegram
-    participant Work as tcbot.workers.enforcement
+    participant Work as tcbot.workers.enforcement.core
     Flow->>Guard: enforcement_refusal min_role moderator
     Guard-->>Flow: allowed or refusal reply
     Flow->>Bot: upload_proof_for_action optional
@@ -137,7 +137,7 @@ moves the kick row from `failed` back to `completed`.
 | `mark_kick_failed` | `kicks_db.py` | Keep or return the row to `failed`. |
 | `mark_kick_completed` | `kicks_db.py` | Close a repaired kick. |
 | `queue_kick_unban_repair` | `moderation_delivery.py` | Queue the one-chat reconcile run. |
-| `_close_repaired_kick` | `workers/enforcement.py` | Restore completed status. |
+| `_close_repaired_kick` | `workers/enforcement/core.py` | Restore completed status. |
 
 A kick that fails at the ban step cancels any in-flight proof upload, marks the
 audit row failed, and replies with the kick error. Because a kick records no
