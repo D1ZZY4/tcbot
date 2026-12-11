@@ -24,7 +24,7 @@ from tcbot.database.identity_sweep import (
 )
 from tcbot.database.queues_db import expire_stale_requests
 from tcbot.utils.logger import get_logger
-from tcbot.utils.time_and_date import utc_now
+from tcbot.utils.time_and_date import monotonic, utc_now
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +36,9 @@ log = get_logger(__name__)
 # * Ceiling for one expiry transaction: a hung database must fail the run
 # * loudly instead of wedging the scheduler worker forever.
 _EXPIRE_OP_TIMEOUT_S: float = 60.0
+# * Rows expired per batch transaction. Each batch commits independently,
+# * so a backlog makes resumable progress instead of rolling back whole.
+_EXPIRE_BATCH_SIZE: int = 250
 # * The registry entry allows 300 s for the retention sweep. The sweep walks
 # * every enabled policy, so the budget has to reach the transaction.
 _RETENTION_OP_TIMEOUT_S: float = 300.0
@@ -43,6 +46,12 @@ _RETENTION_OP_TIMEOUT_S: float = 300.0
 # * account deletions, and each one anonymizes rows across the community
 # * tables, so the budget matches the registered contract.
 _ERASURE_OP_TIMEOUT_S: float = 120.0
+# * The registry entry allows 300 s for the deletion sweep (seed.sql
+# * user.deletion_sweep). One run rechecks up to 100 stored accounts over
+# * MTProto and commits one erasure request per deleted account, so the
+# * 120 s erasure-batch budget is too small: a slow but healthy batch was
+# * timed out deterministically and retried unchanged six hours later.
+_DELETION_SWEEP_TIMEOUT_S: float = 300.0
 # * The daily cleanup runs the erasure sweep as well, so its combined run
 # * has to allow the erasure budget even though the expiry one is shorter.
 _DAILY_CLEANUP_TIMEOUT_S: float = max(_EXPIRE_OP_TIMEOUT_S, _ERASURE_OP_TIMEOUT_S)
@@ -60,86 +69,119 @@ async def expire_due_decisions() -> None:
     expiry at query time, so the history stays readable and the sweep
     never has to rewrite it.
 
+    Work runs in bounded batches that commit independently: a backlog
+    makes resumable progress instead of one all-or-nothing transaction,
+    and role caches are invalidated after each batch commit so a failed
+    later batch cannot republish what earlier batches expired.
+
     Called daily by APScheduler.
     """
+    started = monotonic()
+    batches = 0
+    expired_actions = 0
+    revoke_runs = 0
+    expired_roles = 0
     try:
-        # * The budget belongs to the transaction itself: the run-level
-        # * timeout would otherwise fire first and report a shorter
-        # * deadline than the one the operator is told about.
-        summary = await run_transaction(
-            lambda sess: _expire_transaction(sess),
-            timeout=_EXPIRE_OP_TIMEOUT_S,
-        )
+        while True:
+            summary = await run_transaction(
+                lambda sess: _expire_batch(sess, _EXPIRE_BATCH_SIZE)
+            )
+            if summary.get("skipped"):
+                log.info("Expiry sweep skipped: another instance owns the lock.")
+                return
+            batches += 1
+            decisions = summary.get("decisions")
+            decisions = decisions if isinstance(decisions, dict) else {}
+            roles = summary.get("role_assignments")
+            roles = roles if isinstance(roles, dict) else {}
+            expired_now = int(decisions.get("expired_actions") or 0)
+            queued_now = int(decisions.get("revoke_runs_created") or 0)
+            roles_now = int(roles.get("expired_role_assignments") or 0)
+            expired_actions += expired_now
+            revoke_runs += queued_now
+            expired_roles += roles_now
+            # * Invalidate after this batch committed: the role rows are
+            # * already expired in the database, and a cache fill racing
+            # * the transaction must not publish the old role again.
+            _invalidate_expired_roles(summary.get("expired_role_user_ids", []))
+            if (
+                expired_now < _EXPIRE_BATCH_SIZE
+                and queued_now < _EXPIRE_BATCH_SIZE
+                and roles_now < _EXPIRE_BATCH_SIZE
+            ):
+                break
+            if monotonic() - started >= _EXPIRE_OP_TIMEOUT_S:
+                log.warning(
+                    "Expiry sweep deferred remaining work after %d batch(es) "
+                    "and %.0fs; committed batches stand and the next run "
+                    "continues.",
+                    batches,
+                    monotonic() - started,
+                )
+                break
     except asyncio.CancelledError:
         raise
-    except TimeoutError:
-        log.exception(
-            "Expiry sweep timed out after %ds; no expiry completed.",
-            _EXPIRE_OP_TIMEOUT_S,
-        )
-        # * A hung expiry must fail the run, not report success: returning
-        # * normally would report a completed expiry while the decisions
-        # * were never expired.
-        raise RuntimeError(
-            "Expiry sweep timed out: no records expired; see errors above."
-        ) from None
     except Exception as exc:
-        # * The transaction rolled back, so the decisions still agree with
-        # * their expiry. Surface the failure: the caller must not read
-        # * the partial state as a completed expiry.
-        log.exception("Expiry sweep failed; the sweep was rolled back.")
+        # * Committed batches stand; only the failed batch rolled back.
+        # * Surface the failure with the committed count so the partial
+        # * state is never read as a completed sweep.
+        log.exception(
+            "Expiry sweep failed after %d committed batch(es); "
+            "committed work stands, see errors above.",
+            batches,
+        )
         raise RuntimeError(
-            "Expiry sweep incomplete: the sweep was rolled back; see errors above."
+            "Expiry sweep incomplete after committed batches; see errors above."
         ) from exc
-    # * Invalidate after the commit: the role rows are already expired in
-    # * the database, and a cache fill racing the transaction must not
-    # * publish the old role again.
-    _invalidate_expired_roles(summary.get("expired_role_user_ids", []))
     log.info(
-        "Expiry sweep: %s.",
-        {
-            key: value
-            for key, value in summary.items()
-            if key != "expired_role_user_ids"
-        },
+        "Expiry sweep: expired_actions=%d revoke_runs_created=%d "
+        "expired_role_assignments=%d batches=%d.",
+        expired_actions,
+        revoke_runs,
+        expired_roles,
+        batches,
     )
 
 
-async def _expire_transaction(sess: AsyncSession) -> dict[str, Any]:
-    """Move the due records to their expired state inside one transaction.
+async def _expire_batch(sess: AsyncSession, batch_size: int) -> dict[str, Any]:
+    """Expire one bounded batch inside a single transaction.
 
-    The decisions and the role assignments are expired by the database, so
-    the transition rules live in one place. The revoke runs are queued in
-    the same transaction, so a decision can never be expired without the
-    job that lifts the restriction on Telegram.
-
-    A transaction-level advisory lock serialises the sweep across every
+    A transaction-level advisory lock serialises each batch across every
     live bot instance, so two schedulers cannot expire the same records
-    and queue duplicate revokes.
+    and queue duplicate revokes. The lock releases at batch commit, which
+    is safe because candidate selection is status-guarded and the batch
+    updates use ``FOR UPDATE SKIP LOCKED``.
     """
     locked = await sess.scalar(
         text("SELECT pg_try_advisory_xact_lock(hashtextextended(:scope, 0))"),
         {"scope": advisory_scope(cfg.db_schema, "tcbot:expiry")},
     )
     if not locked:
-        log.info("Expiry sweep skipped: another instance owns the lock.")
         return {"skipped": True, "expired_role_user_ids": []}
     decisions = await sess.execute(
-        text("SELECT expire_due_moderation_actions_and_queue_revokes()")
+        text(
+            "SELECT expire_due_moderation_actions_and_queue_revokes_batch(:batch_size)"
+        ),
+        {"batch_size": batch_size},
     )
     # * Read the affected users inside the same transaction, before the
-    # * function flips the rows to expired. The lock makes this snapshot
-    # * exclusive across instances, so the caller can invalidate exactly
-    # * those roles once the commit lands.
+    # * batch function flips the rows to expired. The lock makes this
+    # * snapshot exclusive across instances, so the caller can invalidate
+    # * exactly those roles once the commit lands.
     due_roles = await sess.execute(
         text(
-            "SELECT DISTINCT user_id FROM role_assignments "
+            "SELECT user_id FROM role_assignments "
             "WHERE status = 'active' AND expires_at IS NOT NULL "
-            "AND expires_at <= now()"
-        )
+            "AND expires_at <= now() "
+            "ORDER BY expires_at, id LIMIT :batch_size"
+        ),
+        {"batch_size": batch_size},
     )
     expired_role_user_ids = [int(row[0]) for row in due_roles]
-    roles = await sess.execute(text("SELECT expire_due_role_assignments_and_audit()"))
+    roles = await sess.execute(
+        text("SELECT expire_due_role_assignments_and_audit_batch(:batch_size)"),
+        {"batch_size": batch_size},
+    )
     return {
         "decisions": _summary_of(decisions),
         "role_assignments": _summary_of(roles),
@@ -203,16 +245,17 @@ async def recheck_deleted_accounts() -> None:
 
     Defined here so the persisted APScheduler reference points at the
     scheduler's stable job module; the bounded batch logic is owned by
-    ``identity_sweep``. The run carries the erasure budget so a stalled
-    lookup or write fails the job instead of holding the scheduler worker.
+    ``identity_sweep``. The run carries the deletion-sweep registry budget
+    so a stalled lookup or write fails the job instead of holding the
+    scheduler worker.
     """
     try:
-        async with asyncio.timeout(_ERASURE_OP_TIMEOUT_S):
+        async with asyncio.timeout(_DELETION_SWEEP_TIMEOUT_S):
             await _recheck_deleted_accounts()
     except TimeoutError:
         log.exception(
             "Deleted-account recheck timed out after %ds.",
-            _ERASURE_OP_TIMEOUT_S,
+            _DELETION_SWEEP_TIMEOUT_S,
         )
         raise RuntimeError("Deleted-account recheck timed out.") from None
 
@@ -380,6 +423,13 @@ async def sweep_retention() -> None:
         raise RuntimeError(
             f"Retention sweep failed: {report.get('error') or 'unknown error'}"
         )
+    if isinstance(report, dict) and report.get("skipped"):
+        # * The day-scoped key already exists: a successful sweep minutes
+        # * ago, a failed run that cannot retry until the next UTC day, or
+        # * a disabled registry job. Report the skip instead of logging
+        # * zero removals as if a sweep had run.
+        log.info("Retention sweep skipped: today's run is already recorded.")
+        return
     removed = 0
     if isinstance(report, dict):
         value = report.get("affected")

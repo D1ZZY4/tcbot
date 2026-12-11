@@ -138,6 +138,8 @@ async def _cache_identity(client: Client, user: object) -> None:
                 str(getattr(user, "first_name", "") or ""),
                 getattr(user, "last_name", None),
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
             log.debug("Member cache update failed for %d: %s", uid, exc)
 
@@ -207,7 +209,12 @@ async def _error_handler(
             "Telegram refused the poll: another instance is polling this "
             "bot. Stop the other instance or give each one its own token."
         )
-        await report.report_exc(exc)
+        # * Best effort like the main path below: a reporting failure must
+        # * not escape the Kurigram error handler and mask the conflict.
+        try:
+            await report.report_exc(exc)
+        except Exception as report_exc:
+            log.warning("Error report failed: %s", report_exc)
         return
     if classify._is_benign(exc):
         return
@@ -470,6 +477,14 @@ async def init_shared_subsystems(client: Client) -> None:
     if isinstance(owner_r, BaseException):
         log.warning("ensure_initial_owner failed (non-fatal): %s", owner_r)
     if isinstance(primary_r, BaseException):
+        if cfg.main_group:
+            # ! CRITICAL: Python delivery binds cfg.main_group while the SQL
+            # * functions read community_settings.primary_chat_id. Booting
+            # * with the two diverged would queue zero targets for the
+            # * primary in one layer and insert them in the other, silently.
+            # * A configured primary that cannot register is fatal; an
+            # * unconfigured one (0) keeps the non-fatal path.
+            raise primary_r
         log.warning("Primary group registration failed (non-fatal): %s", primary_r)
     # * Handlers attach before the client connects: Kurigram's dispatcher
     # * workers go live inside Client.start(), and an update consumed with
@@ -643,14 +658,20 @@ async def _run_polling() -> None:
         fatal_task = asyncio.create_task(
             mtproto_mod.wait_for_fatal_shutdown(), name="tcbot-mtproto-fatal"
         )
+        sched_fatal_task = asyncio.create_task(
+            sched_mod.wait_for_fatal(), name="tcbot-scheduler-fatal"
+        )
         try:
             done, _pending = await asyncio.wait(
-                {idle_task, fatal_task},
+                {idle_task, fatal_task, sched_fatal_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
             if idle_task in done:
                 fatal_task.cancel()
-                await asyncio.gather(fatal_task, return_exceptions=True)
+                sched_fatal_task.cancel()
+                await asyncio.gather(
+                    fatal_task, sched_fatal_task, return_exceptions=True
+                )
                 if idle_task.cancelled():
                     raise asyncio.CancelledError
                 error = idle_task.exception()
@@ -660,29 +681,44 @@ async def _run_polling() -> None:
                 # * A fatal task that ended cancelled or carrying an
                 # * exception must not mask the real failure behind a
                 # * second exception from .result().
-                if fatal_task.cancelled():
+                failed_task = fatal_task if fatal_task in done else sched_fatal_task
+                label = (
+                    "MTProto polling stopped"
+                    if failed_task is fatal_task
+                    else "Scheduler stopped"
+                )
+                if failed_task.cancelled():
                     reason = "the fatal-shutdown signal was cancelled"
                 else:
-                    fatal_exc = fatal_task.exception()
+                    failed_exc = failed_task.exception()
                     reason = (
-                        fatal_task.result()
-                        if fatal_exc is None
-                        else f"the fatal-shutdown signal failed: {fatal_exc}"
+                        failed_task.result()
+                        if failed_exc is None
+                        else f"the fatal-shutdown signal failed: {failed_exc}"
                     )
-                idle_task.cancel()
-                await asyncio.gather(idle_task, return_exceptions=True)
+                for task in (idle_task, fatal_task, sched_fatal_task):
+                    if task is not failed_task and not task.done():
+                        task.cancel()
+                await asyncio.gather(
+                    idle_task, fatal_task, sched_fatal_task, return_exceptions=True
+                )
                 # * The process must exit non-zero: supervisors restart an
                 # * exited process, not one that stays alive without polling.
-                raise RuntimeError(f"MTProto polling stopped: {reason}")
+                raise RuntimeError(f"{label}: {reason}")
         finally:
-            for task in (idle_task, fatal_task):
+            for task in (idle_task, fatal_task, sched_fatal_task):
                 if not task.done():
                     task.cancel()
             # * Shielded: a second cancellation must not abandon the join
             # * and leak the polling tasks into loop teardown.
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.shield(
-                    asyncio.gather(idle_task, fatal_task, return_exceptions=True)
+                    asyncio.gather(
+                        idle_task,
+                        fatal_task,
+                        sched_fatal_task,
+                        return_exceptions=True,
+                    )
                 )
     except asyncio.CancelledError:
         log.info("Polling cancelled.")

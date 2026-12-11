@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from tcbot.database import scheduler as sched
+from tcbot.database.scheduler import jobstore
 
 
 class _FakeStore:
@@ -82,10 +83,10 @@ def test_a_failed_job_store_build_disposes_its_engine(
             self.engine = _Engine()
             self.jobs_t = _Table()
 
-    monkeypatch.setattr(sched, "create_engine", lambda *_a, **_k: _Engine())
-    monkeypatch.setattr(sched, "_PreparedJobStore", _Store)
+    monkeypatch.setattr(jobstore, "create_engine", lambda *_a, **_k: _Engine())
+    monkeypatch.setattr(jobstore, "_PreparedJobStore", _Store)
 
     with pytest.raises(RuntimeError, match="DDL refused"):
-        sched._build_job_store("postgresql://localhost/db")
+        jobstore._build_job_store("postgresql://localhost/db")
 
     assert disposed == [True]

@@ -284,7 +284,8 @@ BEGIN
                c.schedule AS cron_schedule,
                c.command AS cron_command
         FROM %SCHEMA%.scheduled_jobs AS j
-        LEFT JOIN cron.job AS c ON c.jobname = j.job_key
+        LEFT JOIN cron.job AS c
+               ON c.jobname = current_schema() || ':' || j.job_key
         WHERE j.job_owner = 'pg_cron'
         UNION ALL
         SELECT c.jobname AS job_key,
@@ -294,7 +295,14 @@ BEGIN
                c.schedule AS cron_schedule,
                c.command AS cron_command
         FROM cron.job AS c
-        WHERE c.jobname NOT IN (SELECT sj.job_key FROM %SCHEMA%.scheduled_jobs AS sj)
+        WHERE (c.jobname LIKE current_schema() || ':%'
+               OR c.jobname IN ('moderation.expire', 'role.expire',
+                                'enforcement.reconcile', 'scheduler.drift'))
+          AND c.jobname NOT IN (SELECT sj.job_key FROM %SCHEMA%.scheduled_jobs AS sj)
+          AND c.jobname NOT IN (
+              SELECT current_schema() || ':' || sj.job_key
+                FROM %SCHEMA%.scheduled_jobs AS sj
+          )
     ) AS drift
     ORDER BY drift.job_key;
 END;

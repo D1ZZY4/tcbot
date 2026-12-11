@@ -32,6 +32,33 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_role_assignments_batch(p_limit integer) RETURNS bigint
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  v_expired_count bigint;
+BEGIN
+  WITH picked AS (
+      SELECT id
+        FROM %SCHEMA%.role_assignments
+       WHERE status = 'active'
+         AND expires_at IS NOT NULL
+         AND expires_at <= now()
+       ORDER BY expires_at, id
+       FOR UPDATE SKIP LOCKED
+       LIMIT p_limit
+  )
+  UPDATE %SCHEMA%.role_assignments AS ra
+     SET status = 'expired'
+    FROM picked
+   WHERE ra.id = picked.id;
+
+  GET DIAGNOSTICS v_expired_count = ROW_COUNT;
+  RETURN v_expired_count;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_role_assignments_and_audit() RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', '%SCHEMA%'
@@ -48,6 +75,40 @@ BEGIN
       AND expires_at <= now();
 
     v_expired := %SCHEMA%.expire_due_role_assignments();
+
+    IF v_expired > 0 THEN
+        v_first := v_ids[1];
+        INSERT INTO %SCHEMA%.audit_events (event_key, entity_type, entity_id, payload)
+        VALUES ('role.expired', 'role_assignment', v_first::text,
+                jsonb_build_object('expired_count', v_expired,
+                                   'expired_ids', to_jsonb(v_ids)));
+    END IF;
+
+    RETURN jsonb_build_object('expired_role_assignments', v_expired);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION %SCHEMA%.expire_due_role_assignments_and_audit_batch(p_limit integer) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', '%SCHEMA%'
+    AS $$
+DECLARE
+    v_expired integer;
+    v_ids     bigint[];
+    v_first   bigint;
+BEGIN
+    SELECT array_agg(id) INTO v_ids
+    FROM (
+        SELECT id
+          FROM %SCHEMA%.role_assignments
+         WHERE status = 'active'
+           AND expires_at IS NOT NULL
+           AND expires_at <= now()
+         ORDER BY expires_at, id
+         LIMIT p_limit
+    ) AS due;
+
+    v_expired := %SCHEMA%.expire_due_role_assignments_batch(p_limit);
 
     IF v_expired > 0 THEN
         v_first := v_ids[1];

@@ -74,6 +74,25 @@ def _db_gate() -> asyncio.Semaphore:
     return gate
 
 
+# * One connect at a time per loop, for the same loop-binding reason as the
+# * gate above. A second concurrent connect() used to publish a second
+# * engine over the first, leaking its pool and disposing the wrong engine
+# * on failure.
+_connect_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _connect_lock() -> asyncio.Lock:
+    """Return the per-loop lock serializing engine publication."""
+    loop = asyncio.get_running_loop()
+    lock = _connect_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _connect_locks[loop] = lock
+    return lock
+
+
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
@@ -314,12 +333,19 @@ async def db_call[T](
     # * Admission is bounded by the same absolute deadline when a timeout
     # * is set, so queueing cannot extend the caller's budget. Without one,
     # * only the acquisition is bounded, by the pool timeout.
-    if deadline is not None:
-        async with asyncio.timeout_at(deadline):
-            await gate.acquire()
-    else:
-        async with asyncio.timeout(_POOL_TIMEOUT_S):
-            await gate.acquire()
+    try:
+        if deadline is not None:
+            async with asyncio.timeout_at(deadline):
+                await gate.acquire()
+        else:
+            async with asyncio.timeout(_POOL_TIMEOUT_S):
+                await gate.acquire()
+    except TimeoutError as exc:
+        # * Admission saturation is a transient failure like a pool
+        # * checkout timeout inside the operation: counting it keeps the
+        # * fail-fast promise when the gate, not the server, is the queue.
+        _cb.postgres.record_failure(exc)
+        raise
     token = _db_call_depth.set(1)
     try:
         return await _cb.postgres.call(
@@ -359,52 +385,63 @@ async def run_transaction[T](
 async def connect() -> None:
     """Apply the schema migrations, create the engine, and verify the link."""
     global _engine, _session_factory
-    url = _database_url()
-    # * The migrations run before the engine is published, so the schema is
-    # * current before the first handler query reaches the database. A
-    # * fresh deployment therefore boots against an empty database.
-    await asyncio.to_thread(migrations.ensure_schema, url, cfg.db_schema)
-    await asyncio.to_thread(migrations.upgrade_head, url, cfg.db_schema)
-    _engine = create_async_engine(
-        url,
-        # * SQLAlchemy otherwise embeds bound parameter values in exception
-        # * strings. MTProto writes bind the raw auth key, so a statement
-        # * error would leak session credentials into logs and error reports.
-        hide_parameters=True,
-        pool_size=cfg.db_pool_size,
-        max_overflow=cfg.db_max_overflow,
-        pool_timeout=_POOL_TIMEOUT_S,
-        pool_recycle=_POOL_RECYCLE_S,
-        pool_pre_ping=True,
-        connect_args={
-            "connect_timeout": _CONNECT_TIMEOUT_S,
-            "options": schema_options(cfg.db_schema),
-        },
-    )
-    _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
-    try:
-        # * This startup check calls the breaker directly instead of going
-        # * through db_call, so it needs its own bound: a server that accepts
-        # * the socket but stalls SELECT 1 must not hang boot forever.
-        async def _bounded_ping() -> None:
-            async with asyncio.timeout(_DB_CALL_TIMEOUT_S):
-                await _ping()
-
-        await _cb.postgres.call(
-            _bounded_ping(),
-            count_failure=_counts_toward_circuit,
+    async with _connect_lock():
+        if _engine is not None:
+            return
+        url = _database_url()
+        # * The migrations run before the engine is published, so the schema is
+        # * current before the first handler query reaches the database. A
+        # * fresh deployment therefore boots against an empty database.
+        await asyncio.to_thread(migrations.ensure_schema, url, cfg.db_schema)
+        await asyncio.to_thread(migrations.upgrade_head, url, cfg.db_schema)
+        engine = create_async_engine(
+            url,
+            # * SQLAlchemy otherwise embeds bound parameter values in exception
+            # * strings. MTProto writes bind the raw auth key, so a statement
+            # * error would leak session credentials into logs and error reports.
+            hide_parameters=True,
+            pool_size=cfg.db_pool_size,
+            max_overflow=cfg.db_max_overflow,
+            pool_timeout=_POOL_TIMEOUT_S,
+            pool_recycle=_POOL_RECYCLE_S,
+            pool_pre_ping=True,
+            connect_args={
+                "connect_timeout": _CONNECT_TIMEOUT_S,
+                "options": schema_options(cfg.db_schema),
+            },
         )
-    except BaseException:
-        # * The engine is not published yet, so close() can never reclaim
-        # * it. Leaking it would keep a pool and its sockets alive for
-        # * every failed connect attempt. A disposal failure must not
-        # * replace the original startup error.
+        _engine = engine
+        _session_factory = async_sessionmaker(engine, expire_on_commit=False)
         try:
-            await _dispose()
-        except Exception as dispose_exc:
-            log.warning("Engine disposal failed after connect error: %s", dispose_exc)
-        raise
-    log.info("PostgreSQL connected")
+            # * This startup check calls the breaker directly instead of going
+            # * through db_call, so it needs its own bound: a server that accepts
+            # * the socket but stalls SELECT 1 must not hang boot forever.
+            async def _bounded_ping() -> None:
+                async with asyncio.timeout(_DB_CALL_TIMEOUT_S):
+                    await _ping()
+
+            await _cb.postgres.call(
+                _bounded_ping(),
+                count_failure=_counts_toward_circuit,
+            )
+        except BaseException:
+            # * Dispose only the engine this invocation created: a concurrent
+            # * connect may have published its own by now, and disposing the
+            # * global would close a live engine under it. Leaking it would
+            # * keep a pool and its sockets alive for every failed connect
+            # * attempt. A disposal failure must not replace the original
+            # * startup error.
+            try:
+                await engine.dispose()
+            except Exception as dispose_exc:
+                log.warning(
+                    "Engine disposal failed after connect error: %s", dispose_exc
+                )
+            if _engine is engine:
+                _engine = None
+                _session_factory = None
+            raise
+        log.info("PostgreSQL connected")
 
 
 async def _ping() -> None:

@@ -277,3 +277,34 @@ def test_the_engine_is_recreated_after_close(
     first, second = asyncio.run(_run())
     assert first is not second
     assert built[0].disposed is True
+
+
+def test_an_admission_gate_timeout_counts_against_the_circuit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saturated admission gate is a transient failure like a pool timeout.
+
+    The operation never reaches the breaker when admission itself times
+    out, so the gate records the failure itself; repeated saturation then
+    opens the circuit instead of queueing invisibly forever.
+    """
+    calls = 0
+
+    async def _op() -> None:
+        nonlocal calls
+        calls += 1
+
+    async def _run() -> None:
+        gate = asyncio.Semaphore(1)
+        await gate.acquire()
+        monkeypatch.setattr(engine_module, "_db_gate", lambda: gate)
+        try:
+            with pytest.raises(TimeoutError):
+                await engine_module.db_call(_op, timeout=0.2)
+        finally:
+            gate.release()
+
+    asyncio.run(_run())
+
+    assert calls == 0
+    assert postgres_circuit._failure_count == 1

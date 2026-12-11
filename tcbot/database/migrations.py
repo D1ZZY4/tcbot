@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,9 @@ from alembic import command
 from tcbot.database.base import metadata
 from tcbot.database.connection_options import advisory_scope
 from tcbot.database.schema import apply_schema
+from tcbot.utils.logger import get_logger
+
+log = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -38,6 +42,13 @@ _ALEMBIC_INI = _ROOT / "alembic.ini"
 # * connection, so it is released on unlock and on a dropped connection.
 _MIGRATION_LOCK_NAME: str = "tcbot:migrations"
 _MIGRATION_CONNECT_TIMEOUT_S: int = 10
+# * Overall bound on waiting for a concurrent migrator. The blocking lock
+# * wait had no deadline: a wedged holder hung every later boot silently
+# * forever. Five minutes covers a large migration chain on a slow hosted
+# * pooler while still failing a genuinely stuck boot loudly.
+_MIGRATION_LOCK_TIMEOUT_S: float = 300.0
+_MIGRATION_LOCK_POLL_S: float = 0.25
+_MIGRATION_LOCK_HEARTBEAT_S: float = 15.0
 # * A schema name reaches the server as part of a connection option and of a
 # * CREATE SCHEMA statement, so the helper refuses anything that is not a
 # * plain PostgreSQL identifier. Every caller validates it as well; this is
@@ -196,19 +207,44 @@ def _migration_lock(database_url: str, schema: str) -> Iterator[None]:
         pool_pre_ping=True,
         connect_args={"connect_timeout": _MIGRATION_CONNECT_TIMEOUT_S},
     )
+    scope = advisory_scope(schema, _MIGRATION_LOCK_NAME)
     try:
         with lock_engine.connect() as conn:
-            conn.execute(
-                text("SELECT pg_advisory_lock(hashtextextended(:scope, 0))"),
-                {"scope": advisory_scope(schema, _MIGRATION_LOCK_NAME)},
-            )
+            # * Try-lock polling with an overall deadline: a blocking
+            # * pg_advisory_lock would wait forever behind a wedged holder,
+            # * and a plain lock_timeout gives no heartbeat. This runs on a
+            # * worker thread (upgrade_head is called via to_thread), so a
+            # * synchronous poll sleep never stalls the event loop.
+            started = time.monotonic()
+            next_heartbeat = started + _MIGRATION_LOCK_HEARTBEAT_S
+            while not conn.execute(
+                text("SELECT pg_try_advisory_lock(hashtextextended(:scope, 0))"),
+                {"scope": scope},
+            ).scalar():
+                remaining = _MIGRATION_LOCK_TIMEOUT_S - (time.monotonic() - started)
+                if remaining <= 0:
+                    raise RuntimeError(
+                        f"Timed out after {_MIGRATION_LOCK_TIMEOUT_S:.0f}s waiting "
+                        f"for the migration lock for schema {schema!r}; another "
+                        "instance may be migrating or stuck."
+                    )
+                now = time.monotonic()
+                if now >= next_heartbeat:
+                    log.warning(
+                        "Waiting for the migration lock for schema %s "
+                        "(%ds elapsed); another instance is migrating.",
+                        schema,
+                        int(now - started),
+                    )
+                    next_heartbeat = now + _MIGRATION_LOCK_HEARTBEAT_S
+                time.sleep(min(_MIGRATION_LOCK_POLL_S, remaining))
             conn.commit()
             try:
                 yield
             finally:
                 conn.execute(
                     text("SELECT pg_advisory_unlock(hashtextextended(:scope, 0))"),
-                    {"scope": advisory_scope(schema, _MIGRATION_LOCK_NAME)},
+                    {"scope": scope},
                 )
                 conn.commit()
     finally:

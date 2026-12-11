@@ -5,10 +5,9 @@
 """Scheduled sweeps must honour the deadline they report.
 
 The expiry sweep moves the decisions and the role assignments that ran
-out. The work happens over the whole history, so the sweep carries a
-generous budget. The budget has to reach the statement that does the
-work: a shorter timeout underneath would abort the sweep while the log
-line named the longer one.
+out. The work happens in bounded batches that commit independently, so
+one slow batch cannot roll back the batches before it. The overall sweep
+budget bounds the loop while each batch keeps the default timeout.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from tcbot.database.scheduler import jobs as scheduler_jobs
 def test_the_expiry_sweep_carries_its_own_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The expiry transaction must run with the budget the sweep reports."""
+    """Each batch keeps the default timeout; the loop budget bounds seeding."""
     seen: dict[str, Any] = {}
 
     async def _fake_run_transaction(op: Any, **kwargs: Any) -> dict[str, Any]:
@@ -35,20 +34,22 @@ def test_the_expiry_sweep_carries_its_own_budget(
 
     asyncio.run(scheduler_jobs.expire_due_decisions())
 
-    assert seen["timeout"] == scheduler_jobs._EXPIRE_OP_TIMEOUT_S
+    assert seen["timeout"] is None
+    assert scheduler_jobs._EXPIRE_OP_TIMEOUT_S == 60.0
+    assert scheduler_jobs._EXPIRE_BATCH_SIZE > 0
 
 
 def test_a_failed_sweep_does_not_report_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A rolled-back sweep must raise, not look like a finished one."""
+    """A failed batch must raise, not look like a finished sweep."""
 
     async def _fake_run_transaction(op: Any, **kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("db blip")
 
     monkeypatch.setattr(scheduler_jobs, "run_transaction", _fake_run_transaction)
 
-    with pytest.raises(RuntimeError, match="rolled back"):
+    with pytest.raises(RuntimeError, match="committed batches"):
         asyncio.run(scheduler_jobs.expire_due_decisions())
 
 
@@ -81,13 +82,14 @@ def test_expiry_invalidates_the_cached_roles_of_expired_users(
             _ = (statement, params)
             return True
 
-        async def execute(self, statement: Any) -> Any:
+        async def execute(self, statement: Any, params: Any = None) -> Any:
+            _ = params
             sql = str(statement)
-            if "expire_due_moderation_actions" in sql:
-                return _ScalarResult({"expired": 1})
-            if "SELECT DISTINCT user_id" in sql:
+            if "expire_due_moderation_actions_and_queue_revokes_batch" in sql:
+                return _ScalarResult({"expired_actions": 1, "revoke_runs_created": 0})
+            if "SELECT user_id FROM role_assignments" in sql:
                 return _RowsResult([(42,), (43,)])
-            if "expire_due_role_assignments_and_audit" in sql:
+            if "expire_due_role_assignments_and_audit_batch" in sql:
                 return _ScalarResult({"expired_role_assignments": 2})
             raise AssertionError(f"unexpected statement: {sql}")
 

@@ -27,13 +27,21 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# * Job names match the ``scheduled_jobs`` registry keys, so the existing
-# * drift report can compare the registry with ``cron.job`` without a
-# * translation table.
+# * Registry keys stay bare (``scheduled_jobs.job_key``); the pg_cron job
+# * name is the same key prefixed with the configured schema, because
+# * ``cron.job`` is database-global and two project schemas on one server
+# * must not unschedule each other's jobs. The drift report joins on the
+# * prefixed name for exactly that reason.
 _MODERATION_EXPIRE_JOB: str = "moderation.expire"
 _ROLE_EXPIRE_JOB: str = "role.expire"
 _ENFORCEMENT_RECONCILE_JOB: str = "enforcement.reconcile"
 _SCHEDULER_DRIFT_JOB: str = "scheduler.drift"
+_LEGACY_JOB_NAMES: tuple[str, ...] = (
+    _MODERATION_EXPIRE_JOB,
+    _ROLE_EXPIRE_JOB,
+    _ENFORCEMENT_RECONCILE_JOB,
+    _SCHEDULER_DRIFT_JOB,
+)
 
 # * The CRON expressions come from the registry seed.
 _MODERATION_EXPIRE_SCHEDULE: str = "*/5 * * * *"
@@ -47,34 +55,45 @@ def _qualified(function_name: str) -> str:
     return f'"{cfg.db_schema}".{function_name}'
 
 
+def _job_name(base_name: str) -> str:
+    """Return the schema-scoped pg_cron job name for one registry key."""
+    return f"{cfg.db_schema}:{base_name}"
+
+
 def _jobs() -> tuple[tuple[str, str, str], ...]:
     """Return the (job name, schedule, command) tuples pg_cron owns."""
     return (
         (
-            _MODERATION_EXPIRE_JOB,
+            _job_name(_MODERATION_EXPIRE_JOB),
             _MODERATION_EXPIRE_SCHEDULE,
             f"SELECT {_qualified('run_scheduled_job')}('{_MODERATION_EXPIRE_JOB}');",
         ),
         (
-            _ROLE_EXPIRE_JOB,
+            _job_name(_ROLE_EXPIRE_JOB),
             _ROLE_EXPIRE_SCHEDULE,
             f"SELECT {_qualified('run_scheduled_job')}('{_ROLE_EXPIRE_JOB}');",
         ),
         (
-            _ENFORCEMENT_RECONCILE_JOB,
+            _job_name(_ENFORCEMENT_RECONCILE_JOB),
             _ENFORCEMENT_RECONCILE_SCHEDULE,
             f"SELECT {_qualified('run_scheduled_job')}('{_ENFORCEMENT_RECONCILE_JOB}');",
         ),
         (
-            _SCHEDULER_DRIFT_JOB,
+            _job_name(_SCHEDULER_DRIFT_JOB),
             _SCHEDULER_DRIFT_SCHEDULE,
             f"SELECT {_qualified('run_scheduled_job')}('scheduler.drift');",
         ),
     )
 
 
-async def _extension_available() -> bool:
-    """Return True when the connected database has the pg_cron extension."""
+async def _extension_available() -> bool | None:
+    """Return True/False for pg_cron presence, or None when the check failed.
+
+    ``None`` is deliberately distinct from False: a failed check (database
+    unreachable, circuit open) must not be reported as "extension absent",
+    and the caller still sweeps because an earlier boot may have registered
+    jobs this boot can no longer verify.
+    """
     try:
         value = await db_call(
             lambda: fetch_value(
@@ -88,8 +107,8 @@ async def _extension_available() -> bool:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        log.debug("pg_cron extension check failed: %s", exc)
-        return False
+        log.warning("pg_cron extension check failed: %s", exc)
+        return None
     return bool(value)
 
 
@@ -120,7 +139,11 @@ async def _remove_known_jobs() -> bool:
     treat a False result as an unverified single-owner hand-off.
     """
     removed = True
-    for name, _schedule, _command in _jobs():
+    # * Schema-scoped names first, then the legacy bare names an earlier
+    # * boot registered before names carried the schema prefix.
+    names = [name for name, _schedule, _command in _jobs()]
+    names.extend(_LEGACY_JOB_NAMES)
+    for name in names:
         if not await _remove_job(name):
             removed = False
     return removed
@@ -155,20 +178,28 @@ async def sync_schedules() -> bool:
     """
     if not cfg.pg_cron_enabled:
         # * Honour a toggle-off: remove jobs a previous deployment created.
-        if not await _remove_known_jobs():
+        # * Without the extension no registration can exist, so the sweep
+        # * would only manufacture a false incomplete warning on every boot.
+        available = await _extension_available()
+        if available is not False and not await _remove_known_jobs():
             log.warning(
                 "pg_cron toggle-off sweep incomplete; an earlier pg_cron "
                 "registration may still fire until its schedule is removed."
             )
         return False
-    if not await _extension_available():
+    available = await _extension_available()
+    if available is False:
+        # * Known absent: no registration can exist, so no sweep is needed.
         log.warning(
             "PG_CRON_ENABLED is set but the database has no pg_cron "
             "extension; keeping the APScheduler schedules."
         )
-        # * An extension check can fail after a boot that did register the
-        # * jobs. Without this sweep that earlier registration keeps firing
-        # * alongside APScheduler, breaking the single-owner guarantee.
+        return False
+    if available is None:
+        log.error(
+            "pg_cron extension check failed; sweeping known jobs to preserve "
+            "the single-owner hand-off after an earlier registering boot."
+        )
         if not await _remove_known_jobs():
             log.error(
                 "pg_cron single-owner sweep incomplete: a registration from "

@@ -62,8 +62,12 @@ try:
         generate_latest,
         CONTENT_TYPE_LATEST,
     )
-except Exception:
+except Exception as exc:
     _METRICS_RESPONSE = None
+    # * metrics.py warns loudly for the same absence when it is imported
+    # * through the cache layer; keep this module's copy at debug so a
+    # * standalone import still leaves a trace without double warnings.
+    log.debug("Prometheus metrics unavailable; endpoint not registered: %s", exc)
 
 if _METRICS_RESPONSE is not None:
     _generate_latest, _metrics_content_type = _METRICS_RESPONSE

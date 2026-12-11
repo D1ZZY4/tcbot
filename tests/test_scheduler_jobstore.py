@@ -27,6 +27,8 @@ from sqlalchemy import (
 )
 
 from tcbot.database import scheduler as sched_mod
+from tcbot.database.scheduler import catalog, jobstore
+from tcbot.database.scheduler import jobs as sched_jobs
 
 # * The URL is never dialled: the job store is replaced by a double.
 _TEST_URL: str = "postgresql://tcbot@127.0.0.1:1/tcbot_placeholder"
@@ -106,7 +108,7 @@ def _persisted_job_state(job_id: str, func_ref: str) -> bytes:
     job.id = job_id
     job.func = None
     job.func_ref = func_ref
-    job.trigger = IntervalTrigger(minutes=5, timezone=sched_mod._SCHEDULER_TIMEZONE)
+    job.trigger = IntervalTrigger(minutes=5, timezone=catalog._SCHEDULER_TIMEZONE)
     job.executor = "default"
     job.args = ()
     job.kwargs = {}
@@ -140,7 +142,7 @@ def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_worke
     )
     table.create(engine)
     live_enforcement = _persisted_job_state(
-        "tcbot.enforcement_worker", "tcbot.workers.enforcement:run"
+        "tcbot.enforcement_worker", "tcbot.workers.enforcement.core:run"
     )
     live_notification = _persisted_job_state(
         "tcbot.notification_worker", "tcbot.workers.review_cards:run"
@@ -181,23 +183,23 @@ def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_worke
                     ),
                 },
                 {
-                    "id": sched_mod._CLEANUP_SCHEDULE_ID,
+                    "id": catalog._CLEANUP_SCHEDULE_ID,
                     "job_state": _persisted_job_state(
-                        sched_mod._CLEANUP_SCHEDULE_ID,
+                        catalog._CLEANUP_SCHEDULE_ID,
                         "tcbot.database.scheduler:expire_stale_records",
                     ),
                 },
                 {
-                    "id": sched_mod._RETENTION_SCHEDULE_ID,
+                    "id": catalog._RETENTION_SCHEDULE_ID,
                     "job_state": _persisted_job_state(
-                        sched_mod._RETENTION_SCHEDULE_ID,
+                        catalog._RETENTION_SCHEDULE_ID,
                         "tcbot.database.scheduler:sweep_retention",
                     ),
                 },
                 {
-                    "id": sched_mod._PROMOTION_EXPIRY_SCHEDULE_ID,
+                    "id": catalog._PROMOTION_EXPIRY_SCHEDULE_ID,
                     "job_state": _persisted_job_state(
-                        sched_mod._PROMOTION_EXPIRY_SCHEDULE_ID,
+                        catalog._PROMOTION_EXPIRY_SCHEDULE_ID,
                         "tcbot.database.scheduler:expire_promotion_requests",
                     ),
                 },
@@ -212,7 +214,7 @@ def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_worke
         )
 
     store = SimpleNamespace(engine=engine, jobs_t=table)
-    sched_mod._purge_unusable_jobs(store)  # type: ignore[arg-type]
+    jobstore._purge_unusable_jobs(store)  # type: ignore[arg-type]
 
     with engine.connect() as conn:
         ids = set(conn.execute(select(table.c.id)).scalars())
@@ -260,7 +262,7 @@ def test_schedule_match_checks_the_callable() -> None:
     async def _new() -> None:
         return None
 
-    trigger = IntervalTrigger(minutes=5, timezone=sched_mod._SCHEDULER_TIMEZONE)
+    trigger = IntervalTrigger(minutes=5, timezone=catalog._SCHEDULER_TIMEZONE)
     job = SimpleNamespace(
         trigger=trigger,
         args=(),
@@ -269,12 +271,12 @@ def test_schedule_match_checks_the_callable() -> None:
         coalesce=True,
         max_instances=1,
     )
-    assert sched_mod._schedule_matches(cast("Any", job), _old, trigger, (), 60) is True
-    assert sched_mod._schedule_matches(cast("Any", job), _new, trigger, (), 60) is False
+    assert catalog._schedule_matches(cast("Any", job), _old, trigger, (), 60) is True
+    assert catalog._schedule_matches(cast("Any", job), _new, trigger, (), 60) is False
     # * A stored row that allows overlapping instances is a code change too:
     # * it must be rewritten once so one tick can never overlap another.
     job.max_instances = 9
-    assert sched_mod._schedule_matches(cast("Any", job), _old, trigger, (), 60) is False
+    assert catalog._schedule_matches(cast("Any", job), _old, trigger, (), 60) is False
 
 
 def test_schedules_land_in_the_persistent_job_store(store: _FakeJobStore) -> None:
@@ -282,12 +284,12 @@ def test_schedules_land_in_the_persistent_job_store(store: _FakeJobStore) -> Non
     _run_scheduler()
 
     assert store.started is True
-    assert sched_mod._EXPIRY_SCHEDULE_ID in store.jobs
-    job = store.jobs[sched_mod._EXPIRY_SCHEDULE_ID]
+    assert catalog._EXPIRY_SCHEDULE_ID in store.jobs
+    job = store.jobs[catalog._EXPIRY_SCHEDULE_ID]
     assert job.args == ()
     assert job.coalesce is True
-    assert job.misfire_grace_time == 86400
-    erasure = store.jobs[sched_mod._ERASURE_SCHEDULE_ID]
+    assert job.misfire_grace_time == 900
+    erasure = store.jobs[catalog._ERASURE_SCHEDULE_ID]
     assert erasure.args == ()
     assert erasure.misfire_grace_time == 600
 
@@ -310,8 +312,8 @@ def test_worker_entry_points_are_registered_from_the_caller(
 
     asyncio.run(_run())
 
-    assert store.jobs[sched_mod._ENFORCEMENT_WORKER_SCHEDULE_ID].func is _worker
-    assert store.jobs[sched_mod._NOTIFICATION_WORKER_SCHEDULE_ID].func is _worker
+    assert store.jobs[catalog._ENFORCEMENT_WORKER_SCHEDULE_ID].func is _worker
+    assert store.jobs[catalog._NOTIFICATION_WORKER_SCHEDULE_ID].func is _worker
 
 
 def test_worker_jobs_are_removed_when_no_callable_is_supplied(
@@ -333,10 +335,10 @@ def test_worker_jobs_are_removed_when_no_callable_is_supplied(
         await sched_mod.stop()
 
     asyncio.run(_with_workers())
-    assert sched_mod._ENFORCEMENT_WORKER_SCHEDULE_ID in store.jobs
+    assert catalog._ENFORCEMENT_WORKER_SCHEDULE_ID in store.jobs
     asyncio.run(_without_workers())
-    assert sched_mod._ENFORCEMENT_WORKER_SCHEDULE_ID not in store.jobs
-    assert sched_mod._NOTIFICATION_WORKER_SCHEDULE_ID not in store.jobs
+    assert catalog._ENFORCEMENT_WORKER_SCHEDULE_ID not in store.jobs
+    assert catalog._NOTIFICATION_WORKER_SCHEDULE_ID not in store.jobs
 
 
 def test_unchanged_schedule_keeps_its_persisted_fire_time(
@@ -344,11 +346,11 @@ def test_unchanged_schedule_keeps_its_persisted_fire_time(
 ) -> None:
     """A restart must not reset the daily cadence of an unchanged schedule."""
     _run_scheduler()
-    persisted_next_run = store.jobs[sched_mod._EXPIRY_SCHEDULE_ID].next_run_time
+    persisted_next_run = store.jobs[catalog._EXPIRY_SCHEDULE_ID].next_run_time
 
     _run_scheduler()
 
-    assert store.jobs[sched_mod._EXPIRY_SCHEDULE_ID].next_run_time == persisted_next_run
+    assert store.jobs[catalog._EXPIRY_SCHEDULE_ID].next_run_time == persisted_next_run
 
 
 def test_changed_recovery_settings_replace_the_stored_job(
@@ -361,14 +363,14 @@ def test_changed_recovery_settings_replace_the_stored_job(
     restarting after that window could silently drop the daily expiry run.
     """
     _run_scheduler()
-    persisted = store.jobs[sched_mod._EXPIRY_SCHEDULE_ID]
+    persisted = store.jobs[catalog._EXPIRY_SCHEDULE_ID]
     persisted.misfire_grace_time = 1
     persisted.coalesce = False
 
     _run_scheduler()
 
-    rewritten = store.jobs[sched_mod._EXPIRY_SCHEDULE_ID]
-    assert rewritten.misfire_grace_time == 86400
+    rewritten = store.jobs[catalog._EXPIRY_SCHEDULE_ID]
+    assert rewritten.misfire_grace_time == 900
     assert rewritten.coalesce is True
 
 
@@ -378,7 +380,7 @@ def test_the_retired_warn_expiry_schedule_is_not_registered(
     """The old warn-expiry job must not fire next to the expiry sweep."""
     _run_scheduler()
 
-    assert sched_mod._LEGACY_WARN_EXPIRY_SCHEDULE_ID not in store.jobs
+    assert catalog._LEGACY_WARN_EXPIRY_SCHEDULE_ID not in store.jobs
 
 
 def test_a_corrupt_stored_schedule_is_replaced(store: _FakeJobStore) -> None:
@@ -388,11 +390,11 @@ def test_a_corrupt_stored_schedule_is_replaced(store: _FakeJobStore) -> None:
     this code cannot read. Replacing it is safe, so the schedule is
     rewritten instead of the scheduler refusing to start.
     """
-    store.jobs[sched_mod._CLEANUP_SCHEDULE_ID] = object()
+    store.jobs[catalog._CLEANUP_SCHEDULE_ID] = object()
 
     _run_scheduler()
 
-    replaced = store.jobs[sched_mod._CLEANUP_SCHEDULE_ID]
+    replaced = store.jobs[catalog._CLEANUP_SCHEDULE_ID]
     assert replaced is not object()
     assert replaced.args == ()
 
@@ -435,7 +437,7 @@ def test_reconcile_reads_the_store_once_instead_of_per_job(
         reads.clear()
         await asyncio.get_running_loop().run_in_executor(
             None,
-            lambda: sched_mod._reconcile_schedules(
+            lambda: catalog._reconcile_schedules(
                 scheduler,
                 local_store,  # type: ignore[arg-type]
                 database_jobs_in_pg_cron=False,
@@ -491,10 +493,10 @@ def test_the_job_store_is_bound_to_its_scheduler() -> None:
     job raise instead of being rescheduled, and the job fires again on
     every tick.
     """
-    store = sched_mod._PreparedJobStore.__new__(sched_mod._PreparedJobStore)
+    store = jobstore._PreparedJobStore.__new__(jobstore._PreparedJobStore)
     sentinel = object()
 
-    sched_mod._PreparedJobStore.start(store, sentinel, "postgres")  # type: ignore[arg-type]
+    jobstore._PreparedJobStore.start(store, sentinel, "postgres")  # type: ignore[arg-type]
 
     assert store._scheduler is sentinel
     assert store._alias == "postgres"
@@ -529,19 +531,19 @@ def test_the_job_store_uses_the_application_schema(
         captured["kwargs"] = kwargs
         return object()
 
-    monkeypatch.setattr(sched_mod, "create_engine", _fake_create_engine)
-    monkeypatch.setattr(sched_mod, "_PreparedJobStore", _FakeStore)
+    monkeypatch.setattr(jobstore, "create_engine", _fake_create_engine)
+    monkeypatch.setattr(jobstore, "_PreparedJobStore", _FakeStore)
     purged: list[object] = []
-    monkeypatch.setattr(sched_mod, "_purge_unusable_jobs", purged.append)
+    monkeypatch.setattr(jobstore, "_purge_unusable_jobs", purged.append)
     monkeypatch.setattr(
-        sched_mod, "cfg", dataclasses.replace(sched_mod.cfg, db_schema="development")
+        jobstore, "cfg", dataclasses.replace(jobstore.cfg, db_schema="development")
     )
 
-    store = sched_mod._build_job_store(_TEST_URL)
+    store = jobstore._build_job_store(_TEST_URL)
 
     assert store.engine is captured["created_on"]
     assert purged == [store]
-    assert captured["tablename"] == sched_mod._JOBSTORE_TABLE
+    assert captured["tablename"] == jobstore._JOBSTORE_TABLE
     options = captured["kwargs"]["connect_args"]["options"]
     assert "search_path=development" in options
     assert "timezone=UTC" in options
@@ -552,7 +554,7 @@ def test_an_unknown_persisted_schedule_is_removed_on_boot(
 ) -> None:
     """A resolvable job outside the catalogue must not keep firing forever."""
     store.jobs["tcbot.unknown_legacy"] = SimpleNamespace(
-        id="tcbot.unknown_legacy", func=sched_mod.jobs.expire_due_decisions
+        id="tcbot.unknown_legacy", func=sched_jobs.expire_due_decisions
     )
 
     _run_scheduler()
@@ -565,9 +567,9 @@ def test_a_failed_fresh_read_still_sweeps_stale_ids(
 ) -> None:
     """The second job-store read can fail without disabling the sweep."""
     store.jobs["tcbot.unknown_legacy"] = SimpleNamespace(
-        id="tcbot.unknown_legacy", func=sched_mod.jobs.expire_due_decisions
+        id="tcbot.unknown_legacy", func=sched_jobs.expire_due_decisions
     )
-    original = sched_mod._stored_jobs
+    original = catalog._stored_jobs
     calls = 0
 
     def _flaky(jobstore: Any) -> Any:
@@ -575,7 +577,7 @@ def test_a_failed_fresh_read_still_sweeps_stale_ids(
         calls += 1
         return original(jobstore) if calls == 1 else None
 
-    monkeypatch.setattr(sched_mod, "_stored_jobs", _flaky)
+    monkeypatch.setattr(catalog, "_stored_jobs", _flaky)
 
     _run_scheduler()
 
@@ -595,13 +597,38 @@ def test_schedule_removal_retries_a_transient_failure(
                 raise RuntimeError("pool checkout refused")
             _ = jobstore
 
-    monkeypatch.setattr(sched_mod.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(catalog.time, "sleep", lambda _seconds: None)
 
-    sched_mod._remove_job(
+    catalog._remove_job(
         cast("Any", _Scheduler()),
-        sched_mod._LEGACY_SYNC_SCHEDULE_ID,
+        catalog._LEGACY_SYNC_SCHEDULE_ID,
         "Enforcement sync",
         stored=None,
     )
 
     assert len(attempts) == 2
+
+
+def test_reconcile_refuses_to_boot_ready_when_a_stale_removal_keeps_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale schedule that cannot be removed must fail startup loudly."""
+    monkeypatch.setattr(catalog.time, "sleep", lambda _seconds: None)
+
+    class _Scheduler:
+        def add_job(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        def remove_job(self, _job_id: str, *, jobstore: str) -> None:
+            raise RuntimeError("pool checkout refused")
+
+    store = SimpleNamespace(
+        get_all_jobs=lambda: [SimpleNamespace(id="tcbot.unknown_legacy")]
+    )
+
+    with pytest.raises(RuntimeError, match="Stale schedule removal failed"):
+        catalog._reconcile_schedules(
+            cast("Any", _Scheduler()),
+            cast("Any", store),
+            database_jobs_in_pg_cron=True,
+        )

@@ -96,8 +96,13 @@ operation, an idempotency key, a status), `moderation_enforcement_targets` (one
 chat per run), and `moderation_enforcement_attempts` (one row per delivery
 attempt). `MAX_ATTEMPTS` is 3 and `STALE_AFTER` is 30 minutes; both are declared
 once in `moderation_delivery.py`, passed to the SQL recovery function, and pinned
-by a parity test. The primary chat id is read from `community_settings`, not from
-a session GUC, so a pooled connection cannot carry a stale id.
+by a parity test. The primary chat id has two readers that boot keeps in
+agreement: the SQL functions and triggers read `community_settings`, while
+the Python delivery statements bind the configured `MAIN_GROUP`. Startup
+registers the configured primary into `community_settings` and refuses to
+boot when that registration fails, so the two cannot diverge silently;
+neither reader uses a session GUC, so a pooled connection cannot carry a
+stale id.
 
 ```mermaid
 flowchart TD
@@ -121,7 +126,9 @@ flowchart TD
 An OPEN circuit skips the claim entirely, because a slot skipped by the breaker
 never reaches Telegram and must not consume one of the three attempts. HALF_OPEN
 admits a single probe so a recovering circuit cannot burn the federation retry
-budget. `run_once` claims at most 10 runs per tick; each run delivers in chunks
+budget. `run_once` claims at most 10 runs per tick, ordered by last-touched
+time so a deferred run rotates behind fresh queued work instead of occupying
+the same oldest slots every tick; each run delivers in chunks
 sized by the breaker's `admission_headroom`, so a circuit that opens mid-batch
 cannot leave later claimed targets skipped without a call. A claimed run that
 ends up with no in-flight target is returned to `queued` at the end of the tick,
@@ -207,6 +214,9 @@ stays on the idempotency key, which encodes the action, operation, and episode.
 cancelled when a newer active decision of the same type is in force, a kick
 `reconcile` is cancelled when an active federation ban holds the target, and an
 `apply` whose deadline passed while queued is cancelled rather than served late.
+The ban-revoke and kick-repair guards are symmetric: a revoke of a ban (or the
+kick repair's lift) is refused while a mute is active, because lifting replaces
+the complete restriction object at Telegram and would clear the mute.
 
 ### Repair redrive
 
@@ -284,9 +294,9 @@ storage layer never imports Telegram delivery modules.
 
 | APScheduler job ID | Cadence | Purpose |
 |---|---|---|
-| `tcbot.expiry_daily` | 24 h | Expire decisions and queue revokes; removed when pg_cron owns this. |
+| `tcbot.expiry_daily` | 15 min | Expire decisions and queue revokes; removed when pg_cron owns this. |
 | `tcbot.promotion_expiry_hourly` | 1 h | Mark stale promotion requests `expired`. |
-| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. The ID is stable for persisted schedules; the callable lives in `tcbot/workers/enforcement.py`. |
+| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. The ID is stable for persisted schedules; the callable lives in `tcbot/workers/enforcement/core.py`. |
 | `tcbot.notification_worker` | 5 min | Retry due review-card edits once. The callable lives in `tcbot/workers/review_cards.py`. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.deletion_sweep` | 6 h | Re-check one bounded batch of stored identities against Telegram and queue erasures for deleted accounts. |
@@ -308,7 +318,10 @@ recreates a schedule whose stored function moved, and its fire time restarts
 from that boot.
 
 pg_cron is opt-in through `PG_CRON_ENABLED` and only used when the extension
-exists. Its job names match the `scheduled_jobs` registry keys.
+exists. Its job names are the `scheduled_jobs` registry keys prefixed with
+the configured schema, because `cron.job` is database-global and two project
+schemas on one server must not unschedule each other's jobs; the commands
+still dispatch on the bare registry key.
 
 | pg_cron job | Schedule | Purpose |
 |---|---|---|

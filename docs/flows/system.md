@@ -48,11 +48,10 @@ sequenceDiagram
     participant Sched as APScheduler
     Main->>Config: load environment and validate required secrets
     Main->>DB: connect engine and apply Alembic migrations in a worker thread
-    Main->>DB: seed owner and destinations, then prime caches
-    Main->>KUR: discover modules and register handlers
-    Main->>KUR: start client and connect Redis and the bot session
+    Main->>DB: seed owner and destinations, register the primary group, and connect Redis in parallel
+    Main->>KUR: register handlers, then start the client session
     Main->>KUR: read MAIN_GROUP with the startup budget and validate it
-    Main->>Sched: register expiry retention and reconciliation jobs
+    Main->>Sched: sync pg_cron ownership, register schedules, and reconcile persisted jobs
     Main->>KUR: enter the idle loop
 ```
 
@@ -67,15 +66,18 @@ centralized in `tcbot/modules/__init__.py`. All deployments use the same
 Kurigram long-polling transport. Shutdown runs `_shutdown_subsystems()`, which
 first drains proof sessions while the Kurigram client is still connected, so a
 flush that finishes within the bounded drain can upload its proof and enforce.
-It then stops the scheduler, extends the MTProto lease, stops the heartbeat,
-disconnects the client, and releases the lease only after the client is
-confirmed disconnected. A free lease with a still-connected client would let a
-rolling-restart peer reuse the same auth key. A runtime park exits the process
-non-zero so the supervisor restarts it instead of leaving a live process that
-receives no updates. The dispatcher, detached park teardowns, error reports,
-identity refreshes, member harvests and caches then drain within their bounded
-budgets. Every step runs even if an earlier one is cancelled; work that needs
-the stopped client is best-effort, and Redis and PostgreSQL close last.
+It then stops the scheduler and drains the Telegram-dependent work while the
+client is still connected: error reports, identity refreshes, member harvests,
+pending reports, and both workers' detached claim releases. Only then does it
+extend the MTProto lease, stop the heartbeat, disconnect the client, and
+release the lease only after the client is confirmed disconnected. A free
+lease with a still-connected client would let a rolling-restart peer reuse the
+same auth key. A runtime park exits the process non-zero so the supervisor
+restarts it instead of leaving a live process that receives no updates. The
+dispatcher, detached park teardowns, speedtest worker, member cache, startup
+warm-up, and Redis mutations then drain within their bounded budgets. Every
+step runs even if an earlier one is cancelled, and Redis and PostgreSQL close
+last.
 
 ## Update dispatch layers
 
@@ -157,7 +159,7 @@ which apply the circuit breaker and the call timeout. Decisions, cases, proof,
 messages, and appeals live in the community moderation tables. Durable per-group
 work lives in `moderation_enforcement_runs`, `moderation_enforcement_targets`,
 and `moderation_enforcement_attempts`; `database/moderation_delivery.py` owns
-those operations and `workers/enforcement.py` owns delivery.
+those operations and `workers/enforcement/core.py` owns delivery.
 
 User-facing messages render through `rich/send_msg.py`, `rich/reply_msg.py`,
 `rich/edit_msg.py`, and `rich/forward_msg.py`. Text sends, replies, and edits use

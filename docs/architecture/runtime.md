@@ -109,7 +109,7 @@ coroutines.
 
 ## Workers
 
-`tcbot/workers/enforcement.py` claims queued runs, delivers each target through
+`tcbot/workers/enforcement/core.py` claims queued runs, delivers each target through
 `fan_out()` with a 20-second per-action timeout, and records an attempt row.
 Each target has three attempts with a five-minute retry deadline by default, or
 the server-provided flood wait when Telegram asks for a longer delay. Claims are
@@ -141,9 +141,9 @@ callables.
 
 | Job ID | Cadence | Purpose |
 |---|---|---|
-| `tcbot.expiry_daily` | 24 h | Expire decisions and queue revokes; removed when pg_cron owns this. |
+| `tcbot.expiry_daily` | 15 min | Expire decisions and queue revokes in bounded batches; removed when pg_cron owns this. |
 | `tcbot.promotion_expiry_hourly` | 1 h | Mark stale promotion requests `expired`. |
-| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. Stable persisted ID; the callable lives in `tcbot/workers/enforcement.py`. |
+| `tcbot.enforcement_worker` | 5 min | Drain the enforcement run queue once. Stable persisted ID; the callable lives in `tcbot/workers/enforcement/core.py`. |
 | `tcbot.notification_worker` | 5 min | Retry due review-card edits once. The callable lives in `tcbot/workers/review_cards.py`. |
 | `tcbot.erasure_every_10m` | 10 min | Drain up to 25 queued account erasures. |
 | `tcbot.deletion_sweep` | 6 h | Re-check one bounded batch of stored identities against Telegram and queue erasures for deleted accounts. |

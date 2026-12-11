@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from tcbot.utils.logger import get_logger
+from tcbot.utils.transport import TELEGRAM_STARTUP_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
     from pyrogram import Client
@@ -51,7 +52,11 @@ async def bot_identity(client: Client) -> Any:
         return client
     if not callable(getattr(client, "get_me", None)):
         return SimpleNamespace(id=0, first_name="", username=None)
-    me = await client.get_me()
+    # * Bounded like every other startup lookup: this runs inside the fatal
+    # * boot gather, so an unbounded get_me would hang boot forever on a
+    # * client whose cached identity never materialized.
+    async with asyncio.timeout(TELEGRAM_STARTUP_LOOKUP_TIMEOUT):
+        me = await client.get_me()
     with contextlib.suppress(Exception):
         client.me = me
     return me

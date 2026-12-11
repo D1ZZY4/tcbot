@@ -53,6 +53,9 @@ def _stub_startup(
     monkeypatch.setattr(mtproto_mod, "client", lambda: client)
     monkeypatch.setattr(mtproto_mod, "_fatal_event", None)
     monkeypatch.setattr(mtproto_mod, "_fatal_reason", None)
+    monkeypatch.setattr(sched_mod, "_sched_fatal", None)
+    monkeypatch.setattr(sched_mod, "_sched_fatal_reason", "")
+    monkeypatch.setattr(sched_mod, "_sched_stopping", False)
     monkeypatch.setattr(main_mod, "register_handlers", lambda _client: None)
     monkeypatch.setattr(main_mod, "init_shared_subsystems", _ready)
     monkeypatch.setattr(main_mod, "configure_enforcement", lambda _client: None)
@@ -238,3 +241,25 @@ def test_workers_are_configured_before_the_scheduler_starts(
         "pg_cron",
         "scheduler",
     ]
+
+
+def test_a_scheduler_death_after_readiness_stops_polling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dead scheduler must exit non-zero instead of polling without sweeps."""
+    idled: list[bool] = []
+    _stub_startup(monkeypatch, _Client(connected=True), idled)
+
+    async def _hang() -> None:
+        await asyncio.Event().wait()
+
+    async def _fatal() -> str:
+        return "APScheduler background task crashed: boom"
+
+    monkeypatch.setattr(main_mod, "idle", _hang)
+    monkeypatch.setattr(sched_mod, "wait_for_fatal", _fatal)
+
+    with pytest.raises(RuntimeError, match="Scheduler stopped"):
+        asyncio.run(main_mod._run_polling())
+
+    assert alive_mod._polling_active is False
