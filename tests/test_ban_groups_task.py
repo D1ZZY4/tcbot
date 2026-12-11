@@ -79,8 +79,13 @@ def _install_create_task_spy(monkeypatch: pytest.MonkeyPatch) -> list[asyncio.Ta
 def test_propagated_error_retrieves_groups_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _boom(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("mongo down")
+    async def _boom(user_id: int, **kwargs: Any) -> None:
+        # * Only the target read fails; the executor's own-ban read in the
+        # * enforcement verdict stays clean so execution reaches the path
+        # * under test.
+        if user_id == 33:
+            raise RuntimeError("mongo down")
+        return
 
     monkeypatch.setattr(ban_executor, "locale_for_user", _stub_locale)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _boom)
@@ -96,8 +101,12 @@ def test_propagated_error_retrieves_groups_task(
 
 
 def test_cancellation_still_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _cancel(*args: Any, **kwargs: Any) -> None:
-        raise asyncio.CancelledError()
+    async def _cancel(user_id: int, **kwargs: Any) -> None:
+        # * Cancellation lands on the target read, after the groups task
+        # * exists; the executor's own-ban read in the verdict stays clean.
+        if user_id == 33:
+            raise asyncio.CancelledError()
+        return
 
     monkeypatch.setattr(ban_executor, "locale_for_user", _stub_locale)
     monkeypatch.setattr(db.bans_db, "get_active_ban", _cancel)

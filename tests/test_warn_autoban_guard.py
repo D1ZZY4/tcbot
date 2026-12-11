@@ -58,10 +58,18 @@ def test_threshold_ban_aborts_on_role_lookup_failure(
     async def _add_warn(*args: Any, **kwargs: Any) -> int:
         return 3
 
+    async def _executor_ban(user_id: int) -> None:
+        # * The verdict reads the executor's own ban alongside the failing
+        # * roles; only the executor (id 1, clean) may reach the assertion
+        # * stub, the target ban read must never run.
+        if user_id == 1:
+            return
+        raise AssertionError("must not run on role-lookup failure")
+
     monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
     monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
-    monkeypatch.setattr(db.bans_db, "get_active_ban", _boom)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _executor_ban)
     monkeypatch.setattr(db.groups_db, "active_groups", _boom)
 
     asyncio.run(

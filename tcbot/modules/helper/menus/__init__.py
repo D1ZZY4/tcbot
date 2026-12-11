@@ -8,3 +8,5 @@ Presentation lives here: modules that compose a menu's text and keyboard from
 already-resolved data. Flows, handlers, and persistence stay in
 ``tcbot.modules.helper.pipelines``.
 """
+
+from __future__ import annotations

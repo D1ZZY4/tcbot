@@ -20,9 +20,17 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 # * Dummy import-time env: tcbot/__init__ loads Configs at import, so the
-# * suite must not depend on CI-only env to collect. Real CI/local values
-# * win when present and non-blank; a blank export counts as unset, or the
-# * required-value parsers would refuse collection despite the dummies.
+# * suite must not depend on CI-only env to collect. The full configuration
+# * surface is pinned unconditionally, not only when blank: Configs.load
+# * reads config.env through load_dotenv without override, so any key left
+# * unpinned silently adopts the deployment value on a developer machine
+# * while CI (no config.env) sees the parser default. Tests then branch on
+# * deployment-shaped cfg values (proofs destination, primary group) and
+# * local results stop matching CI. Pinning every key to the documented
+# * default or an obviously fake chat id makes local and CI runs identical.
+# * The service-gated test URLs (TCBOT_TEST_*) are deliberately not pinned:
+# * postgres_support reads them directly, and leaving them untouched is
+# * what allows an explicitly configured integration run.
 # * The dummy URL points at a port nothing listens on: the unit tests
 # * never open a connection, so the placeholder must not be able to reach
 # * a real server. A ban cannot be filed without an evidence destination,
@@ -32,15 +40,43 @@ for _dummy_key, _dummy_value in (
     ("DATABASE_URL", "postgresql://tcbot:dummy@127.0.0.1:1/tcbot_placeholder"),
     ("OWNER_ID", "1"),
     ("PROOFS", "-1000000000001"),
+    ("MAIN_GROUP", "-1000000000002"),
+    ("MAIN_CHANNEL", "-1000000000003"),
+    ("LOGS", "-1000000000004"),
+    ("LOGS_ERRORS", "-1000000000005"),
+    ("APPEALS", "-1000000000006"),
+    ("API_ID", "0"),
+    ("API_HASH", ""),
+    ("REDIS_URL", ""),
+    ("DB_SCHEMA", "public"),
+    ("DB_POOL_SIZE", "5"),
+    ("DB_MAX_OVERFLOW", "5"),
+    ("PG_CRON_ENABLED", "false"),
+    ("COMMUNITY_NAME", "Bot"),
+    ("PREFIXES", '["/", "!", "."]'),
+    ("PORT", "5000"),
+    ("BIND_HOST", "0.0.0.0"),
+    ("LOG_LEVEL", "INFO"),
+    ("KURIGRAM_WORKERS", "0"),
+    ("MTPROTO_SESSION", "tcbot_mtproto"),
+    ("ALBUM_DEBOUNCE_SECONDS", "4"),
+    ("PROMOTION_REQUEST_TTL_DAYS", "7"),
+    ("WARN_LIMIT", "3"),
+    ("FED_WARN_LIMIT", "0"),
+    ("WARN_EXPIRY_DAYS", "0"),
+    ("INFRA_CHAT_IDS", "[]"),
+    ("MODULES_LOAD", ""),
+    ("MODULES_NO_LOAD", ""),
+    ("SENTRY_DSN", ""),
 ):
-    if not os.environ.get(_dummy_key, "").strip():
-        os.environ[_dummy_key] = _dummy_value
+    os.environ[_dummy_key] = _dummy_value
 
 import pytest
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 import tcbot.modules as modules
 from tcbot import cfg
+from tcbot.database import bans_db as bans_db_module
 from tcbot.database import redis_client as redis_client_mod
 from tcbot.database.cache import singletons, twolevel
 from tcbot.modules.helper.context import Ctx
@@ -470,6 +506,38 @@ def _shared_caches_stay_in_memory() -> Iterator[None]:
         patch.setattr(twolevel, "cfg", memory_only)
         patch.setattr(redis_client_mod, "cfg", memory_only)
         yield
+
+
+@pytest.fixture(autouse=True)
+def _clean_executor_ban(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Default the executor active-ban read to clean for service-free tests.
+
+    Every authorization gate now also reads whether the executor is under
+    an active federation ban. Service-free tests stub roles but not bans,
+    so without this default they would pay a real database call that fails
+    closed and masquerades as a lookup outage. Postgres tests keep the
+    real read against the test schema, and a test that stubs
+    ``get_active_ban`` itself overrides this default.
+
+    The patch is applied and restored manually instead of through the
+    ``monkeypatch`` fixture: requesting that fixture here would instantiate
+    it before every other fixture, deferring its undo past async-fixture
+    teardowns that still need the unpatched surface (the owner-db reset
+    after a cancellation test is the concrete case).
+    """
+    if list(request.node.iter_markers("postgres")):
+        yield
+        return
+
+    async def _no_active_ban(_user_id: int) -> None:
+        return None
+
+    original = bans_db_module.get_active_ban
+    bans_db_module.get_active_ban = _no_active_ban  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        bans_db_module.get_active_ban = original
 
 
 @pytest.fixture(scope="session")

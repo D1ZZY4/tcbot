@@ -39,6 +39,7 @@ rank_insufficient = "Kamu tidak punya pangkat untuk yang ini."
 role_lookup = "Tidak bisa memverifikasi peran federasi sekarang. Coba lagi sebentar."
 anon_admin = "Mode admin anonim tidak didukung untuk perintah federasi. Kirim perintah ini dari akun pribadimu."
 outranked = "Itu seorang {role} - pangkatnya di atasmu di sini, tidak bisa bertindak terhadap mereka."
+banned_executor = "Kamu saat ini terkena ban federasi, jadi tidak bisa memakai perintah staf. Ajukan banding terlebih dahulu."
 
 [limit]
 # Placeholders: {wait} = seconds as an integer, at least 1. The unit

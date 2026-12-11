@@ -68,6 +68,7 @@ class EnforcementVerdict(Enum):
     ALLOWED = "allowed"
     OUTRANKED = "outranked"
     RANK_INSUFFICIENT = "rank_insufficient"
+    BANNED_EXECUTOR = "banned_executor"
     LOOKUP_FAILED = "lookup_failed"
 
 
@@ -91,9 +92,10 @@ async def staff_access(user_id: int | None, *, min_role: RoleName) -> StaffAcces
     if user_id is None:
         return StaffAccess.DENIED
     try:
-        owner_r, role_r = await asyncio.gather(
+        owner_r, role_r, ban_r = await asyncio.gather(
             db.users_roles.is_owner(user_id, fresh=True),
             db.users_roles.get_effective_role(user_id, fresh=True),
+            db.bans_db.get_active_ban(user_id),
             return_exceptions=True,
         )
     except asyncio.CancelledError:
@@ -101,25 +103,38 @@ async def staff_access(user_id: int | None, *, min_role: RoleName) -> StaffAcces
     except Exception as exc:
         log.warning("staff access check failed for %d: %s", user_id, exc)
         return StaffAccess.LOOKUP_FAILED
-    throw_if_cancelled((owner_r, role_r))
+    throw_if_cancelled((owner_r, role_r, ban_r))
     owner_failed = isinstance(owner_r, BaseException)
     role_failed = isinstance(role_r, BaseException)
-    if owner_failed and role_failed:
+    ban_failed = isinstance(ban_r, BaseException)
+    if owner_failed and role_failed and ban_failed:
         log.warning(
-            "staff access check failed for %d: owner=%s role=%s",
+            "staff access check failed for %d: owner=%s role=%s ban=%s",
             user_id,
             owner_r,
             role_r,
+            ban_r,
         )
         return StaffAccess.LOOKUP_FAILED
     # * The owner id is enough on its own. A failed role read must not lock
     # * the operator out; the owner row and the owner role can diverge around
-    # * a transfer anyway.
+    # * a transfer anyway. The Owner also cannot be the subject of an
+    # * active federation ban through any protected path, so the ban read
+    # * only gates role holders below the Owner.
     if owner_r is True:
         return StaffAccess.ALLOWED
     if role_failed:
         log.warning("staff access role lookup failed for %d: %s", user_id, role_r)
         return StaffAccess.LOOKUP_FAILED
+    # * A role holder under an active federation ban keeps the role row
+    # * (demote-before-enforcement is best-effort), so rank alone must not
+    # * grant staff surfaces. Fail closed on an unreadable ban read.
+    if ban_failed:
+        log.warning("staff access ban lookup failed for %d: %s", user_id, ban_r)
+        return StaffAccess.LOOKUP_FAILED
+    if ban_r is not None:
+        log.warning("staff access refused for banned role holder %d", user_id)
+        return StaffAccess.DENIED
     if required_rank(min_role) > db.users_roles.role_rank(role_r):
         # * An unreadable owner row is not a rank denial: the role read may be
         # * correct while the owner store is down, so ask for a retry instead
@@ -156,25 +171,33 @@ async def enforcement_verdict(
     target's role label for the refusal message.
     """
     try:
-        executor_role, target_role = await asyncio.gather(
+        executor_role, target_role, executor_ban = await asyncio.gather(
             db.users_roles.get_effective_role(executor_id, fresh=True),
             db.users_roles.get_effective_role(target_id, fresh=True),
+            db.bans_db.get_active_ban(executor_id),
             return_exceptions=True,
         )
     except asyncio.CancelledError:
         raise
     # * A cancelled read is a shutdown, not a verdict: the cancellation is
     # * re-raised so the executor stops instead of reporting a refusal.
-    throw_if_cancelled((executor_role, target_role))
-    if isinstance(executor_role, BaseException) or isinstance(
-        target_role, BaseException
+    throw_if_cancelled((executor_role, target_role, executor_ban))
+    if (
+        isinstance(executor_role, BaseException)
+        or isinstance(target_role, BaseException)
+        or isinstance(executor_ban, BaseException)
     ):
         log.warning(
-            "enforcement verdict: role lookup failed (executor=%d target=%d)",
+            "enforcement verdict: role or ban lookup failed (executor=%d target=%d)",
             executor_id,
             target_id,
         )
         return EnforcementVerdict.LOOKUP_FAILED, None
+    # * A banned executor keeps any role the best-effort demote failed to
+    # * strip, and needs no landed group ban to moderate from DM. Refuse
+    # * before the rank rule so the refusal names the actual cause.
+    if executor_ban is not None:
+        return EnforcementVerdict.BANNED_EXECUTOR, None
     if required_rank(min_role) > db.users_roles.role_rank(executor_role):
         return EnforcementVerdict.RANK_INSUFFICIENT, None
     if not outranks(executor_role, target_role):
@@ -197,6 +220,8 @@ def enforcement_refusal_text(
         return replies.refuse_outranked(esc(target_label or ""), locale, plain=True)
     if verdict is EnforcementVerdict.RANK_INSUFFICIENT:
         return replies.refuse_rank_insufficient(locale, plain=True)
+    if verdict is EnforcementVerdict.BANNED_EXECUTOR:
+        return replies.refuse_banned_executor(locale, plain=True)
     return replies.refuse_role_lookup(locale, plain=True)
 
 
@@ -418,26 +443,37 @@ async def recheck_executor_rank(
     Cancellation always propagates.
     """
     chat = msg.chat
-    # * Locale and role reads are independent; gather them together.
-    locale_r, role_r = await asyncio.gather(
+    # * Locale, role, and own-ban reads are independent; gather them.
+    locale_r, role_r, ban_r = await asyncio.gather(
         effective_locale(
             getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
         ),
         db.users_roles.get_effective_role(executor_id, fresh=True),
+        db.bans_db.get_active_ban(executor_id),
         return_exceptions=True,
     )
-    throw_if_cancelled((locale_r, role_r))
+    throw_if_cancelled((locale_r, role_r, ban_r))
     if isinstance(locale_r, BaseException):
         raise locale_r
     locale = locale_r
-    if isinstance(role_r, BaseException):
+    if isinstance(role_r, BaseException) or isinstance(ban_r, BaseException):
         log.warning(
-            "recheck executor role lookup failed for %d: %s", executor_id, role_r
+            "recheck executor lookup failed for %d: role=%s ban=%s",
+            executor_id,
+            role_r,
+            ban_r,
         )
         await reply_rich(
             msg,
             replies.refuse_role_lookup(locale, plain=True),
             log_label="recheck role-lookup",
+        )
+        return False
+    if ban_r is not None:
+        await reply_rich(
+            msg,
+            replies.refuse_banned_executor(locale, plain=True),
+            log_label="recheck banned-executor",
         )
         return False
     role = role_r
@@ -530,17 +566,21 @@ async def check_callback_staff(
     single source of truth for the comparison, so a tier that joins it
     takes part in the gate instead of slipping past a hardcoded name.
     """
-    role_r, answer_r = await asyncio.gather(
+    role_r, answer_r, ban_r = await asyncio.gather(
         db.users_roles.get_effective_role(admin_id, fresh=True),
         answer_ack(q),
+        db.bans_db.get_active_ban(admin_id),
         return_exceptions=True,
     )
-    throw_if_cancelled((role_r, answer_r))
+    throw_if_cancelled((role_r, answer_r, ban_r))
     if isinstance(answer_r, BaseException):
         log.debug("callback answer failed: %s", answer_r)
-    if isinstance(role_r, BaseException) or required_rank(
-        min_role
-    ) > db.users_roles.role_rank(role_r):
+    if (
+        isinstance(role_r, BaseException)
+        or isinstance(ban_r, BaseException)
+        or ban_r is not None
+        or required_rank(min_role) > db.users_roles.role_rank(role_r)
+    ):
         await cb_error_edit(
             q,
             replies.err_perm_expired(await locale_for_update(ctx), plain=True),
@@ -623,6 +663,8 @@ async def prompt_owner_mismatch(q: Any, ctx: Ctx, *, min_parts: int, key: str) -
         return False
     try:
         await answer_alert(q, t(key, await locale_for_update(ctx), plain=True))
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
         log.debug("Prompt owner answer failed: %s", exc)
     return True

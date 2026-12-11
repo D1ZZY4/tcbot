@@ -9,3 +9,5 @@ Every module here builds the human-readable log message for one domain
 groups). Local runtime and error logging stays in
 ``tcbot.utils.logger`` and the error pipeline.
 """
+
+from __future__ import annotations

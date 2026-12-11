@@ -71,7 +71,7 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
             locale: str
             if uid:
 
-                async def _authorized() -> bool:
+                async def _authorized() -> str:
                     if min_role is None:
                         # * Fresh read: a transfer in another process must
                         # * not stay hidden for the 300 s owner TTL.
@@ -86,15 +86,26 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                             # * previous Owner still had, and an ownership
                             # * transfer would refuse its own target.
                             db.users_roles.cache_effective_role(uid, "owner")
-                        return authorized
-                    # * Fresh read: a demotion in another process must
-                    # * not stay hidden for the 60 s role TTL.
-                    return (
-                        db.users_roles.role_rank(
-                            await db.users_roles.get_effective_role(uid, fresh=True)
-                        )
-                        >= threshold
+                        return "ok" if authorized else "denied"
+                    # * Fresh reads: a demotion in another process must not
+                    # * stay hidden for the 60 s role TTL, and a role holder
+                    # * under an active federation ban must not keep
+                    # * moderating on rank alone (the demote that should
+                    # * have stripped the role is best-effort). The role and
+                    # * own-ban reads are independent; gather them.
+                    role_r, ban_r = await asyncio.gather(
+                        db.users_roles.get_effective_role(uid, fresh=True),
+                        db.bans_db.get_active_ban(uid),
+                        return_exceptions=True,
                     )
+                    throw_if_cancelled((role_r, ban_r))
+                    if isinstance(role_r, BaseException):
+                        raise role_r
+                    if isinstance(ban_r, BaseException):
+                        raise ban_r
+                    if db.users_roles.role_rank(role_r) < threshold:
+                        return "denied"
+                    return "banned" if ban_r is not None else "ok"
 
                 # * Locale and the fresh role read are independent; gather
                 # * them so every authorized command pays one round trip.
@@ -116,8 +127,15 @@ def _auth_only(*, label: str, refusal: str, min_role: RoleName | None) -> Callab
                             log_label=f"{label} lookup-fail",
                         )
                     return None
-                if auth_r:
+                if auth_r == "ok":
                     return await func(ctx)
+                if auth_r == "banned" and ctx.effective_message:
+                    await reply_rich(
+                        ctx.effective_message,
+                        replies.refuse_banned_executor(locale, plain=True),
+                        log_label=f"{label} banned-executor",
+                    )
+                    return None
             else:
                 locale = await locale_for_update(ctx)
             if ctx.effective_message:

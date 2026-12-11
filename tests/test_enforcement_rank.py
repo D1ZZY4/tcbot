@@ -69,15 +69,29 @@ class _FakeCtx:
         self.bot = None
 
 
-def _roles(monkeypatch: pytest.MonkeyPatch, executor: str | None, target: str | None):
-    """Pin the effective role of the executor and of the target."""
+def _roles(
+    monkeypatch: pytest.MonkeyPatch,
+    executor: str | None,
+    target: str | None,
+    *,
+    executor_ban: Any = None,
+):
+    """Pin the effective role of the executor and of the target.
+
+    ``executor_ban`` is the value the executor's active-ban read returns;
+    ``None`` (the default) is a clean executor.
+    """
     calls: list[tuple[int, bool]] = []
 
     async def _role(user_id: int, *, fresh: bool = False) -> str | None:
         calls.append((user_id, fresh))
         return executor if user_id == 111 else target
 
+    async def _ban(user_id: int) -> Any:
+        return executor_ban if user_id == 111 else None
+
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
     return calls
 
 
@@ -139,6 +153,37 @@ async def test_the_verdict_fails_closed_on_a_lookup_error(
         raise RuntimeError("database is down")
 
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+
+    verdict, label = await guards.enforcement_verdict(111, 999)
+
+    assert verdict is EnforcementVerdict.LOOKUP_FAILED
+    assert label is None
+
+
+async def test_the_verdict_refuses_a_banned_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A role holder under an active ban may not enforce, rank notwithstanding."""
+    _roles(monkeypatch, "developer", None, executor_ban={"id": 7})
+
+    verdict, label = await guards.enforcement_verdict(111, 999)
+
+    assert verdict is EnforcementVerdict.BANNED_EXECUTOR
+    assert label is None
+    text = guards.enforcement_refusal_text(verdict, label, "en-US")
+    assert "federation-banned" in text
+
+
+async def test_the_verdict_fails_closed_on_a_ban_lookup_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable executor ban read refuses instead of assuming clean."""
+    _roles(monkeypatch, "developer", None)
+
+    async def _ban(user_id: int) -> Any:
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
 
     verdict, label = await guards.enforcement_verdict(111, 999)
 

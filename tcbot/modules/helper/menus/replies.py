@@ -216,6 +216,11 @@ def refuse_outranked(role: str, locale: str | None = None, *, plain: bool) -> st
     return t("common.refuse.outranked", locale, role=role, plain=plain)
 
 
+def refuse_banned_executor(locale: str | None = None, *, plain: bool) -> str:
+    """Federation-banned executor refusal in the render locale."""
+    return t("common.refuse.banned_executor", locale, plain=plain)
+
+
 # ─────────────────────── Action Defaults ────────────────────────── #
 
 

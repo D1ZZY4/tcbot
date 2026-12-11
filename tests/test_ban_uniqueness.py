@@ -148,8 +148,12 @@ def test_the_reacted_constraint_names_exist_in_the_schema() -> None:
 
 def test_the_active_ban_read_orders_by_the_newest_decision(
     recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The canonical record is the newest active decision."""
+    # * The conftest default stubs the executor ban read clean for
+    # * service-free tests; this test pins the real query, so restore it.
+    monkeypatch.setattr(bans_db, "get_active_ban", _queries.get_active_ban)
     recorder.rows = []
 
     asyncio.run(bans_db.get_active_ban(42))

@@ -38,7 +38,12 @@ required authorization guard second, and `log_execution` innermost.
 
 All gates refuse the anonymous-admin placeholder, fail closed on a lookup
 error, and re-raise `asyncio.CancelledError`. The `owner_only` gate refreshes the
-cached owner role before the rank check later in the same request.
+cached owner role before the rank check later in the same request. The three
+rank gates also refuse a caller under an active federation ban: rank alone
+admits nothing, because a banned holder keeps the role row whenever the
+best-effort demote failed and needs no landed group ban to act from DM. The
+Owner tier keeps its id-only rule, since no protected path can leave the
+Owner under an active ban.
 
 ## Permission catalog
 
@@ -81,7 +86,11 @@ target". Both are required; neither substitutes for the other.
 Fail-closed rules that apply everywhere: both roles are read with `fresh=True`;
 a role-lookup failure refuses; `identity.classify()` raises rather than
 degrading a target to `"user"`; cancellation propagates; every tier gate and
-capability check rejects on lookup failure.
+capability check rejects on lookup failure. The executor's own active-ban
+state is part of the same check: `enforcement_verdict` returns
+`BANNED_EXECUTOR` when the executor is federation-banned, `staff_access` and
+`recheck_executor_rank` refuse a banned role holder, and an unreadable ban
+read fails closed everywhere.
 
 ## Protected targets
 
@@ -126,8 +135,11 @@ Telegram stores a participant's ban and mute as one `ChatBannedRights` object.
 The application therefore refuses a mute while a ban is active, refuses an
 unmute while a ban is active, and makes a mute revoke yield to an active ban. A
 new ban revokes the active community mute in the same transaction, because the
-ban replaces the whole restriction object; a ban that is lifted still clears a
-mute at Telegram, and the mute row is left for its own expiry/revoke path.
+ban replaces the whole restriction object. The symmetry now holds in the
+delivery worker too: a ban revoke and a kick repair are refused while a mute
+is active (the lift would clear the mute at Telegram while its row stays
+active), and a stale lift that already cleared chats queues a durable
+corrective re-apply of the mute for them.
 
 ## Role cache freshness
 

@@ -138,8 +138,10 @@ def test_a_kick_cannot_lift_an_active_federation_decision(
 ) -> None:
     """A kick is a ban plus unban; it must not clear a stronger decision."""
 
-    async def _active(_uid: int) -> dict[str, int]:
-        return {"id": 1}
+    async def _active(uid: int) -> dict[str, int] | None:
+        # * Only the target (33) is restricted; the executor's own-ban read
+        # * in the enforcement verdict must stay clean.
+        return {"id": 1} if uid == 33 else None
 
     monkeypatch.setattr(module, attribute, _active)
 

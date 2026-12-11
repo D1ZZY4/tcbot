@@ -54,12 +54,62 @@ def test_staff_access_survives_a_failed_owner_read(
     async def _role(_uid: int, **_kwargs: Any) -> str:
         return "admin"
 
+    async def _ban(_uid: int) -> None:
+        return None
+
     monkeypatch.setattr(db.users_roles, "is_owner", _owner)
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
 
     verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
 
     assert verdict is guards.StaffAccess.ALLOWED
+
+
+def test_staff_access_denies_a_banned_role_holder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rank alone must not admit a role holder under an active federation ban."""
+
+    async def _owner(_uid: int, **_kwargs: Any) -> bool:
+        return False
+
+    async def _role(_uid: int, **_kwargs: Any) -> str:
+        return "admin"
+
+    async def _ban(_uid: int) -> dict[str, Any]:
+        return {"id": 7}
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
+
+    assert verdict is guards.StaffAccess.DENIED
+
+
+def test_staff_access_fails_closed_on_a_ban_lookup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable ban read is a retry, never an assumption of clean."""
+
+    async def _owner(_uid: int, **_kwargs: Any) -> bool:
+        return False
+
+    async def _role(_uid: int, **_kwargs: Any) -> str:
+        return "admin"
+
+    async def _ban(_uid: int) -> None:
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(db.users_roles, "is_owner", _owner)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
+
+    verdict = asyncio.run(guards.staff_access(1, min_role="moderator"))
+
+    assert verdict is guards.StaffAccess.LOOKUP_FAILED
 
 
 def test_staff_access_reports_a_failed_owner_read_as_a_lookup_failure(
@@ -325,7 +375,11 @@ def test_recheck_executor_rank_allows_meeting_rank(
     async def _role(user_id: int, *, fresh: bool = False) -> str | None:
         return "developer"
 
+    async def _ban(_uid: int) -> None:
+        return None
+
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
     assert (
         asyncio.run(guards.recheck_executor_rank(_msg(), 11, min_role="developer"))
         is True
@@ -783,7 +837,11 @@ def test_role_tiers_invoke_handler_when_rank_is_sufficient(
     async def _handler(ctx: Any) -> None:
         calls.append(True)
 
+    async def _ban(_uid: int) -> None:
+        return None
+
     monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _ban)
     asyncio.run(tier(_handler)(_auth_update()))
 
     assert calls == [True]
