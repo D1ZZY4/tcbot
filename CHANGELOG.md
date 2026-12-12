@@ -10,7 +10,9 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 `0032_lock_run_refresh`, `0033_drop_broadcast`,
 `0034_recovery_guards`, `0035_revoke_guards`,
 `0036_remove_transfer_permission`, `0037_erasure_guard_columns`,
-`0038_expiry_batches`, and `0039_repoint_delivery_targets` on the next start.
+`0038_expiry_batches`, `0039_repoint_delivery_targets`,
+`0040_repoint_duplicate_targets`, and `0041_expired_revoke_episodes` on the
+next start.
 
 ### Added
 
@@ -411,6 +413,7 @@ must apply Alembic revisions `0029_drop_stale_overloads`,
 - **Group management refuses a banned staff holder** (`tcbot/modules/helper/identity.py`): the federation-staff branch of `can_manage_group` now also requires a clean active-ban read, failing closed on error, while the Telegram creator branch stays independent as group ownership. Behavior changes: a banned Admin who is not the group creator can no longer disconnect the group or change its locale on federation authority.
 - **Executor gates refuse a banned executor at the shared helpers** (`tcbot/modules/helper/guards.py`, `tcbot/modules/helper/pipelines/promote_steps.py`): `resolve_and_check` reads the executor ban beside the roles, and the promote/role-change mutation re-read does the same, so no entry path depends on a decorator having checked ban state first. Behavior changes: none for clean executors.
 - **A chat repoint no longer aborts on a failed duplicate target** (`tcbot/database/schema/functions/identity.sql`, `alembic/versions/0040_repoint_duplicate_targets.py`): the moving update now skips targets whose run already covers the new chat, so a retryable failed duplicate stays as failed history on the retired chat while the survivor delivers under the new id, instead of colliding on (run, chat) and wedging the whole migration. Behavior changes: group migrations with a failed duplicate target complete.
+- **An expired decision whose revoke failed gets a fresh episode** (`tcbot/database/schema/functions/moderation.sql`, `alembic/versions/0041_expired_revoke_episodes.py`): only a queued, running, or completed revoke suppresses the next episode now, so cancelled, failed, and partial terminal runs no longer keep a timed restriction enforced past its expiry until an operator redrives it. Behavior changes: a later sweep queues the next revoke version for an exhausted expired ban or mute.
 ### Removed
 
 - **Dead helper surface is gone** (`tcbot/modules/helper/logs/common.py`, `identity.py`): `LogBuilder.person_field` had no consumer, and `Identity.is_bot` was written by every classification but never read. Behavior changes: none.

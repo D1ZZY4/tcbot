@@ -871,12 +871,16 @@ BEGIN
          WHERE a.status = 'expired'
            AND a.action_type IN ('ban', 'mute')
            AND a.expires_at IS NOT NULL
-           -- * A cancelled revoke is terminal: it must not suppress the
-           -- * lift forever, so the next episode gets a fresh version.
+           -- * Only a live or completed revoke suppresses a new episode. A
+           -- * terminal cancelled, failed, or partial run must not suppress
+           -- * the lift forever, so the next episode gets a fresh version
+           -- * and a timed restriction whose revoke exhausted its attempts
+           -- * still lifts on a later sweep. A completed revoke already
+           -- * delivered the lift, so another episode would only churn.
            AND NOT EXISTS (
                SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
                WHERE r.action_id = a.id AND r.operation = 'revoke'
-                 AND r.status <> 'cancelled'
+                 AND r.status IN ('queued', 'running', 'completed')
            )
     LOOP
         PERFORM %SCHEMA%.queue_revoke_enforcement(
@@ -916,7 +920,7 @@ BEGIN
            AND NOT EXISTS (
                SELECT 1 FROM %SCHEMA%.moderation_enforcement_runs AS r
                WHERE r.action_id = a.id AND r.operation = 'revoke'
-                 AND r.status <> 'cancelled'
+                 AND r.status IN ('queued', 'running', 'completed')
            )
          ORDER BY a.expires_at, a.id
          LIMIT p_limit

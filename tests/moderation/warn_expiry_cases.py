@@ -21,7 +21,11 @@ import pytest
 from tcbot import cfg
 from tcbot.database import engine as engine_module
 from tcbot.database import warns_db
-from tcbot.database.base import moderation_actions, moderation_cases
+from tcbot.database.base import (
+    moderation_actions,
+    moderation_cases,
+    moderation_enforcement_runs,
+)
 from tcbot.database.scheduler import jobs
 from tcbot.utils.time_and_date import utc_now
 from tests.postgres_support import reset_community, seed_chats, seed_users
@@ -208,3 +212,74 @@ async def test_the_sweep_expires_a_due_ban(warn_db: str) -> None:
     )
     assert stored is not None
     assert stored["status"] == "expired"
+
+
+async def test_a_failed_revoke_run_does_not_suppress_the_next_episode(
+    warn_db: str,
+) -> None:
+    """A terminally failed expired revoke mints a fresh episode next sweep.
+
+    Only a queued, running, or completed revoke suppresses queueing. A
+    failed run whose targets exhausted their attempts must not keep a
+    timed restriction enforced in Telegram forever; the next sweep
+    queues version 2, and the live queued run then suppresses further
+    episodes until it settles.
+    """
+    case_id = await _open_case(42, 1)
+    created = utc_now() - timedelta(days=30)
+    inserted = await engine_module.run_returning(
+        moderation_actions.insert()
+        .values(
+            action_type="ban",
+            scope_type="community",
+            chat_id=None,
+            target_user_id=42,
+            actor_user_id=1,
+            reason="spam",
+            created_at=created,
+            expires_at=created + timedelta(seconds=1),
+            status="active",
+            case_id=case_id,
+            action_origin="automated",
+        )
+        .returning(moderation_actions.c.id)
+    )
+    action_id = int(inserted[0]["id"])
+    failed_run = await engine_module.run_returning(
+        moderation_enforcement_runs.insert()
+        .values(
+            action_id=action_id,
+            operation="revoke",
+            idempotency_key=f"moderation:{action_id}:revoke:expire:v1",
+        )
+        .returning(moderation_enforcement_runs.c.id)
+    )
+    await engine_module.run(
+        moderation_enforcement_runs.update()
+        .where(moderation_enforcement_runs.c.id == int(failed_run[0]["id"]))
+        .values(status="failed")
+    )
+
+    await jobs.expire_due_decisions()
+
+    runs = await engine_module.fetch_all(
+        moderation_enforcement_runs.select().where(
+            moderation_enforcement_runs.c.action_id == action_id,
+            moderation_enforcement_runs.c.operation == "revoke",
+        )
+    )
+    assert {str(run["status"]) for run in runs} == {"failed", "queued"}
+    assert {str(run["idempotency_key"]) for run in runs} == {
+        f"moderation:{action_id}:revoke:expire:v1",
+        f"moderation:{action_id}:revoke:expire:v2",
+    }
+
+    await jobs.expire_due_decisions()
+
+    runs_after = await engine_module.fetch_all(
+        moderation_enforcement_runs.select().where(
+            moderation_enforcement_runs.c.action_id == action_id,
+            moderation_enforcement_runs.c.operation == "revoke",
+        )
+    )
+    assert len(runs_after) == 2
