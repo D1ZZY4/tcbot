@@ -26,7 +26,11 @@ commands live in [`docs/operations/ci-cd.md`](../../docs/operations/ci-cd.md).
   therefore keep a role until the join-time enforcement in `greeting.py`
   (notices and repair queueing in `helper/join_enforcement.py`) or a
   manual `/tcdemote` repairs it; the enforcement itself is never blocked by
-  the demote failure. Unban and appeal-approve paths instead fail closed on
+  the demote failure. The executor verify read after the demote is different:
+  when that fresh role read itself fails, ban, kick, mute, and warn-threshold
+  abort fail closed (and the worker defers the same way), because proceeding
+  could leave a surviving lower role beside the fresh decision that no later
+  gate would catch. Unban and appeal-approve paths instead fail closed on
   the same failures.
 - Developer and Moderator are assignable roles; Owner and Admin are the governing tiers.
 - Admin promotion requests use `queues_db` and the existing promotion workflow.

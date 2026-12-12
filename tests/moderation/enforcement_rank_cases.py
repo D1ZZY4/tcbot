@@ -144,6 +144,36 @@ async def test_the_verdict_reads_both_roles_fresh(
     assert calls == [(111, True), (999, True)]
 
 
+async def test_the_verdict_reuses_a_supplied_target_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A supplied fresh target role skips the second target read entirely."""
+    calls = _roles(monkeypatch, "developer", "admin")
+
+    verdict, label = await guards.enforcement_verdict(
+        111, 999, supplied_target_role=None
+    )
+
+    assert verdict is EnforcementVerdict.ALLOWED
+    assert label is None
+    assert calls == [(111, True)]
+
+
+async def test_the_verdict_refuses_a_supplied_outranking_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The supplied role still drives the outrank rule without a re-read."""
+    calls = _roles(monkeypatch, "developer", None)
+
+    verdict, label = await guards.enforcement_verdict(
+        111, 999, supplied_target_role="admin"
+    )
+
+    assert verdict is EnforcementVerdict.OUTRANKED
+    assert label == "Admin"
+    assert calls == [(111, True)]
+
+
 async def test_the_verdict_fails_closed_on_a_lookup_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -386,6 +416,52 @@ def _ban_meta() -> dict[str, Any]:
         "ban_prompt_chat_id": 2,
         "ban_locale": "en",
     }
+
+
+def test_the_kick_executor_aborts_when_the_demote_verify_read_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed verify read marks the audit row failed and never bans."""
+    order: list[str] = []
+    ctx = _install_kick_doubles(monkeypatch, order)
+
+    async def _log_kick(*args: Any, **kwargs: Any) -> int:
+        order.append("log_kick")
+        return 77
+
+    target_reads = {"count": 0}
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str | None:
+        if user_id == 111:
+            return "developer"
+        target_reads["count"] += 1
+        if target_reads["count"] >= 3:
+            # * Entry and post-proof verdicts read the target first; the
+            # * post-demote verify read is the third target read.
+            raise RuntimeError("role store blip")
+        return None
+
+    failed: list[int | None] = []
+
+    async def _mark_failed(action_id: int) -> None:
+        failed.append(action_id)
+
+    monkeypatch.setattr(db.kicks_db, "log_kick", _log_kick)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.kicks_db, "mark_kick_failed", _mark_failed)
+
+    asyncio.run(
+        kick_executor.execute_kick(
+            _FakeUpdate(_FakeMsg()),  # type: ignore[arg-type]
+            ctx,  # type: ignore[arg-type]
+            999,
+            "Target",
+            "spam",
+        )
+    )
+
+    assert order == ["log_kick", "demote"]
+    assert failed == [77]
 
 
 def test_the_ban_executor_refuses_a_target_who_outranks(

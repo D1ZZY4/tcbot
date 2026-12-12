@@ -221,7 +221,9 @@ def test_threshold_ban_rechecks_the_executor_before_the_demote(
         min_role: str,
         action: str,
         locale: str | None,
+        supplied_target_role: Any = None,
     ) -> str | None:
+        _ = supplied_target_role
         checked.append(action)
         return "rank refused" if len(checked) == 3 else None
 
@@ -442,6 +444,78 @@ def test_threshold_ban_proceeds_when_the_exemption_demote_is_a_no_op(
     )
 
     assert created == [1]
+
+
+def test_threshold_ban_aborts_when_the_demote_verify_read_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed threshold verify read files no ban (fail-closed, like the worker)."""
+    created: list[int] = []
+    warned: list[int] = []
+    target_reads = {"count": 0}
+
+    async def _locale(_update: Any) -> str:
+        return "en-US"
+
+    async def _add_warn(*args: Any, **kwargs: Any) -> int:
+        warned.append(1)
+        return 3
+
+    async def _no_refusal(*args: Any, **kwargs: Any) -> str | None:
+        return None
+
+    async def _role_lookup(user_id: int, *, fresh: bool = False) -> str | None:
+        if user_id == 1:
+            return "moderator"
+        target_reads["count"] += 1
+        if target_reads["count"] >= 2:
+            # * The threshold role read is first; the post-demote verify
+            # * read before filing is the second target read.
+            raise RuntimeError("role store blip")
+        return None
+
+    async def _no_enforcement(*args: Any, **kwargs: Any) -> str | None:
+        return None
+
+    async def _groups() -> list[dict[str, Any]]:
+        return [{"chat_id": 5, "title": "Group"}]
+
+    async def _no_ban(user_id: int) -> None:
+        return None
+
+    async def _create_ban(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        created.append(1)
+        return {"ban_id": "b1"}
+
+    monkeypatch.setattr(warn_executor, "locale_for_update", _locale)
+    monkeypatch.setattr(db.warns_db, "add_warn", _add_warn)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role_lookup)
+    monkeypatch.setattr(warn_executor.guards, "enforcement_refusal", _no_refusal)
+    monkeypatch.setattr(warn_executor, "demote_before_enforcement", _no_enforcement)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _no_ban)
+    monkeypatch.setattr(db.bans_db, "create_ban", _create_ban)
+
+    msg = _FakeMsg()
+    ctx = SimpleNamespace(
+        bot=_FakeBot(),
+        user_data={},
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=22, title="Group", type="supergroup"),
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+    )
+    asyncio.run(
+        warn_executor.execute_warn(
+            ctx,  # type: ignore[arg-type]
+            42,
+            "Target",
+            "spam",
+        )
+    )
+
+    assert warned == [1]
+    assert created == []
+    assert len(msg.replies) == 1
 
 
 def test_threshold_ban_still_exempts_a_target_that_keeps_the_role(

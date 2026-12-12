@@ -31,6 +31,7 @@ from tcbot.utils.dispatch import (
     is_permanent_telegram_error,
     throw_if_cancelled,
 )
+from tcbot.utils.errors.exceptions import UnresolvableTarget
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
@@ -263,18 +264,32 @@ async def execute_kick(
         # * ban and mute: a merely kicked staff holder who rejoins clean
         # * gets no join-time repair, so a surviving role would keep
         # * federation rank until a manual demote. A failed verify read
-        # * keeps the documented best-effort semantics; a successful read
-        # * that still finds a role refuses and fails the audit row.
+        # * aborts fail closed and fails the audit row, like the worker:
+        # * the late gate below cannot see a surviving lower role.
         try:
             live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.warning(
-                "Kick demote verify read failed for target=%d; proceeding best-effort",
+            log.exception(
+                "Kick demote verify read failed for target=%d; "
+                "aborting before enforcement",
                 target_id,
             )
-            live_role = None
+            try:
+                await db.kicks_db.mark_kick_failed(kick_action_id)
+            except Exception:
+                log.exception(
+                    "Kick status ctx failed on demote verify read failure "
+                    "for action=%s",
+                    kick_action_id,
+                )
+            await reply_rich(
+                msg,
+                replies.err_db_retry(locale, plain=True),
+                log_label="Kick demote verify read failure",
+            )
+            return
         if live_role:
             log.warning(
                 "Kick refused: target=%d still holds role %s after the demote gate",
@@ -313,6 +328,7 @@ async def execute_kick(
             min_role="moderator",
             action="Kick",
             locale=locale,
+            supplied_target_role=live_role,
         )
         if late_refusal is not None:
             try:
@@ -416,6 +432,10 @@ async def execute_kick(
                 unban_result,
             )
             try:
+                if isinstance(unban_result, UnresolvableTarget):
+                    # * Terminal by construction: a second identical RPC
+                    # * cannot land, so fall into the stranded handling.
+                    raise unban_result
                 await asyncio.wait_for(
                     telegram_actions.unban_member(ctx.bot, chat_id, target_id),
                     timeout=TELEGRAM_ACTION_TIMEOUT,

@@ -215,19 +215,30 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         return
     # * Verify the demote landed before the decision is written, mirroring
     # * the ban executor: a role surviving beside a fresh mute would need a
-    # * manual demote. A failed verify read keeps the documented
-    # * best-effort demote semantics; a successful read that still finds a
-    # * role refuses.
+    # * manual demote. A failed verify read aborts fail closed, like the
+    # * worker: the late gate below only refuses a surviving role that
+    # * outranks the executor, so proceeding could leave rank beside the mute.
     try:
         live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
     except asyncio.CancelledError:
         raise
     except Exception:
-        log.warning(
-            "Mute demote verify read failed for target=%d; proceeding best-effort",
+        log.exception(
+            "Mute demote verify read failed for target=%d; "
+            "aborting before the decision write",
             target_id,
         )
-        live_role = None
+        await safe_edit_message(
+            bot,
+            prompt_chat,
+            prompt_id,
+            replies.err_db_retry(locale, plain=True),
+            reply_markup=None,
+            log_level="debug",
+            log_label="Mute demote verify read failure",
+            catch_all=True,
+        )
+        return
     if live_role:
         log.warning(
             "Mute refused: target=%d still holds role %s after the demote gate",
@@ -261,6 +272,7 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
         min_role="moderator",
         action="Mute",
         locale=locale,
+        supplied_target_role=live_role,
     )
     if late_refusal is not None:
         await safe_edit_message(
@@ -274,43 +286,10 @@ async def execute_mute(bot: Client, ctx: Ctx, meta: dict[str, Any]) -> None:
             catch_all=True,
         )
         return
-    # * The active-ban read at entry predates the proof upload and the
-    # * demote gate. A ban filed in that window must refuse this mute
-    # * before the decision is recorded, exactly as the kick executor
-    # * rechecks before its write: channels.editBanned replaces the
-    # * complete restriction, so recording the mute would contradict
-    # * the ban even though the worker refuses to apply it.
-    try:
-        active_ban = await db.bans_db.get_active_ban(target_id)
-    except Exception:
-        log.exception(
-            "execute_mute late active-ban read failed for target=%d", target_id
-        )
-        await safe_edit_message(
-            bot,
-            prompt_chat,
-            prompt_id,
-            replies.err_db_retry(locale, plain=True),
-            log_level="debug",
-            log_label="execute_mute late ban-read-fail",
-            catch_all=True,
-        )
-        return
-    if active_ban is not None:
-        await safe_edit_message(
-            bot,
-            prompt_chat,
-            prompt_id,
-            t(
-                "muting.note.banned",
-                locale,
-                user=Safe(identity.display_ref(target_id, target_fname, locale=locale)),
-            ),
-            log_level="debug",
-            log_label="execute_mute late banned-target",
-            catch_all=True,
-        )
-        return
+    # * No late active-ban re-read here: record_mute re-checks the active
+    # * ban inside its transaction under the case lock (ActiveBanPresent,
+    # * handled below), which is strictly stronger than another read here.
+    # * The entry ban read above stays: it refuses before the proof upload.
 
     # * The decision lands before the fan-out: no group is touched on a
     # * database failure. The decision and the live state are one record,

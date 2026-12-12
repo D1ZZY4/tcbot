@@ -466,19 +466,32 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
         # * failed demote is otherwise invisible on this path: the banned
         # * user cannot rejoin to trigger join-time repair, so a staff
         # * role surviving beside the ban would need a manual demote. A
-        # * failed verify read keeps the documented best-effort demote
-        # * semantics (the outage that broke the read breaks the write
-        # * too); a successful read that still finds a role refuses.
+        # * failed verify read aborts fail closed, like the worker: the
+        # * late gate below only refuses a surviving role that outranks
+        # * the executor, so proceeding would let a surviving lower role
+        # * keep rank beside the ban.
         try:
             live_role = await db.users_roles.get_effective_role(target_id, fresh=True)
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.warning(
-                "Ban demote verify read failed for target=%d; proceeding best-effort",
+            log.exception(
+                "Ban demote verify read failed for target=%d; "
+                "aborting before the decision write",
                 target_id,
             )
-            live_role = None
+            if prompt_msg_id and prompt_chat_id:
+                await safe_edit_message(
+                    bot,
+                    prompt_chat_id,
+                    prompt_msg_id,
+                    replies.err_db_retry(locale, plain=True),
+                    reply_markup=None,
+                    log_level="debug",
+                    log_label="Ban demote verify read failure",
+                    catch_all=True,
+                )
+            return
         if live_role:
             log.warning(
                 "Ban refused: target=%d still holds role %s after the demote gate",
@@ -514,6 +527,9 @@ async def execute_ban(bot: Client, msgs: list[Message], meta: dict[str, Any]) ->
             min_role="developer",
             action="Ban",
             locale=locale,
+            # * The verify read above just read the target role fresh;
+            # * reuse it instead of paying a second read back to back.
+            supplied_target_role=live_role,
         )
         if late_refusal is not None:
             if prompt_msg_id and prompt_chat_id:

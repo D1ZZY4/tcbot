@@ -181,6 +181,9 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     monkeypatch.setattr(ban_executor, "bot_identity", _identity)
     monkeypatch.setattr(ban_executor, "upload_proof_media", _upload)
     monkeypatch.setattr(ban_executor, "demote_before_enforcement", _refusal)
+    # * The post-demote verify read must land on "no role" here; a failed
+    # * read now aborts fail-closed before the record write.
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _none)
     monkeypatch.setattr(ban_executor, "execute_ban_record", _record)
     monkeypatch.setattr(enforcement, "deliver_queued_run", _none)
     monkeypatch.setattr(db.moderation_delivery, "run_report", _report)
@@ -199,3 +202,67 @@ async def test_a_partial_enforcement_reports_its_actual_error(
     refusals = [line for line in log.warnings if "left 1/2 group" in line]
     assert len(refusals) == 1
     assert "CHAT_ADMIN_REQUIRED" in refusals[0]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_demote_verify_read_aborts_before_the_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transient verify-read failure must not file a ban past a surviving role."""
+
+    async def _refusal(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    async def _groups() -> list[dict[str, Any]]:
+        return [{"chat_id": -100}]
+
+    async def _none(*_args: Any, **_kwargs: Any) -> Any:
+        return None
+
+    async def _identity(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(username="testbot")
+
+    async def _upload(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(
+            message_id=5,
+            link="https://t.me/c/1/5",
+            expected_item_count=0,
+            items=[],
+            landed=True,
+            documents=list,
+        )
+
+    async def _verify_fails(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("role store blip")
+
+    edits: list[object] = []
+
+    async def _edit(*_args: Any, **_kwargs: Any) -> Any:
+        edits.append(_args[3] if len(_args) > 3 else _kwargs.get("text"))
+        return None
+
+    recorded: list[object] = []
+
+    async def _record(*_args: Any, **_kwargs: Any) -> Any:
+        recorded.append(_args)
+        return 0, True, "ban00000001", 1, ""
+
+    monkeypatch.setattr(guards, "enforcement_refusal", _refusal)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+    monkeypatch.setattr(ban_executor, "locale_for_user", _none)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _none)
+    monkeypatch.setattr(ban_executor, "bot_identity", _identity)
+    monkeypatch.setattr(ban_executor, "upload_proof_media", _upload)
+    monkeypatch.setattr(ban_executor, "demote_before_enforcement", _refusal)
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _verify_fails)
+    monkeypatch.setattr(ban_executor, "safe_edit_message", _edit)
+    monkeypatch.setattr(ban_executor, "execute_ban_record", _record)
+
+    meta = _meta()
+    meta["ban_prompt_chat_id"] = -100
+    meta["ban_prompt_msg_id"] = 77
+
+    await ban_executor.execute_ban(_Bot(), [], meta)  # type: ignore[arg-type]
+
+    assert recorded == []
+    assert len(edits) == 1

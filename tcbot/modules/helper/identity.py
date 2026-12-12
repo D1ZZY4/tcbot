@@ -159,6 +159,10 @@ class Identity:
     target_id: int
     fname: str
     username: str | None = None
+    # * The fresh role read classify already paid for. Callers that need
+    # * the role for a rank comparison in the same invocation reuse it
+    # * instead of paying a second fresh read back to back.
+    role: str | None = None
 
     @property
     def role_label(self) -> str | None:
@@ -233,25 +237,33 @@ async def classify(
     target_fname = target_fname or ""
 
     if target_id == executor_id:
-        return Identity("self", target_id, target_fname, target_username)
+        return Identity("self", target_id, target_fname, target_username, role=role)
     if target_id == (await bot_identity(bot)).id:
-        return Identity("this_bot", target_id, target_fname, target_username)
+        return Identity("this_bot", target_id, target_fname, target_username, role=role)
     if target_id == TELEGRAM_USER_ID:
-        return Identity("telegram", target_id, target_fname, target_username)
+        return Identity("telegram", target_id, target_fname, target_username, role=role)
     if target_id == ANONYMOUS_BOT_ID:
-        return Identity("anon_admin", target_id, target_fname, target_username)
+        return Identity(
+            "anon_admin", target_id, target_fname, target_username, role=role
+        )
     if target_is_bot:
-        return Identity("other_bot", target_id, target_fname, target_username)
+        return Identity(
+            "other_bot", target_id, target_fname, target_username, role=role
+        )
 
     if role == "owner":
-        return Identity("owner", target_id, target_fname, target_username)
+        return Identity("owner", target_id, target_fname, target_username, role=role)
     if role == "admin":
-        return Identity("admin", target_id, target_fname, target_username)
+        return Identity("admin", target_id, target_fname, target_username, role=role)
     if role == "developer":
-        return Identity("developer", target_id, target_fname, target_username)
+        return Identity(
+            "developer", target_id, target_fname, target_username, role=role
+        )
     if role == "moderator":
-        return Identity("moderator", target_id, target_fname, target_username)
-    return Identity("user", target_id, target_fname, target_username)
+        return Identity(
+            "moderator", target_id, target_fname, target_username, role=role
+        )
+    return Identity("user", target_id, target_fname, target_username, role=role)
 
 
 def _line(ident: Identity, locale: str | None = None) -> str:

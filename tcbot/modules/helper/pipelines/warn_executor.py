@@ -231,6 +231,9 @@ async def execute_warn(
                 min_role="moderator",
                 action="Warn staff exemption",
                 locale=locale,
+                # * The threshold role read above just read the target
+                # * role fresh; reuse it instead of a second read.
+                supplied_target_role=target_role,
             )
             if refusal is not None:
                 await reply_rich(
@@ -445,8 +448,8 @@ async def execute_warn(
             # * Verify the threshold demote landed before filing, mirroring
             # * ban and mute: a surviving role beside an automated ban has
             # * no rejoin-repair path, because a banned user cannot rejoin.
-            # * A failed verify read keeps best-effort semantics; a
-            # * successful read that still finds a role refuses the ban.
+            # * A failed verify read aborts fail closed, like the worker;
+            # * the refusal above it only sees roles outranking the executor.
             try:
                 live_role = await db.users_roles.get_effective_role(
                     target_id, fresh=True
@@ -454,12 +457,18 @@ async def execute_warn(
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.warning(
+                log.exception(
                     "Warn threshold demote verify read failed for target=%d; "
-                    "proceeding best-effort",
+                    "aborting the threshold ban",
                     target_id,
                 )
-                live_role = None
+                await reply_rich(
+                    msg,
+                    replies.err_db_retry(locale, plain=True),
+                    log_label="Warn threshold demote verify read failure",
+                    reply_markup=proof_btn,
+                )
+                return
             if live_role:
                 log.warning(
                     "Warn threshold ban refused: target=%d still holds role %s "

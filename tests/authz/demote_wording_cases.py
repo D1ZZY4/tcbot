@@ -59,8 +59,9 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     record: dict[str, Any] = {"triggers": [], "replies": []}
 
     async def _verdict(
-        executor_id: int, target_id: int, *, min_role: str = "tester"
+        executor_id: int, target_id: int, *, min_role: str = "tester", **_kwargs: Any
     ) -> tuple[Any, Any]:
+        _ = (executor_id, target_id, min_role)
         return guards.EnforcementVerdict.ALLOWED, None
 
     async def _add_warn(

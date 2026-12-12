@@ -39,6 +39,11 @@ log = get_logger(__name__)
 # * still fail closed, and the highest rank only ever refuses an action.
 _UNKNOWN_TIER_RANK: int = 99
 
+# * Distinguishes "no target role was supplied" from a supplied ``None``
+# * (a fresh read that found no role), so hint parameters can reuse a
+# * caller's same-invocation read without a second fresh query.
+_ROLE_NOT_SUPPLIED: Any = object()
+
 
 def required_rank(min_role: RoleName) -> int:
     """Return the rank of the tier an executor must hold.
@@ -148,7 +153,11 @@ async def staff_access(user_id: int | None, *, min_role: RoleName) -> StaffAcces
 
 
 async def enforcement_verdict(
-    executor_id: int, target_id: int, *, min_role: RoleName = "moderator"
+    executor_id: int,
+    target_id: int,
+    *,
+    min_role: RoleName = "moderator",
+    supplied_target_role: str | Any | None = _ROLE_NOT_SUPPLIED,
 ) -> tuple[EnforcementVerdict, str | None]:
     """Re-check the executor against the target at enforcement time.
 
@@ -170,14 +179,26 @@ async def enforcement_verdict(
 
     Returns the verdict and, when the target outranks the executor, the
     target's role label for the refusal message.
+
+    ``supplied_target_role`` reuses a fresh target-role read the caller
+    already paid for in this invocation (no intervening send); ``None``
+    is a supplied "no role" result, distinct from not supplying one.
     """
     try:
-        executor_role, target_role, executor_ban = await asyncio.gather(
-            db.users_roles.get_effective_role(executor_id, fresh=True),
-            db.users_roles.get_effective_role(target_id, fresh=True),
-            db.bans_db.get_active_ban(executor_id),
-            return_exceptions=True,
-        )
+        if supplied_target_role is _ROLE_NOT_SUPPLIED:
+            executor_role, target_role, executor_ban = await asyncio.gather(
+                db.users_roles.get_effective_role(executor_id, fresh=True),
+                db.users_roles.get_effective_role(target_id, fresh=True),
+                db.bans_db.get_active_ban(executor_id),
+                return_exceptions=True,
+            )
+        else:
+            target_role = supplied_target_role
+            executor_role, executor_ban = await asyncio.gather(
+                db.users_roles.get_effective_role(executor_id, fresh=True),
+                db.bans_db.get_active_ban(executor_id),
+                return_exceptions=True,
+            )
     except asyncio.CancelledError:
         raise
     # * A cancelled read is a shutdown, not a verdict: the cancellation is
@@ -233,6 +254,7 @@ async def enforcement_refusal(
     min_role: RoleName,
     action: str,
     locale: str | None,
+    supplied_target_role: str | Any | None = _ROLE_NOT_SUPPLIED,
 ) -> str | None:
     """Return the refusal notice when the executor may not act, else None.
 
@@ -243,7 +265,10 @@ async def enforcement_refusal(
     transport that delivers the notice.
     """
     verdict, target_label = await enforcement_verdict(
-        executor_id, target_id, min_role=min_role
+        executor_id,
+        target_id,
+        min_role=min_role,
+        supplied_target_role=supplied_target_role,
     )
     if verdict is EnforcementVerdict.ALLOWED:
         return None
@@ -264,6 +289,7 @@ async def resolve_and_check(
     *,
     min_role: RoleName,
     executor_role: str | None = None,
+    supplied_target_role: str | Any | None = _ROLE_NOT_SUPPLIED,
 ) -> tuple[str | None, str | None]:
     """Validate executor permission and target eligibility for moderation actions.
 
@@ -274,7 +300,10 @@ async def resolve_and_check(
     must never be hidden behind the cache TTL, and the check must not
     depend on a decorator having run first. ``executor_role`` supplies a role
     the caller already read fresh (see ``classify_and_check``); ``None``
-    reads the executor role here as before.
+    reads the executor role here as before. ``supplied_target_role``
+    likewise reuses a fresh target read from the same invocation (``None``
+    there is a supplied no-role result); the default sentinel reads the
+    target role here.
 
     On success, returns ``(executor_role, target_role)``.
 
@@ -290,7 +319,7 @@ async def resolve_and_check(
     # * gather instead of costing a serial round trip first.
     chat = msg.chat
     executor_ban_r: BanDoc | BaseException | None
-    if executor_role is None:
+    if executor_role is None and supplied_target_role is _ROLE_NOT_SUPPLIED:
         locale_r, executor_role_r, target_role_r, executor_ban_r = await asyncio.gather(
             effective_locale(
                 getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
@@ -335,7 +364,43 @@ async def resolve_and_check(
             return None, None
         executor_role = executor_role_r
         target_role = target_role_r
-    else:
+    elif executor_role is None:
+        locale_r, executor_role_r, executor_ban_r = await asyncio.gather(
+            effective_locale(
+                getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+            ),
+            db.users_roles.get_effective_role(executor_id, fresh=True),
+            db.bans_db.get_active_ban(executor_id),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, executor_role_r, executor_ban_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
+        if isinstance(executor_role_r, BaseException):
+            log.warning(
+                "resolve_and_check executor role lookup failed for %d: %s",
+                executor_id,
+                executor_role_r,
+            )
+        if isinstance(executor_ban_r, BaseException):
+            log.warning(
+                "resolve_and_check executor ban lookup failed for %d: %s",
+                executor_id,
+                executor_ban_r,
+            )
+        if isinstance(executor_role_r, BaseException) or isinstance(
+            executor_ban_r, BaseException
+        ):
+            await reply_rich(
+                msg,
+                replies.refuse_role_lookup(locale, plain=True),
+                log_label="resolve_and_check role-lookup",
+            )
+            return None, None
+        executor_role = executor_role_r
+        target_role = supplied_target_role
+    elif supplied_target_role is _ROLE_NOT_SUPPLIED:
         locale_r, target_role_r, executor_ban_r = await asyncio.gather(
             effective_locale(
                 getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
@@ -363,6 +428,31 @@ async def resolve_and_check(
             )
             return None, None
         target_role = target_role_r
+    else:
+        locale_r, executor_ban_r = await asyncio.gather(
+            effective_locale(
+                getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
+            ),
+            db.bans_db.get_active_ban(executor_id),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, executor_ban_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        locale = locale_r
+        if isinstance(executor_ban_r, BaseException):
+            log.warning(
+                "resolve_and_check executor ban lookup failed for %d: %s",
+                executor_id,
+                executor_ban_r,
+            )
+            await reply_rich(
+                msg,
+                replies.refuse_role_lookup(locale, plain=True),
+                log_label="resolve_and_check role-lookup",
+            )
+            return None, None
+        target_role = supplied_target_role
     if executor_ban_r is not None:
         await reply_rich(
             msg,
@@ -448,6 +538,9 @@ async def classify_and_check(
         target_id,
         min_role=min_role,
         executor_role=executor_role_r,
+        # * classify just read the target role fresh in this invocation;
+        # * threading it through saves resolve_and_check a second read.
+        supplied_target_role=ident.role,
     )
     # * resolve_and_check replies on rejection and returns (None, None).
     if executor_role is None:

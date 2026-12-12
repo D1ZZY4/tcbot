@@ -230,6 +230,10 @@ async def execute_unban(
         min_role="developer",
         action="Unban",
         locale=locale,
+        # * The live-role read above just read the target role fresh with
+        # * no send between; reuse it instead of a second read. The
+        # * post-demote refusal below stays fresh: the demote gate sends.
+        supplied_target_role=live_role,
     )
     if refusal is not None:
         if msg is not None:

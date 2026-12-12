@@ -110,8 +110,9 @@ def _install(
         min_role: str,
         action: str,
         locale: str | None,
+        supplied_target_role: Any = None,
     ) -> None:
-        _ = (executor_id, target_id, min_role, action, locale)
+        _ = (executor_id, target_id, min_role, action, locale, supplied_target_role)
 
     async def _deliver(bot: _FakeBot, run_id: int) -> bool:
         for group in selected_groups:

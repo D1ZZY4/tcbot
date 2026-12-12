@@ -197,22 +197,8 @@ async def execute_resetwarns(
     admin = ctx.effective_user
     if admin is None:
         return
-    refusal = await guards.enforcement_refusal(
-        admin.id,
-        target_id,
-        min_role="moderator",
-        action="Resetwarns",
-        locale=locale,
-    )
-    if refusal is not None:
-        await reply_rich(
-            msg,
-            refusal,
-            log_label="execute_resetwarns rank-refusal",
-        )
-        return
-    # * Repeat the gate immediately before the clear, mirroring unwarn: a
-    # * demotion landing across the awaits above must not let the clear run.
+    # * Gate immediately before the clear: a demotion landing across the
+    # * awaits above must not let the clear run.
     refusal = await guards.enforcement_refusal(
         admin.id,
         target_id,

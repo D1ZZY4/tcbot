@@ -327,11 +327,13 @@ class ApproveMixin:
             q, locale, admin.id, target_role, action="approve"
         ):
             return False
+        demote_ran = False
         if target_role in db.users_roles.STAFF_ROLES:
             # * Fail closed: the shared gate blocks the approval when the
             # * demote raised, or when it cleared no row while the role still
             # * resolves. A staff holder must never keep rank after the ban
             # * lifts, and the ban record stays active when the gate blocks.
+            demote_ran = True
             gate = await demote_before_unban(
                 bot,
                 target_id,
@@ -346,8 +348,10 @@ class ApproveMixin:
                 return False
         # * The demote gate writes a role, posts a log and DMs the target. A
         # * reviewer demoted across those awaits must not approve with the
-        # * rank that was valid before them.
-        if not await _decision_role_still_valid(
+        # * rank that was valid before them, so the validity re-read repeats
+        # * only when the demote actually ran. For a non-staff target nothing
+        # * awaited between the two reads, so the first verdict still holds.
+        if demote_ran and not await _decision_role_still_valid(
             q, locale, admin.id, target_role, action="approve"
         ):
             return False
