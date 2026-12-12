@@ -23,10 +23,13 @@ that already carries a block tag is returned unchanged by `blocks()`.
 `buttons_from_markup()` and, when rows exist and `message["html"]` is a string,
 appends the rows to the HTML with a newline. It returns the payload and drops
 any keyboard it cannot express as rich buttons, logging an ERROR. An empty
-markup produces no rows and no error for a send or reply; the safe edit helpers
-and `edit_rich` treat an explicit empty markup as the caller's request to remove
-the old keyboard. Removing an existing keyboard is also available as a separate
-keyboard-only primitive (`clear_markup`), not a second copy of the message.
+markup produces no rows and no error for a send, a reply, or an edit. Rich edits
+never send a native `reply_markup` beside `rich_message`: Kurigram serializes an
+empty `InlineKeyboardMarkup([])` as `ReplyInlineMarkup(rows=[])` and Telegram
+rejects that combination with `REPLY_MARKUP_INVALID`, so replacing the content
+without button rows is what clears rich buttons on edit. Removing a keyboard
+without replacing content is also available as a separate keyboard-only
+primitive (`clear_markup`), not a second copy of the message.
 The send and edit helpers always embed convertible buttons as rich markup; they
 never attach a native keyboard to a rich payload.
 Conversion is all-or-nothing for real cells: one unmappable cell, a row longer
@@ -91,8 +94,8 @@ flowchart TD
 
 | Helper | Signature summary | Notes |
 |---|---|---|
-| `edit_rich` | `edit_rich(bot, chat_id, message_id, message, *, reply_markup=None, clear_markup=False)` | Calls `bot.edit_message_text(..., rich_message=InputRichMessage(...))` and returns the edited `Message`. `clear_markup` forwards an empty keyboard so decided buttons are stripped. |
-| `safe_edit` | `safe_edit(msg, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits via `msg.edit_text(rich_message=...)`; omitting `reply_markup` keeps the keyboard, an explicit `None` or empty markup clears it. |
+| `edit_rich` | `edit_rich(bot, chat_id, message_id, message, *, reply_markup=None, clear_markup=False)` | Calls `bot.edit_message_text(..., rich_message=InputRichMessage(...))` and returns the edited `Message`. `clear_markup` needs no native field; the replacement content carries no button rows, which strips decided buttons. |
+| `safe_edit` | `safe_edit(msg, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits via `msg.edit_text(rich_message=...)`; buttons live in the replacement content, so a markup-less edit carries no buttons and no native `reply_markup` is ever sent. |
 | `safe_edit_cb` | `safe_edit_cb(q, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits via `q.edit_message_text(rich_message=...)`; same keyboard rule. |
 | `safe_edit_message` | `safe_edit_message(bot, chat_id, message_id, text, *, log_level="warning", log_label=None, catch_all=False, clear_markup=False, reply_markup=_KEEP_MARKUP)` | Edits by id via `bot.edit_message_text(rich_message=...)`; same keyboard rule. |
 | `cb_error_edit` | `cb_error_edit(q, text, *, log_label, log_level="warning")` | `safe_edit_cb` with `catch_all=True` and `clear_markup=True`; a refusal always removes the old keyboard. `clear_markup_cb` stays a standalone helper for other call sites. |
@@ -270,8 +273,9 @@ send, reply, and edit carries an `InputRichMessage`; the only remaining direct
 Kurigram calls are keyboard-only edits (`clear_markup`, `clear_markup_cb`),
 which send no text and select no mode. Passing `parse_mode=` to a transport
 helper raises `TypeError` instead of being silently ignored.
-The decided-appeal card closure uses `edit_rich` with an explicitly empty
-keyboard, as traced in [Appeals](appeals.md#durable-card-edits).
+The decided-appeal card closure uses `edit_rich` with `clear_markup=True` and no
+native `reply_markup` beside `rich_message`, as traced in
+[Appeals](appeals.md#durable-card-edits).
 There is no application-level default parse-mode setting in `__main__.py`.
 
 User-facing wording comes from `t()` in `utils/i18n.py`, which owns the `Safe`

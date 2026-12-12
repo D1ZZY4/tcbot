@@ -178,13 +178,21 @@ def _truncate_rendered(rendered: str, limit: int = _RICH_HTML_MAX_CHARS) -> str:
         closing = _closing_tags(prefix)
         if len(prefix) + len(closing) + len(marker) <= limit:
             return prefix + closing + marker
-    # * No whole block fits: slice plainly, but never end inside a tag.
+    # * No whole block fits: slice plainly, but never end inside a tag or
+    # * inside an HTML entity (&amp; / &lt; / &gt;).
     plain = rendered[: limit - len(marker)]
     if plain.rfind("<") > plain.rfind(">"):
         plain = plain[: plain.rfind("<")].rstrip()
+    amp = plain.rfind("&")
+    if amp > plain.rfind(";"):
+        plain = plain[:amp].rstrip()
     closing = _closing_tags(plain)
     while plain and len(plain) + len(closing) + len(marker) > limit:
         plain = plain[:-1]
+        closing = _closing_tags(plain)
+    amp = plain.rfind("&")
+    if amp > plain.rfind(";"):
+        plain = plain[:amp].rstrip()
         closing = _closing_tags(plain)
     return plain + closing + marker
 

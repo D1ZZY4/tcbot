@@ -46,8 +46,8 @@ def test_a_chosen_chat_switch_button_keeps_the_keyboard() -> None:
     assert "allow-group-chats" in rows[0]
 
 
-def test_edit_rich_clears_an_explicit_empty_keyboard() -> None:
-    """An empty markup means remove the old keyboard, as safe_edit does."""
+def test_edit_rich_omits_native_markup_for_an_empty_keyboard() -> None:
+    """Rich edits never send a native keyboard; content replacement clears it."""
     calls: list[dict[str, Any]] = []
 
     class _Bot:
@@ -66,13 +66,15 @@ def test_edit_rich_clears_an_explicit_empty_keyboard() -> None:
     )
 
     assert calls
-    markup = calls[0].get("reply_markup")
-    assert isinstance(markup, InlineKeyboardMarkup)
-    assert markup.inline_keyboard == []
+    assert "reply_markup" not in calls[0]
 
 
 def test_an_unconvertible_keyboard_is_cleared_on_edit() -> None:
-    """A dropped keyboard must not leave the previous buttons attached."""
+    """A dropped keyboard must not leave the previous buttons attached.
+
+    The previous buttons were rich content, so the replacement content
+    without button rows removes them; no native markup is sent.
+    """
     calls: list[dict[str, Any]] = []
 
     class _Bot:
@@ -91,6 +93,4 @@ def test_an_unconvertible_keyboard_is_cleared_on_edit() -> None:
         )
     )
 
-    markup = calls[0].get("reply_markup")
-    assert isinstance(markup, InlineKeyboardMarkup)
-    assert markup.inline_keyboard == []
+    assert "reply_markup" not in calls[0]

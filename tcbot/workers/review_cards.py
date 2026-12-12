@@ -333,7 +333,7 @@ async def _process_task(
                 chat_id,
                 message_id,
                 text_message(text),
-                # * An explicit empty keyboard is required to strip the
+                # * The closed text carries no buttons, which strips the
                 # * Approve/Reject buttons from a decided card.
                 clear_markup=True,
             )

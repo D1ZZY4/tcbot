@@ -77,9 +77,10 @@ def test_cb_error_edit_clears_the_keyboard_and_swallows_failures() -> None:
     asyncio.run(cb_error_edit(_FakeQuery(), "nope", log_label="test"))  # type: ignore[arg-type]
 
     assert len(calls) == 1
-    # * Refusals are terminal: an explicitly empty keyboard removes the buttons.
-    markup = calls[0].get("reply_markup")
-    assert getattr(markup, "inline_keyboard", None) == []
+    # * Refusals are terminal: the replacement rich content carries no
+    # * button rows, and no native reply_markup is sent beside it (Telegram
+    # * rejects an empty native markup on a rich edit).
+    assert "reply_markup" not in calls[0]
     assert "parse_mode" not in calls[0]
 
 

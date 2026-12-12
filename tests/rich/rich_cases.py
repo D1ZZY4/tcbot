@@ -270,7 +270,11 @@ def test_unaddressable_ids_never_become_user_profile_buttons() -> None:
 
 
 def test_safe_edit_cb_can_explicitly_clear_a_keyboard() -> None:
-    """A decided card must not keep its old buttons after a text edit."""
+    """A decided card must not keep its old buttons after a text edit.
+
+    Telegram rejects an empty native markup beside rich_message, so the
+    edit omits reply_markup and the replacement content clears the buttons.
+    """
 
     class _Query:
         def __init__(self) -> None:
@@ -282,7 +286,7 @@ def test_safe_edit_cb_can_explicitly_clear_a_keyboard() -> None:
 
     q = _Query()
     assert asyncio.run(rich_edit.safe_edit_cb(q, "done", clear_markup=True)) is True  # type: ignore[arg-type]
-    assert q.kwargs[0]["reply_markup"].inline_keyboard == []
+    assert "reply_markup" not in q.kwargs[0]
 
 
 def test_standalone_keyboard_clear_uses_the_native_endpoint() -> None:
@@ -601,8 +605,8 @@ def test_rich_edit_embeds_buttons() -> None:
     assert "reply_markup" not in kwargs
 
 
-def test_an_empty_markup_object_still_clears_the_keyboard() -> None:
-    """An explicit empty keyboard and a None markup mean the same thing."""
+def test_an_empty_markup_object_omits_native_markup_on_edit() -> None:
+    """An explicit empty keyboard sends no native markup beside rich edits."""
     bot = _FakeBot()
     asyncio.run(
         rich_edit.safe_edit_message(
@@ -613,10 +617,11 @@ def test_an_empty_markup_object_still_clears_the_keyboard() -> None:
             reply_markup=InlineKeyboardMarkup([]),
         )
     )
-    assert bot.calls[0][1]["reply_markup"].inline_keyboard == []
+    assert "reply_markup" not in bot.calls[0][1]
 
 
 def test_rich_edit_can_clear_a_keyboard() -> None:
+    """Clearing is content replacement: no native reply_markup is sent."""
     bot = _FakeBot()
     asyncio.run(
         rich_edit.edit_rich(
@@ -624,7 +629,17 @@ def test_rich_edit_can_clear_a_keyboard() -> None:
         )
     )
     kwargs = bot.calls[0][1]
-    assert kwargs["reply_markup"].inline_keyboard == []
+    assert "reply_markup" not in kwargs
+
+
+def test_truncation_never_ends_inside_an_html_entity() -> None:
+    """The plain fallback backs off an ampersand instead of splitting &amp;."""
+    payload = "<p>" + "a" * 40 + "&amp;" + "b" * 40 + "</p>"
+    # * Limit 51 leaves a 43-char slice ("<p>" + 37 a's + "&am") before the
+    # * marker and closers; the cut must retreat to before the ampersand.
+    cut = rich_block._truncate_rendered(payload, 51)  # type: ignore[attr-defined]
+    assert "&am" not in cut
+    assert cut.endswith("<p>…</p>")
 
 
 def test_a_dropped_keyboard_is_reported_at_error_level(

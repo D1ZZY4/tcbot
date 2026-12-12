@@ -463,8 +463,8 @@ class ApproveMixin:
                         )
                     ),
                 ),
-                # * An empty markup is sent explicitly: omitting it leaves the
-                # * old Approve/Reject buttons on a card that is already decided.
+                # * The decided card text carries no buttons, which strips
+                # * the old Approve/Reject buttons from the card.
                 clear_markup=True,
             ),
             _update_or_send_log(

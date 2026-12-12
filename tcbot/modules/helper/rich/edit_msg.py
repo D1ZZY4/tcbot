@@ -12,12 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import cfg
-from tcbot.modules.helper.rich.block import (
-    markup_has_buttons,
-    message_with_buttons,
-    text_message,
-)
-from tcbot.modules.helper.rich.button import buttons_from_markup
+from tcbot.modules.helper.rich.block import message_with_buttons, text_message
 from tcbot.modules.helper.rich.send_msg import deliver_rich, send_rich, send_text
 from tcbot.utils.dispatch import (
     is_edit_not_modified_error,
@@ -35,37 +30,16 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-# * Distinguishes "the caller passed no markup, keep the current keyboard" from
-# * an explicit ``reply_markup=None`` that must remove it.
+# * Sentinel for "the caller passed no markup argument" (the helpers' default).
 _KEEP_MARKUP = object()
 
 
-def _keyboard_must_clear(markup: object | None) -> bool:
-    """Return True when an edit must clear the old keyboard.
-
-    A non-empty markup whose cells cannot become rich buttons is dropped by
-    the payload builder. Sending no markup would leave the old keyboard
-    attached, so the edit instead sends an explicit empty keyboard.
-    """
-    return (
-        markup is not None
-        and markup_has_buttons(markup)
-        and buttons_from_markup(markup) is None
-    )
-
-
-def _markup_extra(markup: object) -> dict[str, Any]:
-    """Return the keyboard override for one safe edit.
-
-    No markup argument leaves the current keyboard untouched. An explicit
-    ``None`` or an empty/unconvertible markup removes it, because omitting the
-    field would silently keep buttons the caller meant to replace.
-    """
-    if markup is _KEEP_MARKUP:
-        return {}
-    if not markup_has_buttons(markup) or _keyboard_must_clear(markup):
-        return {"reply_markup": InlineKeyboardMarkup([])}
-    return {}
+# * Rich edits never send a native reply_markup beside rich_message. Rich
+# * buttons live in the message content, so replacing the content (with no
+# * button rows) clears them. An empty native InlineKeyboardMarkup([]) is
+# * serialized by Kurigram as ReplyInlineMarkup(rows=[]) and Telegram rejects
+# * that combination with REPLY_MARKUP_INVALID (production ban_cancel edit).
+# * The clear_markup parameters stay for callers; they need no native field.
 
 
 async def edit_rich(
@@ -78,23 +52,16 @@ async def edit_rich(
     clear_markup: bool = False,
 ) -> Message:
     """Edit a message through Kurigram's native rich-message transport."""
+    # * clear_markup needs no native field: the replacement content carries
+    # * no button rows, which is what removes the old rich buttons.
+    _ = clear_markup
     payload = message_with_buttons(message, reply_markup)
-    extra: dict[str, Any] = {}
-    # * An explicit empty markup is the caller's request to remove the old
-    # * keyboard, exactly like the safe-edit helpers. Omitting the argument
-    # * keeps the current keyboard.
-    if clear_markup or (
-        reply_markup is not None
-        and (not markup_has_buttons(reply_markup) or _keyboard_must_clear(reply_markup))
-    ):
-        extra["reply_markup"] = InlineKeyboardMarkup([])
     return await deliver_rich(
         payload,
         lambda rich: bot.edit_message_text(
             chat_id,
             message_id,
             rich_message=rich,
-            **extra,
         ),
         label="edit_rich",
     )
@@ -145,15 +112,13 @@ async def safe_edit(
     reply_markup: Any = _KEEP_MARKUP,
 ) -> None:
     """Edit a message as a rich message; swallow harmless not-modified errors."""
+    _ = clear_markup  # * Content replacement clears rich buttons; see above.
     payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
-    extra = _markup_extra(reply_markup)
-    if clear_markup:
-        extra["reply_markup"] = InlineKeyboardMarkup([])
     await _edit_via(
         payload,
-        lambda rich: msg.edit_text(rich_message=rich, **extra),
+        lambda rich: msg.edit_text(rich_message=rich),
         log_level=log_level,
         log_label=log_label,
         catch_all=catch_all,
@@ -172,15 +137,13 @@ async def safe_edit_cb(
     reply_markup: Any = _KEEP_MARKUP,
 ) -> bool:
     """Edit a callback-query message, returning whether the edit landed."""
+    _ = clear_markup  # * Content replacement clears rich buttons; see above.
     payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
-    extra = _markup_extra(reply_markup)
-    if clear_markup:
-        extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
         payload,
-        lambda rich: q.edit_message_text(rich_message=rich, **extra),
+        lambda rich: q.edit_message_text(rich_message=rich),
         log_level=log_level,
         log_label=log_label,
         catch_all=catch_all,
@@ -203,17 +166,13 @@ async def safe_edit_message(
     """Edit a message by chat/message ID, returning whether it landed."""
     if chat_id is None or message_id is None:
         return False
+    _ = clear_markup  # * Content replacement clears rich buttons; see above.
     payload = message_with_buttons(
         text_message(text), None if reply_markup is _KEEP_MARKUP else reply_markup
     )
-    extra = _markup_extra(reply_markup)
-    if clear_markup:
-        extra["reply_markup"] = InlineKeyboardMarkup([])
     return await _edit_via(
         payload,
-        lambda rich: bot.edit_message_text(
-            chat_id, message_id, rich_message=rich, **extra
-        ),
+        lambda rich: bot.edit_message_text(chat_id, message_id, rich_message=rich),
         log_level=log_level,
         log_label=log_label,
         catch_all=catch_all,
@@ -383,8 +342,10 @@ async def cb_error_edit(
     log_level: str = "warning",
 ) -> None:
     """Replace a callback message with a terminal notice and clear its buttons."""
-    # * A refusal closes the prompt. Sending no markup leaves the old buttons
-    # * attached, so a decided card still looks actionable to the tapper.
+    # * A refusal closes the prompt: the replacement content carries no
+    # * buttons, which removes them. The ack is answer-once guarded, so a
+    # * caller that already answered stays single-answer.
+    await answer_ack(q)
     await safe_edit_cb(
         q,
         text,
@@ -408,6 +369,7 @@ async def finish_prompt(
     and the same text is sent to the chat, so a completed action never leaves
     a live keyboard behind or loses its result.
     """
+    await answer_ack(q)
     try:
         edited = await safe_edit_cb(
             q,

@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 from pyrogram.errors import BadRequest, FloodWait
-from pyrogram.types import InlineKeyboardMarkup
 
 from tcbot import database as db
 from tcbot.utils import circuit_breaker as _cb
@@ -488,9 +487,9 @@ def test_a_rejected_appeal_closes_its_still_active_ban_card(
     asyncio.run(review_cards.run_once(bot))  # type: ignore[arg-type]
 
     assert len(bot.edits) == 1
-    markup = bot.edits[0]["kwargs"]["reply_markup"]
-    assert isinstance(markup, InlineKeyboardMarkup)
-    assert not markup.inline_keyboard
+    # * Rich edits never send a native reply_markup; the replacement
+    # * rich content (with no button rows) is what closes the card.
+    assert "reply_markup" not in bot.edits[0]["kwargs"]
     assert completed[0]["state"] == "sent"
 
 
