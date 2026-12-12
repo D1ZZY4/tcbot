@@ -419,8 +419,14 @@ class BuildConnection(
                     ],
                     [
                         [
-                            t(f"connecting.verify.perm_{name}", locale),
-                            t(f"connecting.verify.perm_{name}_why", locale),
+                            # * Plain like the headers: table() escapes each
+                            # * cell once, so rich output would double-escape.
+                            t(f"connecting.verify.perm_{name}", locale, plain=True),
+                            t(
+                                f"connecting.verify.perm_{name}_why",
+                                locale,
+                                plain=True,
+                            ),
                         ]
                         for name in ("delete", "ban", "invite")
                     ],
@@ -442,12 +448,15 @@ class BuildConnection(
                     open=True,
                 ),
                 quote(paragraph(note)),
+                # * The footer escapes its text, so the step line is taken
+                # * plain like the welcome hint below.
                 footer(
                     t(
                         "connecting.verify.step",
                         locale,
                         current=step,
                         total=VERIFY_STEPS - 1,
+                        plain=True,
                     )
                 ),
             )

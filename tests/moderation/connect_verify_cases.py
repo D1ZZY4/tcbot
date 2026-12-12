@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 
 from tcbot.modules.helper.pipelines import connect_added, connect_verify
+from tcbot.utils.i18n import ensure_loaded
+from tcbot.utils.i18n import t as real_t
 
 
 def test_verify_keyboard_navigates_then_connects() -> None:
@@ -98,3 +100,36 @@ def test_non_owner_cannot_advance_the_verification(
     asyncio.run(flow.on_verify_step(update, ctx))  # type: ignore[arg-type]
 
     assert alerts and "only" in alerts[0].lower()
+
+
+def test_verify_prompt_escapes_metacharacters_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Step footer and permission cells escape once, never twice.
+
+    The footer and the table own the escaping at their sinks, so their
+    inputs must be plain text. A metacharacter-bearing catalog override
+    proves the single escape: rich-mode input would ship literal tags or
+    double-escaped entities instead.
+    """
+    override = {
+        "en-US": {
+            **ensure_loaded()["en-US"],
+            "connecting.verify.step": "Step {current} of {total} & <scope> *now*",
+            "connecting.verify.perm_delete": "Delete & <messages> *carefully*",
+            "connecting.verify.perm_delete_why": "Remove & <restricted> members.",
+        }
+    }
+    monkeypatch.setattr(
+        connect_added, "t", lambda *a, **kw: real_t(*a, catalog=override, **kw)
+    )
+
+    flow = connect_added.BuildConnection("TCF")
+    text = flow.verify_prompt(5, "en-US")
+
+    total = connect_verify.VERIFY_STEPS - 1
+    assert f"<footer>Step 5 of {total} &amp; &lt;scope&gt; now</footer>" in text
+    assert "<td>Delete &amp; &lt;messages&gt; carefully</td>" in text
+    assert "&amp;amp;" not in text
+    assert "&lt;b&gt;" not in text
+    assert "<b>now</b>" not in text
