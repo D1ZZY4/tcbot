@@ -61,7 +61,11 @@ async def harvest_admin_identities(chat_id: int, admins: list[ChatMember]) -> No
             continue
         coros.append(
             db.users_cache.harvest_user_identity(
-                user.id, user.username, user.first_name, user.last_name
+                user.id,
+                user.username,
+                user.first_name,
+                user.last_name,
+                background=True,
             )
         )
     if not coros:

@@ -11,6 +11,7 @@ optional Prometheus metrics). It never accepts Telegram updates.
 
 from __future__ import annotations
 
+import asyncio
 import socket
 import threading
 from typing import TYPE_CHECKING
@@ -26,7 +27,7 @@ from tcbot.database import scheduler as sched_mod
 from tcbot.utils import circuit_breaker as _cb
 from tcbot.utils.circuit_breaker import CircuitState
 from tcbot.utils.logger import get_logger
-from tcbot.utils.time_and_date import utc_now
+from tcbot.utils.time_and_date import monotonic, utc_now
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -48,6 +49,78 @@ def set_polling_active(*, active: bool) -> None:
     """Record whether the Kurigram polling loop is currently running."""
     global _polling_active
     _polling_active = active
+
+
+# * Last completed live-probe cycle. The Flask thread reads only this
+# * snapshot; the async loop refreshes it off the request path, so a
+# * health poll never queues on the database pool or Telegram. The
+# * sticky is_connected flag alone false-greens during an idle partition:
+# * no traffic means the breakers never trip.
+_probe_lock = threading.Lock()
+_probe_db_ok: bool = False
+_probe_tg_ok: bool = False
+_probe_at: float = float("-inf")
+_PROBE_INTERVAL_S: float = 30.0
+# * Three intervals: one missed cycle plus probe timeouts must not flap
+# * the verdict, but a dead probe loop must not keep it green forever.
+_PROBE_FRESH_S: float = 90.0
+
+
+def _record_probe(*, db_ok: bool, tg_ok: bool) -> None:
+    """Publish one completed probe cycle for the health route to read."""
+    global _probe_at, _probe_db_ok, _probe_tg_ok
+    with _probe_lock:
+        _probe_db_ok = db_ok
+        _probe_tg_ok = tg_ok
+        _probe_at = monotonic()
+
+
+async def _probe_database() -> bool:
+    """Run one database ping; any failure is a soft False for the snapshot."""
+    try:
+        await db_engine.ping()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Health database probe failed: %s", exc)
+        return False
+    return True
+
+
+async def _probe_telegram() -> bool:
+    """Run one authorized-session Telegram ping for the snapshot."""
+    try:
+        return await db_mtproto.ping()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Health Telegram probe failed: %s", exc)
+        return False
+
+
+def _probe_snapshot() -> tuple[bool, bool, bool]:
+    """Return ``(fresh, db_ok, tg_ok)`` for the last completed probe cycle.
+
+    A snapshot older than ``_PROBE_FRESH_S`` is not fresh: the probe loop
+    is dead or stalled, so the verdict falls back to the sticky flags and
+    circuit states instead of trusting (or fearing) stale results.
+    """
+    with _probe_lock:
+        fresh = monotonic() - _probe_at <= _PROBE_FRESH_S
+        return fresh, _probe_db_ok, _probe_tg_ok
+
+
+async def run_health_probe() -> None:
+    """Refresh the live-probe snapshot until cancelled at shutdown.
+
+    Both probes are independent (database statement, authorized-session
+    RPC), so they gather instead of chaining; each converts its own
+    failures to False while cancellation still propagates.
+    """
+    while True:
+        db_ok, tg_ok = await asyncio.gather(_probe_database(), _probe_telegram())
+        _record_probe(db_ok=db_ok, tg_ok=tg_ok)
+        await asyncio.sleep(_PROBE_INTERVAL_S)
 
 
 # ──────────────────── Optional Prometheus metrics ───────────────── #
@@ -122,8 +195,10 @@ def health() -> tuple[str, int, dict[str, str]]:
     """Detailed health status as JSON: every core subsystem field plus timestamp.
 
     Returns HTTP 200 when all core subsystems are ready, 503 when degraded.
-    The database and scheduler state reflect the last-known connection status
-    established during startup; no live pings are issued (those require async).
+    Live database and Telegram pings run off the request path in
+    ``run_health_probe``; this route only reads the latest snapshot (plus
+    the sticky startup flags and circuit states) so a health poll never
+    queues on the pool or the session.
     """
     database_ok = _probe("database", db_engine.is_connected, fallback=False)
     scheduler_ok = _probe("scheduler", sched_mod.is_ready, fallback=False)
@@ -140,6 +215,13 @@ def health() -> tuple[str, int, dict[str, str]]:
     # * is a hard failure. peek_state() reads without transitioning, so an
     # * uptime poll cannot silently move OPEN -> HALF_OPEN.
     if db_state is not CircuitState.CLOSED:
+        database_ok = False
+    # * A fresh probe failure overrides the sticky connected flag: during an
+    # * idle partition no traffic trips the breaker, so only the periodic
+    # * ping can see a dead database. A stale snapshot is ignored (see
+    # * _probe_snapshot) so a wedged probe loop cannot flap the verdict.
+    probe_fresh, probe_db_ok, probe_tg_ok = _probe_snapshot()
+    if probe_fresh and not probe_db_ok:
         database_ok = False
 
     if not cfg.redis_url:
@@ -159,6 +241,8 @@ def health() -> tuple[str, int, dict[str, str]]:
     )
     polling_ok = _polling_active
     mtproto_ok = _probe("mtproto", db_mtproto.is_available, fallback=False)
+    if probe_fresh and not probe_tg_ok:
+        mtproto_ok = False
 
     # * Both circuits must be fully CLOSED for their subsystem to count
     # * healthy: HALF_OPEN (recovery probe pending or timed out) is degraded

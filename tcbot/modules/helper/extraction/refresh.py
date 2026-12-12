@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,7 @@ from pyrogram import Client
 
 from tcbot import database as db
 from tcbot.database.cache import user_mention_cache
+from tcbot.database.engine import try_db_call
 from tcbot.modules.helper.extraction.resolve import GET_CHAT_TIMEOUT
 from tcbot.utils.logger import get_logger
 from tcbot.utils.tasks import TaskTracker
@@ -28,12 +30,33 @@ log = get_logger(__name__)
 # * Overall deadline for the per-group get_chat_member sweep in
 # * _fetch_live_identity: bounds latency on large federations.
 _RESOLVE_SWEEP_TIMEOUT = 15.0
-# * Upper bound for concurrent get_chat_member probes during the sweep.
-# * Matches the fan_out Telegram cap; keeps the burst bounded while cutting
-# * the sequential worst case (one 3 s probe per group) down to roughly one
-# * probe batch. Probes never touch the Telegram circuit breaker: a timeout
-# * here is only an identity miss, not congestion evidence.
+# * Process-wide bound for identity probes (get_users plus sweep members).
+# * Matches the fan_out Telegram cap. One gate for the whole process, not
+# * one per sweep: 20 background refreshes or several inline detail views
+# * must not multiply the ceiling into hundreds of concurrent RPCs. Probes
+# * never touch the Telegram circuit breaker: a timeout here is only an
+# * identity miss, not congestion evidence. The shared MTProto
+# * resolve_user call stays outside the gate: it is one sequential call
+# * per sweep on a separate session path.
 _RESOLVE_SWEEP_CONCURRENCY = 10
+
+# * One probe gate per event loop, following greeting._join_gate: a
+# * semaphore is bound to the loop that first waits on it.
+_probe_gates: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _probe_gate() -> asyncio.Semaphore:
+    """Return the process-wide identity-probe gate for this event loop."""
+    loop = asyncio.get_running_loop()
+    gate = _probe_gates.get(loop)
+    if gate is None:
+        gate = asyncio.Semaphore(_RESOLVE_SWEEP_CONCURRENCY)
+        _probe_gates[loop] = gate
+    return gate
+
+
 # * Maximum age of a cached identity before detail views re-verify it
 # * live. Harvest writes on every observed message keep active users far
 # * below this; it only bites for silent users (banned, lurkers).
@@ -58,11 +81,11 @@ async def _fetch_live_identity(
 
     Tries one bounded MTProto ``get_users`` call, then one shared MTProto
     lookup, then walks the connected groups with ``get_chat_member``
-    (which returns full ``User`` objects even for kicked users). Group probes
-    run concurrently (bounded by
-    ``_RESOLVE_SWEEP_CONCURRENCY``) and the first hit in group order wins;
-    every probe returns the same Telegram user triple, so parallelism only
-    changes latency, not the result. Returns ``None`` when nothing resolves.
+    (which returns full ``User`` objects even for kicked users). Every
+    Bot API probe runs behind the process-wide probe gate
+    (``_probe_gate``), and the first hit in group order wins; every probe
+    returns the same Telegram user triple, so parallelism only changes
+    latency, not the result. Returns ``None`` when nothing resolves.
     The sweep is bounded by ``_RESOLVE_SWEEP_TIMEOUT``.
 
     Honest limitation: enumeration exists (``get_chat_members`` feeds the
@@ -77,9 +100,10 @@ async def _fetch_live_identity(
     # * getChat it still returns a full User for a restricted or silent account.
     # * Kurigram exposes it to bot sessions as get_users.
     try:
-        user = await asyncio.wait_for(
-            bot.get_users(target_id), timeout=GET_CHAT_TIMEOUT
-        )
+        async with _probe_gate():
+            user = await asyncio.wait_for(
+                bot.get_users(target_id), timeout=GET_CHAT_TIMEOUT
+            )
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -100,7 +124,6 @@ async def _fetch_live_identity(
 
     if not fname:
         groups = await db.groups_db.active_groups()
-        sem = asyncio.Semaphore(_RESOLVE_SWEEP_CONCURRENCY)
 
         async def _probe(
             grp: Mapping[str, object],
@@ -110,7 +133,7 @@ async def _fetch_live_identity(
                 return None
             chat_id: int = raw_id
             try:
-                async with sem:
+                async with _probe_gate():
                     member = await asyncio.wait_for(
                         bot.get_chat_member(chat_id, target_id),
                         timeout=GET_CHAT_TIMEOUT,
@@ -134,13 +157,12 @@ async def _fetch_live_identity(
 
         try:
             async with asyncio.timeout(_RESOLVE_SWEEP_TIMEOUT):
-                # * Chunked gather: at most _RESOLVE_SWEEP_CONCURRENCY probe
-                # * coroutines are pending at once. The old gather created
-                # * one coroutine per group eagerly (hundreds pending on a
-                # * large federation) before the semaphore bounded them.
-                # * First hit in group order wins; every probe returns the
-                # * same user triple, so an early exit preserves the result
-                # * while skipping the remaining chunks.
+                # * Chunked gather bounds pending coroutines per sweep, and
+                # * the process-wide probe gate bounds the RPCs themselves
+                # * across concurrent sweeps. First hit in group order
+                # * wins; every probe returns the same user triple, so an
+                # * early exit preserves the result while skipping the
+                # * remaining chunks.
                 for start in range(0, len(groups), _RESOLVE_SWEEP_CONCURRENCY):
                     chunk = groups[start : start + _RESOLVE_SWEEP_CONCURRENCY]
                     results = await asyncio.gather(
@@ -166,7 +188,11 @@ async def _fetch_live_identity(
 
 
 async def sync_user_identity(
-    bot: Client, target_id: int, *, max_age_seconds: float = _SYNC_MAX_AGE_S
+    bot: Client,
+    target_id: int,
+    *,
+    max_age_seconds: float = _SYNC_MAX_AGE_S,
+    background: bool = False,
 ) -> tuple[str, str | None, str | None]:
     """Verify the cached identity against live Telegram and ctx on mismatch.
 
@@ -186,8 +212,19 @@ async def sync_user_identity(
     objects), so missing fields clear stale values via explicit ``""``.
     Callers holding only partial data must keep using ``upsert_user`` with
     ``None`` (unknown, preserve).
+
+    With *background*, the cache read and the persist write go through
+    the best-effort database lane: a saturated lane drops the refresh
+    quietly (the next view retries) instead of queueing against
+    interactive handlers. Inline detail-view callers keep the normal
+    admission path.
     """
-    cached = await db.users_cache.get_user(target_id)
+    if background:
+        acquired, cached = await try_db_call(lambda: db.users_cache.get_user(target_id))
+        if not acquired:
+            return "", None, None
+    else:
+        cached = await db.users_cache.get_user(target_id)
     if cached and cached.get("erased_at") is not None:
         # * Erasure is permanent. A detail view must not fetch the account's
         # * live name and mirror it back into the mention cache: the database
@@ -229,12 +266,25 @@ async def sync_user_identity(
     fname, uname, lname = live
     refused = False
     try:
-        refused = not await db.users_cache.upsert_user(
-            target_id,
-            uname if uname is not None else "",
-            fname,
-            lname if lname is not None else "",
-        )
+        if background:
+            acquired, written = await try_db_call(
+                lambda: db.users_cache.upsert_user(
+                    target_id,
+                    uname if uname is not None else "",
+                    fname,
+                    lname if lname is not None else "",
+                )
+            )
+            # * A lane drop counts as refused here: nothing persisted, so
+            # * the caller keeps the cached values and publishes nothing.
+            refused = acquired is False or not written
+        else:
+            refused = not await db.users_cache.upsert_user(
+                target_id,
+                uname if uname is not None else "",
+                fname,
+                lname if lname is not None else "",
+            )
     except Exception as exc:
         log.debug("users_cache upsert after sync failed for %d: %s", target_id, exc)
     if not refused and user_mention_cache.revision() == revision:
@@ -293,7 +343,7 @@ async def resolve_live_identity(
 async def _refresh_identity(bot: Client, target_id: int) -> None:
     """Run :func:`sync_user_identity` and swallow failures at debug level."""
     try:
-        await sync_user_identity(bot, target_id)
+        await sync_user_identity(bot, target_id, background=True)
     except asyncio.CancelledError:
         raise
     except Exception as exc:

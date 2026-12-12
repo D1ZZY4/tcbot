@@ -74,6 +74,28 @@ def _db_gate() -> asyncio.Semaphore:
     return gate
 
 
+# * Best-effort lane for background database work (identity harvests and
+# * refreshes), one semaphore per loop like the admission gate. Sized at a
+# * fifth of the pool budget (2 at the default 5+5), so background writes
+# * keep making progress without ever holding more than a fifth of the
+# * interactive gate. Lock order is always lane, then admission gate, then
+# * pool connection, and interactive paths never take the lane, so no
+# * inverse order exists.
+_background_lanes: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _background_lane() -> asyncio.Semaphore:
+    """Return the background-work lane for this event loop."""
+    loop = asyncio.get_running_loop()
+    lane = _background_lanes.get(loop)
+    if lane is None:
+        lane = asyncio.Semaphore(max(1, (cfg.db_pool_size + cfg.db_max_overflow) // 5))
+        _background_lanes[loop] = lane
+    return lane
+
+
 # * One connect at a time per loop, for the same loop-binding reason as the
 # * gate above. A second concurrent connect() used to publish a second
 # * engine over the first, leaking its pool and disposing the wrong engine
@@ -152,6 +174,17 @@ def engine() -> AsyncEngine:
 def is_connected() -> bool:
     """Return True once a connection has been established via connect()."""
     return _engine is not None
+
+
+async def ping() -> None:
+    """Verify the database answers one trivial statement through db_call.
+
+    Routed through the admission gate and breaker like every other
+    operation: an open circuit rejects before contact, and a half-open
+    circuit lets this probe become the recovery probe. The 5-second
+    budget keeps a health cycle far inside the probe interval.
+    """
+    await db_call(_ping, timeout=5.0)
 
 
 @contextlib.asynccontextmanager
@@ -354,6 +387,41 @@ async def db_call[T](
     finally:
         _db_call_depth.reset(token)
         gate.release()
+
+
+async def try_db_call[T](
+    op: Callable[[], Awaitable[T]],
+    *,
+    lane_timeout_s: float = 0.25,
+    timeout: float | None = _DB_CALL_TIMEOUT_S,
+) -> tuple[bool, T | None]:
+    """Run one operation through the background lane when a slot is free.
+
+    Returns ``(True, value)`` on completion. When no lane slot frees up
+    within *lane_timeout_s* the work is dropped as ``(False, None)``
+    without touching the circuit breaker: the caller is background work
+    whose next trigger (next message, next view) retries naturally, and
+    a lane drop must never read as a database failure. The lane is
+    acquired before ``db_call`` and released when it returns, so the
+    global order stays lane, admission gate, pool.
+
+    Callers must spawn at depth zero: inside another ``db_call``
+    operation the lane is skipped (mirroring the admission bypass), so a
+    future caller spawned from within an operation never lane-queues
+    behind its own parent. Cancellation propagates; the lane slot is
+    released either way.
+    """
+    if _db_call_depth.get() > 0:
+        return True, await db_call(op, timeout=timeout)
+    lane = _background_lane()
+    try:
+        await asyncio.wait_for(lane.acquire(), timeout=lane_timeout_s)
+    except TimeoutError:
+        return False, None
+    try:
+        return True, await db_call(op, timeout=timeout)
+    finally:
+        lane.release()
 
 
 async def run_transaction[T](

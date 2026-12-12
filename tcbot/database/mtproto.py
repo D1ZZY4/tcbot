@@ -689,6 +689,37 @@ def is_available() -> bool:
     return not _auth_dead and c is not None and bool(c.is_connected)
 
 
+async def ping() -> bool:
+    """Prove an authorized MTProto round trip for health probes.
+
+    ``updates.GetState`` is an authorized-session RPC the library itself
+    invokes at client start, so a completed call proves more than
+    transport: a revoked session cannot answer it. Returns False without
+    invoking when parked or disconnected. Fatal auth outcomes park
+    through the same seam as lookups; other failures are a soft False
+    for the caller's freshness snapshot. Cancellation propagates.
+    """
+    c: Client | None = _client
+    if _auth_dead or c is None or not c.is_connected:
+        return False
+    try:
+        # * Direct submodule import: the functions package does not export
+        # * the updates namespace, and the raw layer is a heavy extra that
+        # * should only load on first use.
+        from pyrogram.raw.functions.updates.get_state import (  # noqa: PLC0415
+            GetState,
+        )
+
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            await c.invoke(GetState(), retries=1)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        await note_auth_failure(exc)
+        return False
+    return True
+
+
 def is_auth_key_duplicated(exc: BaseException) -> bool:
     """Check whether *exc* is Telegram's 406 AUTH_KEY_DUPLICATED."""
     return _taxonomy_is_auth_key_duplicated(exc)

@@ -79,8 +79,14 @@ def test_harvest_stops_at_timeslice_budget(
     harvested: list[int] = []
 
     async def _harvest(
-        uid: int, _uname: str | None, _fname: str, _lname: str | None = None
+        uid: int,
+        _uname: str | None,
+        _fname: str,
+        _lname: str | None = None,
+        *,
+        background: bool = False,
     ) -> bool:
+        assert background is True
         harvested.append(uid)
         return True
 

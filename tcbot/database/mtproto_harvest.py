@@ -163,7 +163,7 @@ async def harvest_group_members_result(
     ) -> bool:
         """Write the identity and its group membership in one batch item."""
         harvested = await users_cache.harvest_user_identity(
-            user_id, username, first_name, last_name
+            user_id, username, first_name, last_name, background=True
         )
         try:
             await users_cache.touch_chat_member(group_id, user_id)

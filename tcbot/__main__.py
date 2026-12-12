@@ -24,7 +24,7 @@ from pyrogram.types import CallbackQuery, ChatJoinRequest, ChatMemberUpdated, Me
 
 from tcbot import cfg
 from tcbot import database as db
-from tcbot.alive import set_polling_active, start_keepalive
+from tcbot.alive import run_health_probe, set_polling_active, start_keepalive
 from tcbot.database import mtproto as mtproto_mod
 from tcbot.database import pg_cron, redis_client
 from tcbot.database import scheduler as sched_mod
@@ -117,6 +117,7 @@ _PRIMARY_LOOKUP_RETRY_DELAY_S: float = 2.0
 _member_cache_tasks = TaskTracker("member cache")
 _startup_tasks = TaskTracker("startup warm-up")
 _asyncio_report_tasks = TaskTracker("async error reports")
+_health_probe_tasks = TaskTracker("health probe")
 _member_cache_drops: int = 0
 
 
@@ -137,6 +138,10 @@ async def _cache_identity(client: Client, user: object) -> None:
                 getattr(user, "username", None),
                 str(getattr(user, "first_name", "") or ""),
                 getattr(user, "last_name", None),
+                # * Per-update harvest is background work: lane-bound so a
+                # * burst of new names cannot queue against interactive
+                # * handlers at the admission gate.
+                background=True,
             )
         except asyncio.CancelledError:
             raise
@@ -554,6 +559,9 @@ async def _shutdown_speedtest() -> None:
     from tcbot.modules import netspeed  # noqa: PLC0415
 
     await netspeed.shutdown_speedtest()
+async def _drain_health_probe() -> None:
+    """Stop the /health probe loop before the clients it pings go away."""
+    await _health_probe_tasks.drain(timeout=0.5)
 
 
 async def _shutdown_step(
@@ -592,6 +600,10 @@ async def _shutdown_subsystems() -> None:
         # * Stop producing scheduled work before the client disconnects; a
         # * tick that starts after the client stops only burns retry attempts.
         ("scheduler", sched_mod.stop),
+        # * Stop pinging before the drains below: the probe loop is
+        # * infinite, so drain it with a short budget and let the tracker
+        # * cancel the sleeping loop instead of waiting out its interval.
+        ("health probe", _drain_health_probe),
         # * Telegram-dependent drains run while the client is still
         # * connected: error reports, identity refreshes, harvests, and
         # * pending deliveries all send through it.
@@ -642,6 +654,10 @@ async def _run_polling() -> None:
             notification_job=run_review_cards,
         )
         _startup_tasks.spawn(_warm_hot_caches())
+        # * Refresh the /health live-probe snapshot off the request path:
+        # * the Flask thread only reads it, so health polls never queue on
+        # * the database pool or the MTProto session.
+        _health_probe_tasks.spawn(run_health_probe())
         # * A dropped connection after init would otherwise skip idle(),
         # * return normally and exit 0 while receiving no updates. A
         # * supervisor that restarts on failure would leave the bot down.

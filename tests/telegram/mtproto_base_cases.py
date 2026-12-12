@@ -16,6 +16,7 @@ from pyrogram.errors import FloodWait, SessionRevoked
 
 from tcbot import database as db
 from tcbot.database import mtproto, mtproto_harvest
+from tcbot.modules.helper.extraction import refresh as refresh_mod
 from tcbot.modules.helper.extraction.refresh import _fetch_live_identity
 
 
@@ -428,6 +429,66 @@ def test_fetch_live_identity_prefers_mtproto_over_sweep(
     )
 
 
+def test_concurrent_sweeps_share_one_probe_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Twenty sweeps must not exceed the process-wide probe bound.
+
+    Peak concurrency is measured on the fake bot itself, synchronized on
+    events rather than sleeps: the probes block until the test observes
+    the gate full, then releases them all.
+    """
+    release = asyncio.Event()
+    state = {"active": 0, "peak": 0}
+
+    class _MeteredBot:
+        async def get_users(self, _target_id: int) -> object:
+            raise RuntimeError("no bot-api user")
+
+        async def get_chat_member(self, _chat_id: int, _target_id: int) -> object:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+            try:
+                await release.wait()
+            finally:
+                state["active"] -= 1
+            user = SimpleNamespace(
+                first_name="Target", username="t", last_name=None, is_bot=False
+            )
+            return SimpleNamespace(user=user)
+
+    async def _no_mtproto(_user_id: int) -> None:
+        return None
+
+    async def _groups() -> list[dict[str, object]]:
+        return [{"chat_id": -1000 - index} for index in range(30)]
+
+    monkeypatch.setattr(db.mtproto, "resolve_user", _no_mtproto)
+    monkeypatch.setattr(db.groups_db, "active_groups", _groups)
+
+    async def _scenario() -> list[object]:
+        async def _run_all() -> list[object]:
+            return await asyncio.gather(
+                *(
+                    _fetch_live_identity(_MeteredBot(), 1000 + index)  # type: ignore[arg-type]
+                    for index in range(20)
+                )
+            )
+
+        task = asyncio.create_task(_run_all())
+        for _ in range(1000):
+            if state["active"] >= refresh_mod._RESOLVE_SWEEP_CONCURRENCY:
+                break
+            await asyncio.sleep(0)
+        release.set()
+        return await asyncio.wait_for(task, timeout=10)
+
+    results = asyncio.run(_scenario())
+
+    assert state["peak"] == refresh_mod._RESOLVE_SWEEP_CONCURRENCY
+    assert results == [("Target", "t", None)] * 20
+
+
 class _FakeMember:
     def __init__(
         self,
@@ -463,8 +524,14 @@ def test_harvest_group_members_caches_humans(
     harvested: list[tuple[int, str | None, str, str | None]] = []
 
     async def _harvest(
-        uid: int, uname: str | None, fname: str, lname: str | None = None
+        uid: int,
+        uname: str | None,
+        fname: str,
+        lname: str | None = None,
+        *,
+        background: bool = False,
     ) -> bool:
+        assert background is True
         harvested.append((uid, uname, fname, lname))
         return True
 
@@ -487,8 +554,14 @@ def test_harvest_group_members_stops_early_on_flood(
     harvested: list[int] = []
 
     async def _harvest(
-        uid: int, uname: str | None, fname: str, lname: str | None = None
+        uid: int,
+        uname: str | None,
+        fname: str,
+        lname: str | None = None,
+        *,
+        background: bool = False,
     ) -> bool:
+        assert background is True
         harvested.append(uid)
         return True
 
@@ -509,8 +582,14 @@ def test_harvest_resumes_at_the_stored_offset(
     saved: list[tuple[int, bool]] = []
 
     async def _harvest(
-        uid: int, uname: str | None, fname: str, lname: str | None = None
+        uid: int,
+        uname: str | None,
+        fname: str,
+        lname: str | None = None,
+        *,
+        background: bool = False,
     ) -> bool:
+        assert background is True
         harvested.append(uid)
         return True
 

@@ -23,6 +23,7 @@ from tcbot.database.engine import (
     fetch_one,
     fetch_value,
     run,
+    try_db_call,
 )
 from tcbot.utils.time_and_date import utc_now
 
@@ -640,6 +641,8 @@ async def upsert_user_if_changed(
     username: str | None,
     first_name: str,
     last_name: str | None = None,
+    *,
+    background: bool = False,
 ) -> bool:
     """Write user profile to DB only when identity data has changed since last cache entry.
 
@@ -660,6 +663,9 @@ async def upsert_user_if_changed(
     ordinary member with an empty cache entry and one write per message.
 
     Returns True when a DB write was performed, False when skipped.
+    With *background*, the write goes through the best-effort database
+    lane: when the lane is saturated the write is dropped (reported as
+    skipped) instead of queueing against interactive traffic.
     """
     cached = await user_mention_cache.peek(user_id)
     placeholder = is_placeholder_name(first_name)
@@ -675,6 +681,11 @@ async def upsert_user_if_changed(
             placeholder or c_first == first_name
         ):
             return False
+    if background:
+        acquired, written = await try_db_call(
+            lambda: upsert_user(user_id, username, first_name, last_name)
+        )
+        return bool(written) if acquired else False
     return await upsert_user(user_id, username, first_name, last_name)
 
 
@@ -726,6 +737,8 @@ async def harvest_user_identity(
     username: str | None,
     first_name: str,
     last_name: str | None = None,
+    *,
+    background: bool = False,
 ) -> bool:
     """Persist a full identity snapshot taken from a live Telegram User object.
 
@@ -741,6 +754,7 @@ async def harvest_user_identity(
         username if username is not None else "",
         first_name,
         last_name if last_name is not None else "",
+        background=background,
     )
 
 
