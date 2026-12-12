@@ -31,6 +31,20 @@ def _is_private_chat(chat: object) -> bool:
     return getattr(kind, "value", kind) == "private"
 
 
+def _username_matches(chat: object, username: str) -> bool:
+    """Return True when a resolved chat still carries the typed username.
+
+    Kurigram can answer ``get_chat("@name")`` from its peer storage without
+    a live username resolve. A reassigned name then returns the previous
+    holder, whose current username no longer equals the typed token (or is
+    gone entirely). Treating that hit as a miss keeps a stale mapping from
+    targeting the wrong person; the caller falls through to the live
+    MTProto exact resolve instead.
+    """
+    current = getattr(chat, "username", None)
+    return bool(current) and current.casefold() == username.casefold()
+
+
 # * A Telegram user ID is a positive decimal integer. Groups and channels
 # * carry negative IDs (or resolve through a chat lookup), so a token that
 # * does not name a positive integer is not a user target.
@@ -374,13 +388,20 @@ async def _args_target(
     # * Priority 2b: @username lookup
     if bot and arg:
         chat = await _safe_get_chat(bot, f"@{arg}")
-        if chat is not None:
+        if chat is not None and _username_matches(chat, arg):
             if not _is_private_chat(chat):
                 return None
             uid = chat.id
             if uid is None:
                 return None
             return uid, await _best_name(uid, chat.first_name)
+        if chat is not None:
+            # * The peer-storage hit names a previous holder (or a dropped
+            # * name); only the live exact resolve below may decide.
+            log.debug(
+                "get_chat(@%s) returned a different username; treating it as a miss",
+                arg,
+            )
         # * Client API username lookups miss some existing accounts; one MTProto
         # * exact-username resolve before giving up (deterministic, no fuzzy).
         hit = await db.mtproto.resolve_username(arg)
@@ -481,7 +502,7 @@ async def _entity_target(
                 ):
                     continue
                 chat = await _safe_get_chat(bot, f"@{uname}")
-                if chat is not None:
+                if chat is not None and _username_matches(chat, uname):
                     if not _is_private_chat(chat):
                         continue
                     uid = chat.id
