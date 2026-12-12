@@ -104,7 +104,11 @@ def external_fixture_groups(fixturenames: object) -> tuple[str, ...]:
         return ()
     names = set(fixturenames)
     groups: list[str] = []
-    if "postgres_db" in names or "postgres_url" in names:
+    if (
+        "postgres_db" in names
+        or "postgres_url" in names
+        or "clean_postgres_db" in names
+    ):
         groups.append("postgres")
     if "redis_server" in names:
         groups.append("redis")

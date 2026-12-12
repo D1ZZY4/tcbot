@@ -136,8 +136,9 @@ uv run python -c "import tcbot"
 uv run pytest tests/ -q -m "not postgres and not redis"
 ```
 
-CI additionally runs the serial postgres group and the observability-extra
-smoke job, which are deliberately not local gates. Dependabot manages only
+CI additionally runs the serial postgres group (an optional local follow-up
+against a disposable database; see Validation in `CONTRIBUTING.md`) and the
+observability-extra smoke job, which is CI-only. Dependabot manages only
 the `github-actions` ecosystem; the weekly dependency-update workflow is
 the single authoritative uv lockfile producer.
 

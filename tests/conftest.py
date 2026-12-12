@@ -5,8 +5,9 @@
 """Shared pytest fixtures: mirror production logging startup for every test session."""
 
 # ruff: noqa: E402
-# * Imports below the dummy-env block run after it by design: tcbot loads
-# * its config at import time, so the dummy values must be in place first.
+# * Imports below the dummy-env block run after it by design: cfg resolves
+# * lazily, but some submodules read it at import time (prefixes), so the
+# * dummy values must be in place before the first submodule import.
 
 from __future__ import annotations
 
@@ -86,6 +87,7 @@ from tests.postgres_support import (
     drop_test_schema,
     external_fixture_groups,
     require_test_database,
+    reset_community,
     reset_postgres_circuit,
     use_test_engine,
 )
@@ -561,3 +563,17 @@ async def postgres_db(postgres_url: str) -> AsyncIterator[str]:
     reset_postgres_circuit()
     async with use_test_engine(postgres_url):
         yield postgres_url
+
+
+@pytest.fixture
+async def clean_postgres_db(postgres_db: str) -> AsyncIterator[str]:
+    """Start each test from an empty, reseeded community.
+
+    The shared replacement for the per-file reset wrappers: seed-only
+    fixtures depend on this instead of repeating the reset/yield/reset
+    shape. The final reset still runs after the dependent fixture
+    tears down, so seeds never leak into the next test.
+    """
+    await reset_community()
+    yield postgres_db
+    await reset_community()

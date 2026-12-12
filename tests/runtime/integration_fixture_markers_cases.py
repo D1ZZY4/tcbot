@@ -12,6 +12,7 @@ from tests.postgres_support import external_fixture_groups
 def test_integration_fixtures_get_their_markers() -> None:
     """The Redis fixture must be auto-marked like the shared database fixture."""
     assert external_fixture_groups(["postgres_db"]) == ("postgres",)
+    assert external_fixture_groups(["clean_postgres_db"]) == ("postgres",)
     assert external_fixture_groups(["redis_server"]) == ("redis",)
     assert external_fixture_groups(["postgres_url", "redis_server"]) == (
         "postgres",

@@ -26,3 +26,15 @@ Run the service-free suite with:
 ```bash
 uv run pytest tests/ -q -m "not postgres and not redis" -n auto
 ```
+
+With a disposable PostgreSQL server reachable, run the database-backed
+group serially as a follow-up:
+
+```bash
+TCBOT_TEST_DATABASE_URL=<disposable-postgres-url> uv run pytest tests/ -q -m postgres
+```
+
+Never add `-n auto` to this command: only one xdist worker owns the
+`test` schema (`postgres_support.owns_test_schema`), so every other
+worker skips its PostgreSQL tests and the run reports a false pass.
+Run one such invocation at a time against a given test database.

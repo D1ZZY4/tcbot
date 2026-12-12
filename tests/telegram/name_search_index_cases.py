@@ -13,7 +13,7 @@ makes the prefix a range scan.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from sqlalchemy import func, text
@@ -25,12 +25,8 @@ from tests.postgres_support import (
     compile_sql,
     identity_db_call,
     literal_sql,
-    reset_community,
     stmt_params,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
 
 # * The two indexes that serve the prefix search.
 _NAME_INDEXES: tuple[str, ...] = (
@@ -63,14 +59,6 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     monkeypatch.setattr(users_cache, "run", rec.run)
     monkeypatch.setattr(users_cache, "fetch_all", rec.fetch_all)
     return rec
-
-
-@pytest.fixture
-async def postgres_members(postgres_db: str) -> AsyncIterator[None]:
-    """Point the member cache at the test database with an empty table."""
-    await reset_community()
-    yield
-    await reset_community()
 
 
 # ─────────────────────────── Query shape ─────────────────────────── #
@@ -166,7 +154,7 @@ def test_the_declared_indexes_use_the_pattern_opclass() -> None:
 
 
 async def test_the_search_matches_the_username_expression(
-    postgres_members: None,
+    clean_postgres_db: str,
 ) -> None:
     """A username prefix is found through the lowercase expression."""
     await users_cache.upsert_user(8, "Bobby", "Bob")
@@ -177,7 +165,7 @@ async def test_the_search_matches_the_username_expression(
 
 
 async def test_the_search_matches_the_first_name_expression(
-    postgres_members: None,
+    clean_postgres_db: str,
 ) -> None:
     """A first name prefix is found through the lowercase expression."""
     await users_cache.upsert_user(7, "Alice_1", "Alice")
@@ -188,7 +176,7 @@ async def test_the_search_matches_the_first_name_expression(
 
 
 async def test_the_search_does_not_match_a_substring(
-    postgres_members: None,
+    clean_postgres_db: str,
 ) -> None:
     """A name that only contains the needle is not a match."""
     await users_cache.upsert_user(7, "x_alice", "Bob")
@@ -198,7 +186,7 @@ async def test_the_search_does_not_match_a_substring(
     assert found == []
 
 
-async def test_the_search_is_served_by_the_index(postgres_members: None) -> None:
+async def test_the_search_is_served_by_the_index(clean_postgres_db: str) -> None:
     """The prefix query runs on the index, not on a sequential scan."""
     rows = [
         {
@@ -228,7 +216,7 @@ async def test_the_search_is_served_by_the_index(postgres_members: None) -> None
 
 
 async def test_the_live_index_carries_the_pattern_opclass(
-    postgres_members: None,
+    clean_postgres_db: str,
 ) -> None:
     """The running database serves the prefix search from the pattern index."""
     rows = await engine_module.fetch_all(
@@ -245,7 +233,7 @@ async def test_the_live_index_carries_the_pattern_opclass(
 
 
 async def test_the_partial_write_keeps_the_stored_username(
-    postgres_members: None,
+    clean_postgres_db: str,
 ) -> None:
     """A partial write leaves the stored username alone."""
     await users_cache.upsert_user(9, "Carol", "Carol")

@@ -181,6 +181,19 @@ shared `test` schema and disposable `tcbot_*` scratch schemas with
 disposable services and runs the PostgreSQL group in a serial step before the
 parallel suite.
 
+To also run the database-backed group locally, point
+`TCBOT_TEST_DATABASE_URL` at a disposable PostgreSQL server and run
+the group serially (no `-n auto`):
+
+```bash
+uv run pytest tests/ -q -m postgres
+```
+
+Serial is required, not a preference: only one xdist worker owns the
+`test` schema, so a parallel run silently skips most PostgreSQL tests
+on the other workers and reports a false pass. It is a follow-up, not
+a required local gate; CI runs it on every push and pull request.
+
 > [!WARNING]
 > Run one pytest invocation at a time against a given test database. The
 > PostgreSQL tests rebuild and empty one shared `test` schema, so two
