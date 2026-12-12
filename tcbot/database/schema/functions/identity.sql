@@ -213,10 +213,13 @@ BEGIN
 
     -- * Pending delivery follows the group. A still-untouched pending
     -- * target whose run already targets the new chat is dropped instead
-    -- * of colliding with it; retryable failed targets keep their attempt
-    -- * history and move even when the run also covers the new chat is
-    -- * impossible, so a conflict there simply leaves the row stranded on
-    -- * the retired chat, which the claim never selects.
+    -- * of colliding with it. A retryable failed duplicate stays stranded
+    -- * on the retired chat: its attempts are append-only history that
+    -- * cannot move to the survivor, and updating the row in place would
+    -- * collide with the survivor on (run_id, chat_id) and abort the whole
+    -- * repoint. The claim only selects active chats, so the stranded row
+    -- * is never delivered; it stays counted as failed history while the
+    -- * survivor delivers under the new chat id.
     DELETE FROM %SCHEMA%.moderation_enforcement_targets AS t
      WHERE t.chat_id = p_old_chat_id
        AND t.status = 'pending'
@@ -226,11 +229,15 @@ BEGIN
             WHERE n.run_id = t.run_id AND n.chat_id = p_new_chat_id
        );
 
-    UPDATE %SCHEMA%.moderation_enforcement_targets
+    UPDATE %SCHEMA%.moderation_enforcement_targets AS t
        SET chat_id = p_new_chat_id
-     WHERE chat_id = p_old_chat_id
-       AND (status = 'pending'
-            OR (status = 'failed' AND next_retry_at IS NOT NULL));
+     WHERE t.chat_id = p_old_chat_id
+       AND (t.status = 'pending'
+            OR (t.status = 'failed' AND t.next_retry_at IS NOT NULL))
+       AND NOT EXISTS (
+           SELECT 1 FROM %SCHEMA%.moderation_enforcement_targets AS n
+            WHERE n.run_id = t.run_id AND n.chat_id = p_new_chat_id
+       );
     GET DIAGNOSTICS v_targets = ROW_COUNT;
 
     UPDATE %SCHEMA%.moderation_notification_tasks

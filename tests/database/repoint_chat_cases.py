@@ -11,13 +11,22 @@ a supergroup keeps its history under the new chat id.
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 
 import pytest
 
 from tcbot.database import engine as engine_module
 from tcbot.database import groups_db
-from tcbot.database.base import chat_settings, connected_chats, moderation_actions
+from tcbot.database.base import (
+    chat_settings,
+    connected_chats,
+    moderation_actions,
+    moderation_enforcement_attempts,
+    moderation_enforcement_runs,
+    moderation_enforcement_targets,
+)
+from tcbot.utils.time_and_date import utc_now
 from tests.postgres_support import (
     identity_db_call,
     literal_sql,
@@ -327,4 +336,93 @@ async def test_the_group_repoint_caches_the_surviving_connection_state(
 
     assert await groups_db.is_connected(20) is False
     assert await groups_db.is_connected(20, fresh=True) is False
+    await reset_community()
+
+
+@pytest.mark.postgres
+async def test_the_group_repoint_folds_a_failed_duplicate_target(
+    postgres_db: str,
+) -> None:
+    """A retryable failed duplicate stays stranded instead of aborting.
+
+    The run already has a pending target for the new chat, so updating the
+    failed target on the retired chat in place would collide on
+    (run_id, chat_id) and abort the whole repoint. The duplicate stays as
+    failed history on the retired chat while the survivor delivers.
+    """
+    await reset_community()
+    await seed_users(1, 2)
+    await seed_chats(10, 20)
+    action_id = await seed_action(
+        "mute", 2, actor_user_id=1, chat_id=None, origin_chat_id=10
+    )
+    run_rows = await engine_module.run_returning(
+        moderation_enforcement_runs.insert()
+        .values(
+            action_id=action_id,
+            operation="apply",
+            idempotency_key="test-repoint-duplicate-run",
+            requested_by_user_id=1,
+        )
+        .returning(moderation_enforcement_runs.c.id)
+    )
+    run_id = int(run_rows[0]["id"])
+    retry_at = utc_now() + timedelta(minutes=5)
+    # * Targets must be born pending; walk the guarded transitions instead
+    # * of inserting a failed row directly.
+    old_rows = await engine_module.run_returning(
+        moderation_enforcement_targets.insert()
+        .values(run_id=run_id, chat_id=10)
+        .returning(moderation_enforcement_targets.c.id)
+    )
+    old_target_id = int(old_rows[0]["id"])
+    await engine_module.run(
+        moderation_enforcement_targets.update()
+        .where(moderation_enforcement_targets.c.id == old_target_id)
+        .values(status="in_progress")
+    )
+    await engine_module.run(
+        moderation_enforcement_attempts.insert().values(
+            target_id=old_target_id,
+            attempt_number=1,
+            outcome="failed",
+            error_kind="transient",
+        )
+    )
+    await engine_module.run(
+        moderation_enforcement_targets.update()
+        .where(moderation_enforcement_targets.c.id == old_target_id)
+        .values(
+            status="failed",
+            next_retry_at=retry_at,
+            last_error_kind="transient",
+        )
+    )
+    new_rows = await engine_module.run_returning(
+        moderation_enforcement_targets.insert()
+        .values(run_id=run_id, chat_id=20, status="pending", attempt_count=0)
+        .returning(moderation_enforcement_targets.c.id)
+    )
+    survivor_id = int(new_rows[0]["id"])
+
+    result = await groups_db.migrate_group(10, 20)
+
+    assert result is True
+    targets = await engine_module.fetch_all(
+        moderation_enforcement_targets.select().where(
+            moderation_enforcement_targets.c.run_id == run_id
+        )
+    )
+    # * The failed duplicate stays stranded on the retired chat as failed
+    # * history (its attempts are append-only); the survivor is the row
+    # * that delivers under the new chat id.
+    assert len(targets) == 2
+    by_chat = {int(t["chat_id"]): t for t in targets}
+    assert int(by_chat[10]["id"]) == old_target_id
+    assert by_chat[10]["status"] == "failed"
+    assert int(by_chat[20]["id"]) == survivor_id
+    assert by_chat[20]["status"] == "pending"
+    attempts = await engine_module.fetch_all(moderation_enforcement_attempts.select())
+    assert len(attempts) == 1
+    assert int(attempts[0]["target_id"]) == old_target_id
     await reset_community()
