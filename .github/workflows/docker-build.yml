@@ -45,8 +45,13 @@ jobs:
 
       - name: Verify image contents and user
         run: |
-          docker run --rm --entrypoint /app/.venv/bin/python tcbot:ci -c "import tcbot, hiredis, greenlet, prometheus_client; print('image imports OK')"
-          docker image inspect tcbot:ci --format '{{.Config.User}}'
+          docker run --rm --entrypoint /app/.venv/bin/python tcbot:ci -c "import tcbot, hiredis, greenlet, prometheus_client, sentry_sdk; print('image imports OK')"
+          image_user="$(docker image inspect tcbot:ci --format '{{.Config.User}}')"
+          if [ "$image_user" != "tcbot" ] && [ "$image_user" != "10001" ]; then
+            echo "Unexpected image user: $image_user" >&2
+            exit 1
+          fi
+          echo "image user OK: $image_user"
 
       - name: Validate Compose configuration
         env:
