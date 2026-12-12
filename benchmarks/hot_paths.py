@@ -168,10 +168,11 @@ def async_cases() -> list[AsyncCase]:
             return 1
 
         async def _burst() -> list[object]:
-            return await asyncio.gather(
+            first, second = await asyncio.gather(
                 gather_bounded([_hold() for _ in range(10)]),
                 gather_bounded([_hold() for _ in range(10)]),
             )
+            return [*first, *second]
 
         burst: asyncio.Task[list[object]] | None = asyncio.create_task(_burst())
         try:
@@ -237,6 +238,7 @@ def async_cases() -> list[AsyncCase]:
             asyncio.create_task(try_db_call(_hold, lane_timeout_s=5.0))
             for _ in range(lane_size)
         ]
+        droppers: list[asyncio.Task[tuple[bool, int | None]]] = []
         try:
             await all_admitted.wait()
             # * Ten more background calls queue on the lane and drop at
@@ -267,6 +269,9 @@ def async_cases() -> list[AsyncCase]:
         return await cache.get_or_fetch(f"miss-{next(keys)}", _fetch_value)
 
     async def _cache_stampede() -> int:
+        stampede_cache: TwoLevelCache[int] = TwoLevelCache(
+            memory_ttl=60.0, redis_ttl=90.0, redis_prefix="bench-stampede"
+        )
         fetch_calls = 0
 
         async def _fetch() -> int:
@@ -276,7 +281,7 @@ def async_cases() -> list[AsyncCase]:
 
         key = f"stampede-{next(keys)}"
         results = await asyncio.gather(
-            *[cache.get_or_fetch(key, _fetch) for _ in range(20)]
+            *[stampede_cache.get_or_fetch(key, _fetch) for _ in range(20)]
         )
         # * Single flight: one fetch populates the cache for every waiter.
         assert fetch_calls == 1
