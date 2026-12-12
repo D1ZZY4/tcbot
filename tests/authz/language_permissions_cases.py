@@ -50,6 +50,23 @@ def _bypass_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ratelimit, "_is_exempt", _exempt)
 
 
+def test_language_menu_in_group_only_acks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The personal start-menu panel must not render in a group chat."""
+    edited: list[Any] = []
+
+    async def _edit(*args: Any, **kwargs: Any) -> None:
+        edited.append((args, kwargs))
+
+    monkeypatch.setattr(language, "safe_edit_cb", _edit)
+
+    update = _update("language_menu")
+    asyncio.run(language.on_language_menu(update, SimpleNamespace(bot=object())))
+
+    assert edited == []
+    assert len(update.callback_query.answers) == 1
+    assert update.callback_query.answers[0][1].get("show_alert") is not True
+
+
 def test_group_list_requires_manage_permission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

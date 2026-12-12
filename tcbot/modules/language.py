@@ -180,6 +180,11 @@ async def on_language_menu(ctx: Ctx) -> None:
             await answer_ack(q)
         return
     await answer_ack(q)
+    # * The start-menu entry is personal; in a group it must not render the
+    # * user panel (dead buttons, group locale shown as the tapper's own).
+    # * The save path rejects the same scope mismatch, so ack-only is safe.
+    if _chat_scope(chat.type) != "user":
+        return
     locale = await effective_locale(chat.type, user.id, chat_id_of(chat))
     await safe_edit_cb(
         q,
