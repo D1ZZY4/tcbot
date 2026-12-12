@@ -83,14 +83,26 @@ def _stored_callable_references(job_state: bytes) -> tuple[str, ...]:
 
     Only ``tcbot.*`` callables are considered: the scheduler persists nothing
     else, and restricting the match keeps an unrelated colon-shaped string in
-    the row from being read as a callable reference. An unreadable payload
-    yields no references, which leaves the row to the library and to the
-    known-schedule sweep instead of guessing it is stale.
+    the row from being read as a callable reference. String and bytes
+    payloads are both read, so an alternate pickle encoding of the same
+    reference cannot hide it from the purge. An unreadable payload yields no
+    references.
     """
     references: list[str] = []
     try:
         for opcode, argument, _position in pickletools.genops(job_state):
-            if opcode.name not in ("SHORT_BINUNICODE", "BINUNICODE", "UNICODE"):
+            if opcode.name in ("SHORT_BINBYTES", "BINBYTES", "BINBYTES8"):
+                if not isinstance(argument, bytes):
+                    continue
+                argument = argument.decode("utf-8", "ignore")
+            if opcode.name not in (
+                "SHORT_BINUNICODE",
+                "BINUNICODE",
+                "UNICODE",
+                "SHORT_BINBYTES",
+                "BINBYTES",
+                "BINBYTES8",
+            ):
                 continue
             if not isinstance(argument, str) or ":" not in argument:
                 continue
@@ -136,7 +148,12 @@ def _purge_unusable_jobs(store: SQLAlchemyJobStore) -> None:
     The cleanup runs on the job-store worker thread before the scheduler reads
     the table, so a row whose module moved or whose function was renamed can
     neither fail the load nor leave a schedule the reconciliation cannot see.
-    A failed purge is logged and does not block boot: the known-schedule
+    A row with no readable ``tcbot.*`` reference is stale by the same rule:
+    every job this application persists names a tcbot callable, and the
+    catalog re-registers each wanted schedule on the same boot, so deleting
+    an unreadable row costs at most one reset fire time while keeping it
+    would only surface as a restore ``LookupError`` traceback at load. A
+    failed purge is logged and does not block boot: the known-schedule
     reconciliation and the fresh-read sweep still run.
     """
     try:
@@ -146,12 +163,12 @@ def _purge_unusable_jobs(store: SQLAlchemyJobStore) -> None:
             stale = [
                 row.id
                 for row in rows
-                if not all(
-                    _callable_resolves(reference)
-                    for reference in _stored_callable_references(
+                if not (
+                    references := _stored_callable_references(
                         bytes(row.job_state or b"")
                     )
                 )
+                or not all(_callable_resolves(reference) for reference in references)
             ]
             if not stale:
                 return

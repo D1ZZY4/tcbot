@@ -225,6 +225,65 @@ def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_worke
     }
 
 
+def test_purge_removes_rows_without_a_readable_tcbot_reference() -> None:
+    """A row the purge cannot read must not reach the library restore path.
+
+    APScheduler logs a ``LookupError`` traceback and deletes a row it cannot
+    restore, which ships a scary exception report for a routine stale row on
+    every boot the purge skips it. Rows with no readable ``tcbot.*``
+    reference (foreign modules, corrupt payloads) are stale by the same
+    resolvability rule; the catalog re-registers every wanted schedule.
+    """
+    engine = create_engine("sqlite://")
+    metadata = MetaData()
+    table = Table(
+        "apscheduler_jobs",
+        metadata,
+        Column("id", Text, primary_key=True),
+        Column("job_state", LargeBinary, nullable=False),
+    )
+    table.create(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            table.insert(),
+            [
+                {
+                    "id": "tcbot.foreign",
+                    "job_state": _persisted_job_state(
+                        "tcbot.foreign", "legacy.module:old_func"
+                    ),
+                },
+                {
+                    "id": "tcbot.corrupt",
+                    "job_state": b"not a pickle at all",
+                },
+                {
+                    "id": "tcbot.stale",
+                    "job_state": _persisted_job_state(
+                        "tcbot.stale",
+                        "tcbot.modules.helper.pipelines.moderation_enforcement:run",
+                    ),
+                },
+            ],
+        )
+
+    store = SimpleNamespace(engine=engine, jobs_t=table)
+    jobstore._purge_unusable_jobs(store)  # type: ignore[arg-type]
+
+    with engine.connect() as conn:
+        ids = set(conn.execute(select(table.c.id)).scalars())
+    assert ids == set()
+
+
+def test_stored_references_read_bytes_encoded_callables() -> None:
+    """A bytes-encoded reference is still a reference for the purge."""
+    payload = pickle.dumps({"func_ref": b"tcbot.workers.enforcement.core:run"})
+
+    assert jobstore._stored_callable_references(payload) == (
+        "tcbot.workers.enforcement.core:run",
+    )
+
+
 def _run_scheduler() -> None:
     """Start and stop the scheduler once with a job-store double installed."""
 
