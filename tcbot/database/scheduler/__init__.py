@@ -20,6 +20,7 @@ import contextlib
 import functools
 from typing import TYPE_CHECKING, Any
 
+from apscheduler.executors.asyncio import AsyncIOExecutor
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -41,6 +42,7 @@ log = get_logger(__name__)
 # * callable owner. A row that still names a retired module is purged before
 # * the scheduler starts, so it can never be loaded or leave a stale schedule.
 _scheduler: AsyncIOScheduler | None = None
+_job_executor: _TrackingExecutor | None = None
 _sched_task: asyncio.Task[None] | None = None
 _sched_ready: asyncio.Event | None = None
 _sched_stop: asyncio.Event | None = None
@@ -52,6 +54,15 @@ _sched_stopping: bool = False
 # * Maximum seconds to wait for the scheduler background task to exit cleanly
 # * before declaring it stuck. Ten seconds is the bot's shutdown grace window.
 _STOP_TIMEOUT_S: float = 10.0
+
+# * Bounded join for in-flight jobs at shutdown. The library executor cancels
+# * job futures on shutdown but never joins them (its shutdown is synchronous
+# * and ignores the wait flag), so tcbot joins through its own tracking
+# * executor below. Both phases together stay inside _STOP_TIMEOUT_S: the
+# * first window lets cancelled jobs run their cleanup, the second covers
+# * survivors that suppressed one cancellation.
+_JOB_JOIN_TIMEOUT_S: float = 5.0
+_JOB_JOIN_GRACE_S: float = 2.0
 
 # * Maximum seconds to wait for the scheduler to become ready. The job store
 # * reaches PostgreSQL over the network, so a slow or cold pooler (a remote
@@ -86,6 +97,84 @@ def _release_scheduler_executor() -> None:
         executor.shutdown(wait=False)
 
 
+class _TrackingExecutor(AsyncIOExecutor):
+    """AsyncIO executor that remembers every in-flight job future.
+
+    The library executor tracks submitted futures in ``_pending_futures``
+    only to cancel them on shutdown; nothing ever joins them, so a job
+    that ignores or outlives its cancellation used to survive into event
+    loop teardown, after the database engine was already disposed. This
+    subclass mirrors that set into ``inflight`` without changing submit
+    or event semantics: the difference before and after the library
+    submit is exactly the future this submission created.
+
+    A synchronous job runs in a thread through ``run_in_executor``; once
+    running it cannot be cancelled, so the join can only bound the wait
+    for it, never force it to stop. Every catalog job is a coroutine
+    function today.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.inflight: set[asyncio.Future[Any]] = set()
+
+    def _do_submit_job(self, job: Any, run_times: Any) -> None:
+        before = set(self._pending_futures)
+        super()._do_submit_job(job, run_times)
+        for future in self._pending_futures - before:
+            self.inflight.add(future)
+            future.add_done_callback(self.inflight.discard)
+
+
+async def _join_inflight_jobs(
+    *,
+    first_timeout: float = _JOB_JOIN_TIMEOUT_S,
+    grace_timeout: float = _JOB_JOIN_GRACE_S,
+) -> None:
+    """Wait for running jobs to unwind after the executor cancelled them.
+
+    Two shielded phases against remaining budgets, mirroring the claim
+    release drain: wait, cancel survivors, wait again, then warn. A
+    cancellation arriving during the join is remembered and re-raised
+    after cleanup, so job ``finally`` blocks (which spawn the shielded
+    claim releases the main shutdown drains afterwards) always run.
+    """
+    executor = _job_executor
+    if executor is None or not executor.inflight:
+        return
+    loop = asyncio.get_running_loop()
+    cancelled: asyncio.CancelledError | None = None
+
+    async def _wait_until(bound: float) -> None:
+        nonlocal cancelled
+        while executor.inflight:
+            live = [future for future in list(executor.inflight) if not future.done()]
+            if not live:
+                return
+            remaining = bound - loop.time()
+            if remaining <= 0:
+                return
+            try:
+                await asyncio.shield(asyncio.wait(live, timeout=remaining))
+            except asyncio.CancelledError as exc:
+                if cancelled is None:
+                    cancelled = exc
+
+    await _wait_until(loop.time() + first_timeout)
+    if executor.inflight:
+        for future in list(executor.inflight):
+            future.cancel()
+        await _wait_until(loop.time() + grace_timeout)
+        if executor.inflight:
+            log.warning(
+                "Scheduler jobs survived cancellation at shutdown; "
+                "leaving %d job(s) to loop teardown.",
+                len(executor.inflight),
+            )
+    if cancelled is not None:
+        raise cancelled
+
+
 async def _scheduler_background(
     database_url: str,
     *,
@@ -98,7 +187,7 @@ async def _scheduler_background(
     Starts the scheduler, reconciles the persisted schedules, then waits for
     the stop event before shutting the scheduler down.
     """
-    global _scheduler, _sched_error
+    global _scheduler, _job_executor, _sched_error
     # * The job store builds its own synchronous engine, so it needs the
     # * same TLS trust as the main client: without the certifi bundle an
     # * Atlas handshake fails with CERTIFICATE_VERIFY_FAILED on sandboxes
@@ -136,8 +225,10 @@ async def _scheduler_background(
         # * get_running_loop() there and fail.
         if store is None:
             raise RuntimeError("The scheduler job store was not built.")
+        _job_executor = _TrackingExecutor()
         scheduler = AsyncIOScheduler(
             event_loop=asyncio.get_running_loop(),
+            executors={"default": _job_executor},
             jobstores={_JOBSTORE_ALIAS: store},
             timezone=_SCHEDULER_TIMEZONE,
         )
@@ -203,6 +294,12 @@ async def _scheduler_background(
         if started and scheduler is not None:
             with contextlib.suppress(Exception):
                 scheduler.shutdown(wait=False)
+        # * Join the jobs the shutdown above cancelled before the job
+        # * store (and, at process shutdown, the database pool behind it)
+        # * closes: a job abandoned mid-cleanup would write against a
+        # * closing engine. The join is shielded, so a caller cancellation
+        # * still lets every ``finally`` run before it propagates.
+        await _join_inflight_jobs()
         if store is not None:
             # * APScheduler defers its own job-store shutdown to a loop
             # * callback. Dispose the engine here so a fast loop teardown
@@ -263,7 +360,8 @@ def _reset_scheduler_globals() -> None:
     task reference or a live worker thread for the next ``start()``.
     """
     global _sched_task, _sched_ready, _sched_stop, _sched_error
-    global _sched_fatal, _sched_fatal_reason, _sched_stopping
+    global _sched_fatal, _sched_fatal_reason, _sched_stopping, _job_executor
+    _job_executor = None
     # * A task that ignored cancellation still owns a live scheduler: keep
     # * the reference so start() refuses a second one instead of orphaning
     # * the first. The done callback releases it when it finally exits.

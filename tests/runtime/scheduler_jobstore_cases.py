@@ -101,7 +101,9 @@ def _persisted_job_state(job_id: str, func_ref: str) -> bytes:
     ``Job.__getstate__`` keeps the job id and the ``module:function`` callable
     reference in the same payload. A purge marker that matches only the module
     name therefore also matches the live job id, which is the collision this
-    regression test exists to prevent.
+    regression test exists to prevent. The store pickles the ``__getstate__``
+    dict itself (``SQLAlchemyJobStore.add_job``), so the fixture does the same
+    instead of pickling the Job object.
     """
     job = Job.__new__(Job)
     job._scheduler = None
@@ -117,7 +119,7 @@ def _persisted_job_state(job_id: str, func_ref: str) -> bytes:
     job.coalesce = True
     job.max_instances = 1
     job.next_run_time = None
-    return pickle.dumps(job)
+    return pickle.dumps(job.__getstate__())
 
 
 def test_persisted_jobs_purge_unresolvable_callables_without_touching_live_workers() -> (

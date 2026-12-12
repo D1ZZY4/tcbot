@@ -98,6 +98,7 @@ def _stored_callable_references(job_state: bytes) -> tuple[str, ...]:
             if opcode.name not in (
                 "SHORT_BINUNICODE",
                 "BINUNICODE",
+                "BINUNICODE8",
                 "UNICODE",
                 "SHORT_BINBYTES",
                 "BINBYTES",
