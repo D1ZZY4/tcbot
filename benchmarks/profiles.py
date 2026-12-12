@@ -25,19 +25,20 @@ import time
 import yappi
 
 from benchmarks.hot_paths import async_cases, sync_cases
+from benchmarks.measure import AsyncCase, SyncCase
 
 _SERVE_HOST = "127.0.0.1"
 _SERVE_PORT = 5099
 
 
-def _round() -> None:
+def _round(sync: list[SyncCase], asyncs: list[AsyncCase]) -> None:
     """Run one round of every workload."""
-    for case in sync_cases():
+    for case in sync:
         for _ in range(50):
             case.op()
 
     async def _run_async() -> None:
-        for case in async_cases():
+        for case in asyncs:
             for _ in range(5):
                 await case.op()
 
@@ -45,10 +46,17 @@ def _round() -> None:
 
 
 def _drive(seconds: float) -> None:
-    """Run rounds until the deadline passes."""
+    """Run rounds until the deadline passes.
+
+    Cases are built once: rebuilding them per round would put fragment
+    rendering, table construction, and catalog loading inside the profile
+    being sampled instead of the workloads themselves.
+    """
+    sync = sync_cases()
+    asyncs = async_cases()
     deadline = time.monotonic() + max(seconds, 0.0)
     while time.monotonic() < deadline:
-        _round()
+        _round(sync, asyncs)
 
 
 def cpu(seconds: float) -> None:

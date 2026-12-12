@@ -18,7 +18,7 @@ import os
 # * environment, and load_dotenv without override would otherwise adopt
 # * them from config.env on any key left unpinned here.
 for _dummy_key, _dummy_value in (
-    ("BOT_TOKEN", "000000:dummy-token-for-bench00000000000000"),
+    ("BOT_TOKEN", "000000:dummy-token-for-lint000000000000000"),
     ("DATABASE_URL", "postgresql://tcbot:dummy@127.0.0.1:1/tcbot_placeholder"),
     ("OWNER_ID", "1"),
     ("PROOFS", "-1000000000001"),

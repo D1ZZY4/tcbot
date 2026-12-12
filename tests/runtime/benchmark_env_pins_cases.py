@@ -29,10 +29,10 @@ _ENV_KEY_RE = re.compile(r"[A-Z][A-Z0-9_]+\Z")
 _EXAMPLE_KEY_RE = re.compile(r"^([A-Z][A-Z0-9_]*)\s*=", re.MULTILINE)
 
 
-def _pinned_keys(path: Path) -> set[str]:
-    """Return the env keys pinned by one dummy-env tuple literal in *path*."""
+def _pinned_pairs(path: Path) -> dict[str, str]:
+    """Return the (key, value) dummy-env pairs one tuple literal in *path* pins."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    keys: set[str] = set()
+    pairs: dict[str, str] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Tuple):
             continue
@@ -48,10 +48,22 @@ def _pinned_keys(path: Path) -> set[str]:
             )
             and node.elts
         ):
-            keys.update(
-                elt.elts[0].value for elt in node.elts if isinstance(elt, ast.Tuple)
-            )
-    return keys
+            for elt in node.elts:
+                assert isinstance(elt, ast.Tuple)
+                key = elt.elts[0].value
+                value = elt.elts[1].value
+                # * A duplicate key with a second value must surface instead
+                # * of silently overwriting the first pin.
+                assert pairs.get(key, value) == value, (
+                    f"{path}: conflicting duplicate pin for {key}"
+                )
+                pairs[key] = value
+    return pairs
+
+
+def _pinned_keys(path: Path) -> set[str]:
+    """Return the env keys pinned by one dummy-env tuple literal in *path*."""
+    return set(_pinned_pairs(path))
 
 
 def _config_surface_keys() -> set[str]:
@@ -85,11 +97,17 @@ def _example_keys() -> set[str]:
 
 def test_benchmark_pins_match_the_test_pins() -> None:
     """A key pinned by one surface and inherited by the other is drift."""
-    conftest_keys = _pinned_keys(_ROOT / "tests" / "conftest.py")
-    benchmark_keys = _pinned_keys(_ROOT / "benchmarks" / "__init__.py")
+    conftest_pairs = _pinned_pairs(_ROOT / "tests" / "conftest.py")
+    benchmark_pairs = _pinned_pairs(_ROOT / "benchmarks" / "__init__.py")
 
-    assert conftest_keys
-    assert benchmark_keys == conftest_keys
+    assert conftest_pairs
+    assert set(benchmark_pairs) == set(conftest_pairs)
+    divergent = sorted(
+        key
+        for key in conftest_pairs.keys() & benchmark_pairs.keys()
+        if benchmark_pairs[key] != conftest_pairs[key]
+    )
+    assert not divergent, f"pin values diverge for: {', '.join(divergent)}"
 
 
 def test_both_pin_surfaces_cover_the_config_surface() -> None:

@@ -30,10 +30,12 @@ them needs real secrets.
 
 - Ruff runs `ruff format --check .` and `ruff check .`. It also enforces the
   1,000-line file budget across `tcbot/`, checks that `import tcbot` works, and
-  smoke-imports the `benchmarks/` workspace (plus a collect-only pass over
-  `benchmarks/hot_paths_cases.py`, which the default `testpaths` discovery
-  excludes) so a rename in the measured helpers fails here instead of at the
-  next manual benchmark run.
+  imports the benchmark modules and runs them (the `benchmarks/` directory is
+  outside the default `testpaths` in `pyproject.toml`, so the workflow invokes
+  it explicitly with bounded calibration, then runs the standalone harness and
+  asserts the full case list) so a rename in the measured helpers fails here
+  instead of at the next manual benchmark run. The step asserts execution and
+  case coverage, never timing values; recorded baselines stay manual.
 - Pyright runs `uv run pyright`.
 - Pytest runs the `postgres`-marked group serially against a PostgreSQL 16
   service, then the remaining tests with `-n auto` and coverage. A Redis 7

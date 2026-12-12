@@ -56,11 +56,10 @@ jobs:
       - name: Import check
         run: uv run python -c "import tcbot; print('import OK')"
 
-      # * The benchmark workspace is outside the runtime package and the
-      # * default test path, so smoke-import it here: a rename in the rich,
-      # * cache, or dispatch helpers must fail this gate, not the next
-      # * manual benchmark run. Measurements stay manual-only.
-      - name: Benchmarks import and collect check
+      - name: Benchmarks import and run check
+        timeout-minutes: 3
         run: |
           uv run python -c "import benchmarks.hot_paths, benchmarks.locustfile, benchmarks.micro, benchmarks.profiles; print('benchmarks import OK')"
-          uv run pytest benchmarks --collect-only -q -p no:cacheprovider
+          uv run pytest benchmarks -q -p no:cacheprovider --benchmark-min-time=0.2 --benchmark-max-time=2 --benchmark-warmup=off
+          uv run python -m benchmarks --samples 5 --iterations 10 --json > /tmp/bench-smoke.json
+          uv run python -c "import json; d=json.load(open('/tmp/bench-smoke.json')); assert len(d['results']) >= 18, d"

@@ -14,14 +14,18 @@ configured deployment even when ``config.env`` holds real credentials.
 
 from __future__ import annotations
 
+import asyncio
+import itertools
+
 from benchmarks.measure import AsyncCase, SyncCase
+from tcbot import cfg
 from tcbot.database.cache.twolevel import TwoLevelCache
-from tcbot.database.engine import db_call
+from tcbot.database.engine import db_call, try_db_call
 from tcbot.modules.helper.rich.block import blocks, text_message
 from tcbot.modules.helper.rich.button import mention_button
 from tcbot.modules.helper.rich.formats import code, paragraph
 from tcbot.modules.helper.rich.table import TableCell, table, table_cell
-from tcbot.utils.dispatch import fan_out
+from tcbot.utils.dispatch import database_burst_limit, fan_out, gather_bounded
 from tcbot.utils.i18n import ensure_loaded, t
 from tcbot.utils.text import display_width, truncate
 
@@ -99,7 +103,20 @@ def sync_cases() -> list[SyncCase]:
 
 
 def async_cases() -> list[AsyncCase]:
-    """Build the asynchronous cases against real application helpers."""
+    """Build the asynchronous cases against real application helpers.
+
+    The contended cases are bursts, not single calls: one op creates fresh
+    Events and tasks, runs the contention to completion, and tears down in
+    ``finally`` so no task survives into the next sample. Reported times
+    are per burst divided by the iteration count, so they read as burst
+    rates next to the uncontended cases, never as per-call tail latency.
+    Assertions inside an op fail the run loudly when a gate invariant
+    breaks instead of producing a plausible number.
+    """
+    cache: TwoLevelCache[str] = TwoLevelCache(
+        memory_ttl=60.0, redis_ttl=90.0, redis_prefix="bench-async"
+    )
+    keys = itertools.count()
 
     async def _fan() -> list[object]:
         return await fan_out([_noop() for _ in range(20)])
@@ -107,7 +124,183 @@ def async_cases() -> list[AsyncCase]:
     async def _db() -> int:
         return await db_call(_immediate)
 
+    async def _db_contended() -> int:
+        gate_size = max(1, cfg.db_pool_size + cfg.db_max_overflow)
+        release = asyncio.Event()
+        admitted = 0
+        all_admitted = asyncio.Event()
+
+        async def _hold() -> int:
+            nonlocal admitted
+            admitted += 1
+            if admitted == gate_size:
+                all_admitted.set()
+            await release.wait()
+            return 1
+
+        # * Sibling tasks copy the depth-0 context, so each holder acquires
+        # * the engine gate independently like a gathered handler read.
+        holders = [asyncio.create_task(db_call(_hold)) for _ in range(gate_size)]
+        try:
+            await all_admitted.wait()
+            foreground = asyncio.create_task(db_call(_immediate))
+            # * One yield lets the foreground task reach the gate queue; it
+            # * registers there only once it suspends in acquire().
+            await asyncio.sleep(0)
+            release.set()
+            return await foreground
+        finally:
+            release.set()
+            await asyncio.gather(*holders, return_exceptions=True)
+
+    async def _gather_contended() -> int:
+        budget = database_burst_limit()
+        release = asyncio.Event()
+        admitted = 0
+        at_budget = asyncio.Event()
+
+        async def _hold() -> int:
+            nonlocal admitted
+            admitted += 1
+            if admitted == budget:
+                at_budget.set()
+            await release.wait()
+            return 1
+
+        async def _burst() -> list[object]:
+            return await asyncio.gather(
+                gather_bounded([_hold() for _ in range(10)]),
+                gather_bounded([_hold() for _ in range(10)]),
+            )
+
+        burst: asyncio.Task[list[object]] | None = asyncio.create_task(_burst())
+        try:
+            await at_budget.wait()
+            release.set()
+            await burst
+            assert admitted == 20
+            return admitted
+        finally:
+            release.set()
+            await asyncio.gather(burst, return_exceptions=True)
+
+    async def _fan_slow_slot() -> int:
+        slow_release = asyncio.Event()
+        fast_done = asyncio.Event()
+        finished: list[int] = []
+        fast_count = 0
+
+        async def _slow() -> int:
+            await slow_release.wait()
+            finished.append(0)
+            return 0
+
+        async def _fast(index: int) -> int:
+            nonlocal fast_count
+            fast_count += 1
+            finished.append(index)
+            if fast_count == 19:
+                fast_done.set()
+            return index
+
+        fan: asyncio.Task[list[object]] | None = asyncio.create_task(
+            fan_out([_slow(), *[_fast(i) for i in range(1, 20)]])
+        )
+        try:
+            await fast_done.wait()
+            slow_release.set()
+            results = await fan
+            # * A free worker pulls the next slot instead of idling behind
+            # * the slow first slot.
+            assert 2 in finished and finished.index(2) < finished.index(0)
+            assert results == list(range(20))
+            return len(results)
+        finally:
+            slow_release.set()
+            await asyncio.gather(fan, return_exceptions=True)
+
+    async def _lane_contended() -> int:
+        lane_size = max(1, (cfg.db_pool_size + cfg.db_max_overflow) // 5)
+        release = asyncio.Event()
+        admitted = 0
+        all_admitted = asyncio.Event()
+
+        async def _hold() -> int:
+            nonlocal admitted
+            admitted += 1
+            if admitted == lane_size:
+                all_admitted.set()
+            await release.wait()
+            return 1
+
+        holders = [
+            asyncio.create_task(try_db_call(_hold, lane_timeout_s=5.0))
+            for _ in range(lane_size)
+        ]
+        try:
+            await all_admitted.wait()
+            # * Ten more background calls queue on the lane and drop at
+            # * their short timeout; the interactive call never touches
+            # * the lane and must land while they are still waiting.
+            droppers = [
+                asyncio.create_task(try_db_call(_immediate, lane_timeout_s=0.05))
+                for _ in range(10)
+            ]
+            await asyncio.sleep(0)
+            interactive = await db_call(_immediate)
+            # * Collect the droppers while the holders still block the
+            # * lane: their short timeout expires first, deterministically.
+            dropped = await asyncio.gather(*droppers)
+            release.set()
+            held = await asyncio.gather(*holders)
+            assert all(ok is False for ok, _value in dropped)
+            assert all(ok is True for ok, _value in held)
+            return interactive
+        finally:
+            release.set()
+            await asyncio.gather(*holders, *droppers, return_exceptions=True)
+
+    async def _fetch_value() -> str:
+        return "value"
+
+    async def _cache_miss() -> str:
+        return await cache.get_or_fetch(f"miss-{next(keys)}", _fetch_value)
+
+    async def _cache_stampede() -> int:
+        fetch_calls = 0
+
+        async def _fetch() -> int:
+            nonlocal fetch_calls
+            fetch_calls += 1
+            return 7
+
+        key = f"stampede-{next(keys)}"
+        results = await asyncio.gather(
+            *[cache.get_or_fetch(key, _fetch) for _ in range(20)]
+        )
+        # * Single flight: one fetch populates the cache for every waiter.
+        assert fetch_calls == 1
+        assert results == [7] * 20
+        return fetch_calls
+
     return [
         AsyncCase("dispatch: fan_out() 20 no-op slots", _fan),
         AsyncCase("database: db_call() admission", _db),
+        AsyncCase(
+            "database: db_call() contended admission (holders + foreground)",
+            _db_contended,
+        ),
+        AsyncCase("dispatch: gather_bounded() two bursts contended", _gather_contended),
+        AsyncCase(
+            "dispatch: fan_out() slow slot + 19 fast (Event-gated)",
+            _fan_slow_slot,
+        ),
+        AsyncCase(
+            "database: background lane contended (holders + droppers)",
+            _lane_contended,
+        ),
+        AsyncCase("cache: get_or_fetch() cold-miss sequence", _cache_miss),
+        # * Not "cache:" prefixed on purpose: the prefix would run this
+        # * burst 1000 times per sample; the dispatch class keeps it at 10.
+        AsyncCase("dispatch: cache stampede 20-way single-flight", _cache_stampede),
     ]

@@ -13,7 +13,7 @@ work: it measures application code, not the network.
 | `__main__.py` | The standalone command-line entry point: arguments, run, and output. |
 | `measure.py` | Measurement primitives: case shapes, statistics, runners, load average, and the report table. |
 | `hot_paths.py` | The measured workloads, shared by every runner. |
-| `hot_paths_cases.py` | The pytest-benchmark suite over the synchronous workloads. |
+| `hot_paths_cases.py` | The pytest-benchmark suite over the synchronous workloads. The asynchronous and contended cases run through the standalone harness, which CI executes as a bounded smoke run. |
 | `micro.py` | The pyperf microbenchmarks. |
 | `profiles.py` | Profiling entry points: yappi CPU stats, an external-profiler workload, and the loopback health server for locust. |
 | `locustfile.py` | The locust user that polls the health endpoint. |
@@ -84,6 +84,21 @@ broken. Run it against a fully started instance to see `200`.
   cases have varied by up to eight times between a quiet and a loaded run.
 - The harness reports only what it measured. It separates no external
   service latency because it calls none.
+- The contended cases (database admission under holders, two bounded bursts,
+  a slow fan-out slot, a cold-cache miss sequence, and a 20-way stampede)
+  measure whole bursts: one sample is the mean of several bursts, so a
+  queueing spike is attenuated by construction and the percentiles are
+  percentiles of batch means, not per-call tails. Their `ops/s` reads as
+  bursts per second. They exist to prove the gates behave under contention
+  (assertions inside each op fail the run when an invariant breaks), not to
+  produce per-call latency numbers.
+- Circuit-breaker state is process-wide across async cases in one run. The
+  contended cases are success-only by construction; a future case that
+  injects failures must reset its breakers or it poisons the later cases.
+- The five-second locust example above is a smoke run: at that size the
+  request count is too small for tail percentiles to mean anything. For a
+  recorded baseline use a longer, wider run and always report the request
+  count beside any percentile.
 
 ## Recorded baseline
 
