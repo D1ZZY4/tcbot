@@ -11,15 +11,20 @@ import inspect
 
 import pytest
 from pyrogram.errors import (
+    AuthKeyDuplicated,
+    AuthKeyUnregistered,
     BadRequest,
     Forbidden,
     OffsetPeerIdInvalid,
     PeerIdInvalid,
     ReplyMessageIdInvalid,
+    SessionRevoked,
     Timedout,
+    Unauthorized,
     UserIsBot,
 )
 from pyrogram.raw.types import RpcError
+from pyrogram.session.session import AuthKeyNotFound
 
 from tcbot.modules.helper.menus.replies import applied_summary
 from tcbot.utils import circuit_breaker as _cb
@@ -32,7 +37,11 @@ from tcbot.utils.dispatch import (
     is_edit_target_gone_error,
     is_permanent_telegram_error,
 )
-from tcbot.utils.errors.exceptions import matches_expected_refusal_token
+from tcbot.utils.errors.classify import _classify
+from tcbot.utils.errors.exceptions import (
+    is_global_auth_death,
+    matches_expected_refusal_token,
+)
 
 
 def test_benign_patterns_recognized() -> None:
@@ -250,8 +259,8 @@ def test_fan_out_counts_a_client_rpc_timeout_against_the_circuit() -> None:
 
     _cb.telegram.reset()
     _cb.telegram._state = _cb.CircuitState.HALF_OPEN
-    assert _cb.telegram.try_acquire() is True
     try:
+        assert _cb.telegram.try_acquire() is True
         results = asyncio.run(fan_out([_timeout()], probe_reserved=True))
         assert isinstance(results[0], Timedout)
         assert _cb.telegram.state is _cb.CircuitState.OPEN
@@ -548,3 +557,20 @@ def test_fan_out_rejects_multi_slot_probe_delegation() -> None:
     finally:
         for coro in coros:
             coro.close()
+
+
+def test_global_auth_death_is_never_a_permanent_failure() -> None:
+    """A dead shared session parks and defers; it must not burn attempts."""
+    deaths: list[BaseException] = [
+        AuthKeyDuplicated("x"),
+        AuthKeyUnregistered("x"),
+        SessionRevoked("x"),
+        Unauthorized("x"),
+        AuthKeyNotFound("x"),
+    ]
+    for exc in deaths:
+        assert is_global_auth_death(exc) is True, exc
+        assert is_permanent_telegram_error(exc) is False, exc
+        assert is_benign_telegram_error(exc) is False, exc
+    assert is_global_auth_death(BadRequest("PEER_ID_INVALID")) is False
+    assert _classify(Unauthorized("x")).startswith("[~] MTProto Auth")

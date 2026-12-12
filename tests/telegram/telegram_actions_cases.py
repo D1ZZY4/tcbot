@@ -19,16 +19,35 @@ from tcbot import telegram_actions
 from tcbot.utils.errors.exceptions import UnresolvableTarget
 
 
+class _FakeStorage:
+    """Records peer evictions the preflight asks the storage to perform."""
+
+    def __init__(self) -> None:
+        self.evicted: list[int] = []
+
+    async def evict_peer(self, peer_id: int) -> None:
+        self.evicted.append(peer_id)
+
+
 class _FakeBot:
-    def __init__(self, peer: Any, *, miss: bool = True) -> None:
+    def __init__(
+        self, peer: Any, *, miss: bool = True, scripted: list[Any] | None = None
+    ) -> None:
         self.peer = peer
         self.miss = miss
+        self.scripted = list(scripted or [])
+        self.storage: Any = None
         self.queries: list[Any] = []
         self.banned: list[tuple[int, int]] = []
         self.unbans: list[tuple[int, int]] = []
         self.restricted: list[tuple[int, int, Any, Any]] = []
 
     async def resolve_peer(self, chat_id: int) -> Any:
+        if self.scripted:
+            outcome = self.scripted.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
         if self.miss:
             raise PeerIdInvalid()
         return self.peer
@@ -151,6 +170,92 @@ def test_preflight_rejects_a_zero_access_hash_peer() -> None:
         asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
 
     assert bot.queries == []
+
+
+def _server_refusal() -> PeerIdInvalid:
+    return PeerIdInvalid(
+        raw_error=RpcError(error_code=400, error_message="PEER_ID_INVALID")
+    )
+
+
+def test_preflight_evicts_a_stale_peer_once_and_resolves_again() -> None:
+    """A server refusal evicts the cached peer and resolves exactly once more."""
+    fresh = raw.types.InputPeerUser(user_id=9, access_hash=123)
+    bot = _FakeBot(None, miss=False, scripted=[_server_refusal(), fresh])
+    storage = _FakeStorage()
+    bot.storage = storage
+
+    result = asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert result is fresh
+    assert storage.evicted == [9]
+
+
+def test_preflight_second_server_refusal_stays_terminal() -> None:
+    """Eviction happens once: a fresh hash refused again propagates unchanged."""
+    bot = _FakeBot(None, miss=False, scripted=[_server_refusal(), _server_refusal()])
+    storage = _FakeStorage()
+    bot.storage = storage
+
+    with pytest.raises(PeerIdInvalid) as caught:
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert caught.value.raw is not None
+    assert storage.evicted == [9]
+
+
+def test_preflight_without_storage_propagates_the_refusal() -> None:
+    """A client without the eviction hook keeps the old propagation contract."""
+    fresh = raw.types.InputPeerUser(user_id=9, access_hash=123)
+    bot = _FakeBot(None, miss=False, scripted=[_server_refusal(), fresh])
+
+    with pytest.raises(PeerIdInvalid):
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+
+def test_preflight_zero_hash_evicts_once_and_resolves_again() -> None:
+    """A stored zero hash is evicted before the terminal zero-hash verdict."""
+    fresh = raw.types.InputPeerUser(user_id=9, access_hash=123)
+    zero = raw.types.InputPeerUser(user_id=9, access_hash=0)
+    bot = _FakeBot(None, miss=False, scripted=[zero, fresh])
+    storage = _FakeStorage()
+    bot.storage = storage
+
+    result = asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert result is fresh
+    assert storage.evicted == [9]
+
+
+def test_preflight_zero_hash_twice_stays_terminal() -> None:
+    """A second zero hash after eviction is the terminal outcome."""
+    bot = _FakeBot(
+        None,
+        miss=False,
+        scripted=[
+            raw.types.InputPeerUser(user_id=9, access_hash=0),
+            raw.types.InputPeerUser(user_id=9, access_hash=0),
+        ],
+    )
+    storage = _FakeStorage()
+    bot.storage = storage
+
+    with pytest.raises(UnresolvableTarget, match="zero access hash"):
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert storage.evicted == [9]
+
+
+def test_preflight_local_miss_never_evicts() -> None:
+    """A local miss has no stored peer to blame, so nothing is evicted."""
+    bot = _FakeBot(None, miss=False, scripted=[PeerIdInvalid()])
+    storage = _FakeStorage()
+    bot.storage = storage
+
+    with pytest.raises(UnresolvableTarget):
+        asyncio.run(telegram_actions.resolve_target(bot, 9))  # type: ignore[arg-type]
+
+    assert storage.evicted == []
 
 
 def test_unmute_restores_tag_editing_in_the_installed_layer() -> None:

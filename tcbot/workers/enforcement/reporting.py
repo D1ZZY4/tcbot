@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from tcbot import database as db
 from tcbot.database import moderation_delivery
 from tcbot.database.types import as_int
 from tcbot.utils.dispatch import (
@@ -17,6 +18,7 @@ from tcbot.utils.dispatch import (
 )
 from tcbot.utils.errors.exceptions import (
     flood_wait_delay,
+    is_global_auth_death,
     matches_expected_refusal_token,
 )
 from tcbot.utils.logger import get_logger
@@ -154,6 +156,13 @@ async def _record_target(target: dict[str, object], result: object) -> bool:
             status="succeeded",
             outcome="succeeded",
         )
+    if isinstance(result, BaseException) and is_global_auth_death(result):
+        # * Park once and raise so gather_bounded captures the result as
+        # * data and the core keeps this claim in flight for the refund
+        # * release. Settling here would insert an attempt row and burn
+        # * budget on a delivery that never reached Telegram.
+        await db.mtproto.note_auth_failure(result)
+        raise result
     if isinstance(result, BaseException) and is_permanent_telegram_error(result):
         # * A missing right or a lost membership cannot recover on its own.
         # * The target is terminal so the failure stays visible to an

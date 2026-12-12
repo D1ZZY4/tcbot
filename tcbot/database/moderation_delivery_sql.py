@@ -183,6 +183,45 @@ _RELEASE_CLAIMED = text(
     """
 )
 
+# * Auth-dead refund: the delivery never reached Telegram, so the claim's
+# * attempt increment is handed back instead of spent. Fenced by the claimed
+# * attempt and by the absence of an attempt row for that number
+# * (complete_target inserts the row and settles atomically, so a present
+# * row means the outcome already landed and must not be rewound). The
+# * in_progress -> failed trigger branch never assigns attempt_count, so
+# * the decremented value survives; reclaim re-increments it.
+_REFUND_CLAIMED = text(
+    """
+    WITH claimed AS (
+        SELECT target_id, attempt_count
+          FROM unnest(
+              CAST(:target_ids AS bigint[]),
+              CAST(:attempts AS integer[])
+          ) AS claimed(target_id, attempt_count)
+    )
+    UPDATE moderation_enforcement_targets AS t
+       SET status = 'failed',
+           attempt_count = t.attempt_count - 1,
+           next_retry_at = now(),
+           last_error_kind = 'auth_dead_refund',
+           last_error_code = NULL,
+           last_error_detail =
+               'MTProto auth session invalidated before delivery; attempt refunded',
+           updated_at = now()
+      FROM claimed
+     WHERE t.id = claimed.target_id
+       AND t.attempt_count = claimed.attempt_count
+       AND claimed.attempt_count >= 1
+       AND t.status = 'in_progress'
+       AND NOT EXISTS (
+           SELECT 1
+             FROM moderation_enforcement_attempts AS a
+            WHERE a.target_id = t.id
+              AND a.attempt_number = t.attempt_count
+       )
+    """
+)
+
 # ───────────────────────────── Queueing ─────────────────────────── #
 
 _QUEUE_RUN = text(

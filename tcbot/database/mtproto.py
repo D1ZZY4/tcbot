@@ -17,6 +17,7 @@ from tcbot import cfg
 from tcbot.utils.circuit_breaker import CircuitOpenError
 from tcbot.utils.errors.exceptions import (
     flood_wait_delay,
+    is_global_auth_death,
 )
 from tcbot.utils.errors.exceptions import (
     is_auth_key_duplicated as _taxonomy_is_auth_key_duplicated,
@@ -785,6 +786,20 @@ async def handle_auth_failure() -> None:
     task = loop.create_task(stop(), name="tcbot.mtproto-park-teardown")
     _park_tasks.add(task)
     task.add_done_callback(_teardown_done)
+
+
+async def note_auth_failure(exc: BaseException) -> bool:
+    """Park the session when *exc* proves global auth death.
+
+    Public seam for delivery paths that must not import the private park
+    helper: the first fatal-auth failure parks once (idempotent through
+    ``handle_auth_failure``), any other exception is a no-op returning
+    False so the caller keeps its existing failure handling.
+    """
+    if _auth_dead or not is_global_auth_death(exc):
+        return False
+    await handle_auth_failure()
+    return True
 
 
 # ───────────────────────── Identity resolution ─────────────────────── #

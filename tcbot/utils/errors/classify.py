@@ -21,8 +21,8 @@ from tcbot.utils.errors.exceptions import (
     is_database_error,
     is_expected_telegram_refusal,
     is_forbidden,
+    is_global_auth_death,
     is_invalid_button_user,
-    is_mtproto_auth_error,
     is_owner_only,
     is_permission_denial,
     is_pool_timeout,
@@ -240,9 +240,10 @@ def _classify(exc: BaseException | None) -> str:
     """Return a human-readable label tag for the exception."""
     if exc is None:
         return "[?] Unknown"
-    # * AuthKeyDuplicated subclasses RPCError in Kurigram; match dead keys
-    # * before the generic branch so they keep the operator hint.
-    if is_mtproto_auth_error(exc):
+    # * A dead shared session subclasses RPCError in Kurigram; match global
+    # * auth death before the generic branches so it keeps the operator hint
+    # * (plain Unauthorized included, not only the named auth subclasses).
+    if is_global_auth_death(exc):
         return "[~] MTProto Auth Key Invalidated"
     if is_rate_limit(exc):
         return "[~] Rate Limit: Flood Wait"

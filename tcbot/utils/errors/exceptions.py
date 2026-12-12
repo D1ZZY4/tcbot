@@ -424,6 +424,25 @@ def is_session_revoked(exc: object) -> bool:
     return isinstance(exc, (SessionRevoked, AuthKeyUnregistered))
 
 
+def is_global_auth_death(exc: object) -> bool:
+    """Return True when the shared MTProto session itself is dead.
+
+    Every delivery rides the one bot session, so any 401 subclass
+    (revoked, unregistered, invalid), a duplicated auth key, or a
+    transport auth-key-not-found means the session as a whole cannot
+    proceed: parking plus deferral is the path, never per-target
+    terminal failure or attempt burn. ``FrozenMethodInvalid`` is
+    excluded: a frozen account is an operator action, not a dead key.
+    The type-name match covers errors rebuilt from stored records,
+    whose class identity did not survive serialization.
+    """
+    return (
+        isinstance(exc, (Unauthorized, AuthKeyDuplicated))
+        or is_auth_key_not_found(exc)
+        or is_mtproto_auth_error(exc)
+    )
+
+
 __all__ = [
     "API_REFUSAL_ERRORS",
     "CHAT_WRITE_FORBIDDEN_MARKER",
@@ -444,6 +463,7 @@ __all__ = [
     "is_database_error",
     "is_expected_telegram_refusal",
     "is_forbidden",
+    "is_global_auth_death",
     "is_invalid_button_user",
     "is_mtproto_auth_error",
     "is_owner_only",

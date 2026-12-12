@@ -49,6 +49,7 @@ from tcbot.database.moderation_delivery_sql import (
     _REDRIVE_RUN,
     _REDRIVE_RUN_LOCK,
     _REDRIVE_TARGETS,
+    _REFUND_CLAIMED,
     _RELEASE_CLAIMED,
     _REQUEUE_RUNS,
     _RUN_ACTION,
@@ -659,6 +660,38 @@ async def release_claimed_targets(
     return await run_transaction(_work)
 
 
+async def refund_claimed_targets(
+    claims: Sequence[tuple[int, int]],
+) -> int:
+    """Hand claim increments back for deliveries a dead session never attempted.
+
+    Each claim is ``(target_id, attempt_count)`` as observed at claim time.
+    The fence mirrors :func:`release_claimed_targets`, plus the absence of
+    an attempt row for the claimed number: a settled outcome already owns
+    its attempt and is never rewound. Refunded targets land ``failed`` with
+    an immediate retry deadline and their decremented count, so the next
+    claim re-increments to the same attempt number with no attempt row yet.
+    """
+    pairs = [(int(target_id), int(attempt)) for target_id, attempt in claims]
+    pairs = [(target_id, attempt) for target_id, attempt in pairs if target_id > 0]
+    if not pairs:
+        return 0
+    target_ids = [target_id for target_id, _attempt in pairs]
+    attempts = [attempt for _target_id, attempt in pairs]
+
+    async def _work(sess: AsyncSession) -> int:
+        result = await sess.execute(
+            _REFUND_CLAIMED,
+            {
+                "target_ids": target_ids,
+                "attempts": attempts,
+            },
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    return await run_transaction(_work)
+
+
 async def cancel_run(
     run_id: int, *, error_detail: str, expected: bool = False
 ) -> CancelOutcome:
@@ -928,6 +961,7 @@ __all__ = [
     "queue_run",
     "queue_stale_apply_revoke",
     "redrive_run",
+    "refund_claimed_targets",
     "release_claimed_targets",
     "requeue_stale_runs",
     "run_id_by_idempotency_key",

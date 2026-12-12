@@ -7,18 +7,22 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pyrogram import Client, raw
 from pyrogram.errors import PeerIdInvalid
 from pyrogram.types import ChatPermissions
 
 from tcbot.utils.errors.exceptions import UnresolvableTarget
+from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import to_utc
 from tcbot.utils.transport import TELEGRAM_LOOKUP_TIMEOUT
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
     from datetime import datetime
+
+log = get_logger(__name__)
 
 # * Kurigram's wrappers resolve a full target peer before sending EditBanned.
 # * A numeric id the bot has never met raises a local PeerIdInvalid with no
@@ -88,50 +92,90 @@ def _unresolvable(user_id: int, exc: PeerIdInvalid) -> UnresolvableTarget:
     )
 
 
+async def _evict_stale_peer(bot: Client, user_id: int) -> bool:
+    """Evict one stored peer when the client storage supports it.
+
+    Returns True when an eviction ran, so the caller may resolve exactly
+    once more. A storage without the project eviction hook (test doubles,
+    other Kurigram backends) simply declines: the caller propagates its
+    original verdict unchanged.
+    """
+    evict = cast(
+        "Callable[[int], Awaitable[None]] | None",
+        getattr(getattr(bot, "storage", None), "evict_peer", None),
+    )
+    if evict is None:
+        return False
+    try:
+        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+            await evict(user_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.debug("Stale peer eviction failed for %d: %s", user_id, exc)
+        return False
+    return True
+
+
 async def resolve_target(bot: Client, user_id: int) -> object:
     """Resolve a numeric target once before a federation-wide delivery.
 
     The returned peer is only used to prove the target is addressable; the
     wrappers resolve it again from the cached storage. A local miss means no
     group can receive the action, so callers must stop before fan-out.
+
+    A server refusal (or a stored zero hash) usually means the cached
+    access hash went stale: Kurigram only refetches on a storage miss, so
+    the stored peer is evicted once and resolved exactly once more before
+    the verdict becomes terminal. Local misses and min peers never evict:
+    storage already missed for those, and eviction cannot change them.
     """
-    try:
-        # * A cold peer falls through to a Telegram lookup. Without an
-        # * application deadline the preflight can stall for the client's
-        # * whole write timeout and hold the enforcement path with it.
-        async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
-            peer = await bot.resolve_peer(user_id)
-    except TimeoutError as exc:
-        raise TimeoutError(
-            f"Timed out resolving target user {user_id} to an addressable peer"
-        ) from exc
-    except PeerIdInvalid as exc:
-        if not _is_local_peer_miss(exc):
+    evicted = False
+    while True:
+        try:
+            # * A cold peer falls through to a Telegram lookup. Without an
+            # * application deadline the preflight can stall for the client's
+            # * whole write timeout and hold the enforcement path with it.
+            async with asyncio.timeout(TELEGRAM_LOOKUP_TIMEOUT):
+                peer = await bot.resolve_peer(user_id)
+        except TimeoutError as exc:
+            raise TimeoutError(
+                f"Timed out resolving target user {user_id} to an addressable peer"
+            ) from exc
+        except PeerIdInvalid as exc:
+            if _is_local_peer_miss(exc):
+                raise _unresolvable(user_id, exc) from exc
+            if not evicted and await _evict_stale_peer(bot, user_id):
+                evicted = True
+                continue
             raise
-        raise _unresolvable(user_id, exc) from exc
-    if isinstance(peer, _BOT_UNUSABLE_PEERS):
-        raise UnresolvableTarget(
-            f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
-            "with a bot session: only a from-message min peer is available"
-        )
-    if (
-        isinstance(
-            peer,
-            (
-                raw.types.InputPeerUser,  # type: ignore[reportPrivateImportUsage]
-                raw.types.InputPeerChannel,  # type: ignore[reportPrivateImportUsage]
-            ),
-        )
-        and int(getattr(peer, "access_hash", 0) or 0) == 0
-    ):
-        # * A zero access hash is a bot lookup hint, not a usable final peer.
-        # * Production answered PEER_ID_INVALID for editBanned when one was
-        # * sent; a legacy stored row must stop before the fan-out.
-        raise UnresolvableTarget(
-            f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
-            "with a zero access hash"
-        )
-    return peer
+        if isinstance(peer, _BOT_UNUSABLE_PEERS):
+            raise UnresolvableTarget(
+                f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
+                "with a bot session: only a from-message min peer is available"
+            )
+        if (
+            isinstance(
+                peer,
+                (
+                    raw.types.InputPeerUser,  # type: ignore[reportPrivateImportUsage]
+                    raw.types.InputPeerChannel,  # type: ignore[reportPrivateImportUsage]
+                ),
+            )
+            and int(getattr(peer, "access_hash", 0) or 0) == 0
+        ):
+            # * A zero access hash is a bot lookup hint, not a usable final peer.
+            # * Production answered PEER_ID_INVALID for editBanned when one was
+            # * sent; a legacy stored row must stop before the fan-out. Evict
+            # * it once first: a refetch may return the real peer.
+            if not evicted and await _evict_stale_peer(bot, user_id):
+                evicted = True
+                continue
+            raise UnresolvableTarget(
+                f"[400 PEER_ID_INVALID] Telegram cannot address target user {user_id} "
+                "with a zero access hash"
+            )
+        return peer
 
 
 async def ban_member(bot: Client, chat_id: int, user_id: int) -> None:

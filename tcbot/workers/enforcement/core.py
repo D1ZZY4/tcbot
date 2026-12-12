@@ -40,7 +40,7 @@ from tcbot.utils.dispatch import (
     is_permanent_telegram_error,
     throw_if_cancelled,
 )
-from tcbot.utils.errors.exceptions import UnresolvableTarget
+from tcbot.utils.errors.exceptions import UnresolvableTarget, is_global_auth_death
 from tcbot.utils.logger import get_logger
 from tcbot.utils.transport import TELEGRAM_ACTION_TIMEOUT
 from tcbot.workers.enforcement.gates import (
@@ -303,9 +303,24 @@ async def _process_run(
     # ! counts and spurious warn clearing. Kurigram's resolver already tries a
     # ! zero-hash lookup and the message cache, so a miss here is terminal.
     try:
+        if db.mtproto.is_auth_dead():
+            # * Parked session: defer without probing a dead key or
+            # * claiming targets. The caller's finally returns the run.
+            log.warning("Enforcement run=%d deferred: MTProto session parked", run_id)
+            return
         await telegram_actions.resolve_target(bot, target_user_id)
     except asyncio.CancelledError:
         raise
+    except TimeoutError:
+        # * A cold peer lookup can exceed the 3s budget transiently (remote
+        # * database or network stall). Defer, never cancel: the caller's
+        # * finally returns the claimed run to the queue for the next tick,
+        # * while raising here ships an ERROR report on every tick.
+        log.warning(
+            "Enforcement run=%d deferred: target resolution timed out",
+            run_id,
+        )
+        return
     except UnresolvableTarget as exc:
         log.warning("Enforcement run=%d cancelled: %s", run_id, exc)
         await moderation_delivery.cancel_run(
@@ -313,6 +328,18 @@ async def _process_run(
         )
         return
     except Exception as exc:
+        if is_global_auth_death(exc):
+            # * Park once and defer: no target was claimed, so no attempt is
+            # * consumed; the caller's finally returns the run to the queue
+            # * for the restart that re-logs in.
+            parked = await db.mtproto.note_auth_failure(exc)
+            if parked:
+                log.exception(
+                    "Enforcement run=%d deferred: MTProto auth session "
+                    "invalidated (parked)",
+                    run_id,
+                )
+            return
         # * A server peer refusal is permanent too. Without this branch it
         # * reached the broad tick handler, became an ERROR incident and left
         # * the run queued for another attempt every tick with no target.
@@ -513,6 +540,11 @@ async def _process_run(
             run_id, error_detail=reason, expected=expected
         )
         return
+    # * Refresh the delivery deadline from the fresh read: the demote gate
+    # * above can wait on Telegram sends, and _deliver must not send the
+    # * stale expiry captured before it (timed-mute cliff).
+    fresh_expires_at = fresh_action.get("expires_at")
+    expiry = fresh_expires_at if isinstance(fresh_expires_at, datetime) else None
 
     # * Claim in small chunks capped by the breaker's remaining failure
     # * headroom. A claim consumes one of the target's three attempts before
@@ -543,6 +575,47 @@ async def _process_run(
             )
             if chunk_size <= 0:
                 break
+        # * Per-chunk pre-claim recheck for applies: a chunk that landed
+        # * nothing skips the post-chunk re-read below, so without this the
+        # * next chunk could claim and deliver a timed mute already inside
+        # * Telegram's sub-30s forever window. Recheck before admission is
+        # * reserved and before claim_targets consumes an attempt, and
+        # * refresh the delivery expiry from the fresh read.
+        if operation == "apply" and processed > 0:
+            current = await moderation_delivery.load_run_action(run_id)
+            if current is None:
+                if await _corrective_lift_queued(run_id, action, operation):
+                    await moderation_delivery.cancel_run(
+                        run_id,
+                        error_detail="the action disappeared before delivery",
+                    )
+                else:
+                    log.error(
+                        "Enforcement run=%d deferred: corrective revoke could "
+                        "not be queued before a stale chunk",
+                        run_id,
+                    )
+                break
+            chunk_refusal = _delivery_refusal(
+                current, operation
+            ) or _delivery_expiry_refusal(current, operation, action_type)
+            if chunk_refusal is not None:
+                reason, expected = chunk_refusal
+                if not await _corrective_lift_queued(run_id, action, operation):
+                    log.error(
+                        "Enforcement run=%d deferred: corrective revoke could "
+                        "not be queued before a stale chunk",
+                        run_id,
+                    )
+                    break
+                await moderation_delivery.cancel_run(
+                    run_id, error_detail=reason, expected=expected
+                )
+                break
+            chunk_expires_at = current.get("expires_at")
+            expiry = (
+                chunk_expires_at if isinstance(chunk_expires_at, datetime) else None
+            )
         # * Reserve admission before the claim. Claiming charges one of the
         # * target's three attempts, so a circuit that opens during the claim
         # * await must not leave those slots skipped with no Telegram call.
@@ -636,8 +709,15 @@ async def _process_run(
             for target, result in zip(targets, chunk_results, strict=True)
         ]
         settled = await gather_bounded(updates)
+        auth_abort = False
         for target, result in zip(targets, settled, strict=True):
             if isinstance(result, BaseException):
+                if is_global_auth_death(result):
+                    # * Parked already in _record_target; keep this claim in
+                    # * flight so the caller's release refunds its attempt
+                    # * instead of burning it, and stop here.
+                    auth_abort = True
+                    continue
                 update_failed = True
                 log.error("Enforcement target ctx failed: %s", result, exc_info=result)
                 continue
@@ -645,6 +725,8 @@ async def _process_run(
             in_flight.pop(as_int(target.get("id")), None)
         results.extend(chunk_results)
         processed += len(targets)
+        if auth_abort:
+            break
         landed = [
             as_int(target.get("chat_id"))
             for target, result in zip(targets, chunk_results, strict=True)

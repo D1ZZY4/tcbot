@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from tcbot import database as db
 from tcbot.database import moderation_delivery
 from tcbot.utils.tasks import ClaimReleaseRegistry
 
@@ -34,7 +35,13 @@ async def _release_and_defer(claims: Sequence[Claim], run_ids: Sequence[int]) ->
     # * The target release is fenced by the attempt claimed here; a run-scoped
     # * write could terminalise another worker's delivery.
     pairs = [(target_id, attempt) for _run_id, target_id, attempt in claims]
-    await moderation_delivery.release_claimed_targets(pairs)
+    if db.mtproto.is_auth_dead():
+        # * The session was invalidated before delivery: hand each claim's
+        # * attempt increment back instead of spending it. This path is
+        # * database-only, so it runs safely after parking, before close.
+        await moderation_delivery.refund_claimed_targets(pairs)
+    else:
+        await moderation_delivery.release_claimed_targets(pairs)
     await moderation_delivery.defer_runs(run_ids)
 
 

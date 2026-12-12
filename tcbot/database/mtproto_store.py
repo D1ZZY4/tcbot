@@ -635,6 +635,27 @@ async def get_peer_by_id(store: PostgresStorage, peer_id: int) -> Any:
     return peer
 
 
+async def evict_peer(store: PostgresStorage, peer_id: int) -> None:
+    """Drop one stored peer from both layers so the next resolve refetches.
+
+    Kurigram refetches a peer (a zero-hash ``users.GetUsers`` lookup) only
+    on a storage miss, so a stale access hash must leave both the process
+    cache and the database row: cache-only eviction reloads the stale row,
+    and row-only eviction is shadowed by the cache hit. The second cache
+    pop closes the race where a concurrent resolve re-caches the old row
+    while the delete is in flight. Deleting the row also clears that
+    peer's stored usernames (one row per peer); ``fetch_peers``
+    repopulates them when present.
+    """
+    store._peer_cache.pop(peer_id, None)
+    await _retry_write(
+        lambda: run(
+            mtproto_state.delete().where(mtproto_state.c.id == store._peer(peer_id))
+        )
+    )
+    store._peer_cache.pop(peer_id, None)
+
+
 async def get_peer_by_username(store: PostgresStorage, username: str) -> Any:
     """Return the freshest InputPeer for *username*, or raise KeyError."""
     doc = await db_call(
@@ -863,6 +884,10 @@ class PostgresStorage(Storage):
     async def get_peer_by_id(self, peer_id: int) -> Any:
         """Return the InputPeer; delegates to the module-level helper."""
         return await get_peer_by_id(self, peer_id)
+
+    async def evict_peer(self, peer_id: int) -> None:
+        """Drop one stored peer; delegates to the module-level helper."""
+        return await evict_peer(self, peer_id)
 
     async def get_peer_by_username(self, username: str) -> Any:
         """Return the freshest InputPeer; delegates to the module-level helper."""

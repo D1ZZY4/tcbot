@@ -25,6 +25,7 @@ from tcbot.utils.errors.exceptions import (
     UnresolvableTarget,
     is_api_refusal,
     is_bad_request,
+    is_global_auth_death,
     is_local_peer_miss_or_pagination,
     is_rate_limit,
     is_unauthorized,
@@ -399,6 +400,7 @@ async def fan_out[T](
                 _cb.telegram.release_probe(
                     reached_service=is_api_refusal(exc)
                     and not is_rate_limit(exc)
+                    and not is_global_auth_death(exc)
                     and not is_local_peer_miss_or_pagination(exc),
                     probe_token=token if token else None,
                     owns_probe=legacy_delegated,
@@ -577,6 +579,12 @@ def is_permanent_telegram_error(exc: BaseException) -> bool:
     """
     if isinstance(exc, UnresolvableTarget):
         return True
+    # * Global auth death is never a permanent delivery failure: the worker
+    # * parks the shared session and defers, so attempts survive for the
+    # * restart that re-logs in. Checked before is_unauthorized, whose 401
+    # * family it subsumes.
+    if is_global_auth_death(exc):
+        return False
     # * A revoked token or a frozen account cannot recover by retrying the
     # * same call: both are terminal configuration/account states.
     if is_unauthorized(exc) or isinstance(exc, FrozenMethodInvalid):
