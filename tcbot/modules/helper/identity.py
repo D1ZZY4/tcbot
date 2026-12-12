@@ -426,13 +426,39 @@ async def can_manage_group(
     lookups fail closed: a staff-role or membership failure denies, so an
     outage never grants. Cancellation always propagates.
 
+    The federation-staff branch additionally requires the staffer to be free
+    of an active federation ban: demote-before-enforcement is best-effort,
+    so a banned holder can keep a role row, and rank alone must not admit
+    it here (disconnect, group locale) any more than it admits moderation
+    commands. A failed ban read denies the staff branch. The Telegram
+    creator branch stays independent of federation state: a federation ban
+    removes federation authority, not Telegram group ownership, so a
+    creator manages their own group either way.
+
     With ``fresh=True`` the staff check reads the effective role directly
     from the database so a demotion in another process is never hidden for up
     to the 60 s role TTL. Enforcement callers use it; display-only callers
     keep the cached fast path.
     """
-    if await db.users_roles.is_staff(user_id, fresh=fresh):
-        return True
+    # * The staff and own-ban reads are independent; gather them so the
+    # * staff branch costs one round trip.
+    staff_r, ban_r = await asyncio.gather(
+        db.users_roles.is_staff(user_id, fresh=fresh),
+        db.bans_db.get_active_ban(user_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((staff_r, ban_r))
+    if isinstance(staff_r, BaseException):
+        raise staff_r
+    if staff_r:
+        if isinstance(ban_r, BaseException):
+            log.warning("group manage ban lookup failed for %d: %s", user_id, ban_r)
+            return False
+        if ban_r is None:
+            return True
+        log.warning("group manage refused for banned staff holder %d", user_id)
+        # * Fall through to the creator probe: Telegram ownership is a
+        # * separate authority from federation staff rank.
     try:
         member = await asyncio.wait_for(
             bot.get_chat_member(chat_id, user_id), timeout=TELEGRAM_LOOKUP_TIMEOUT

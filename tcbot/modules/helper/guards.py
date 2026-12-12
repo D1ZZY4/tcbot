@@ -29,6 +29,7 @@ from tcbot.utils.text import esc
 if TYPE_CHECKING:
     from typing import Any
 
+    from tcbot.database.documents import BanDoc
     from tcbot.database.users_roles import RoleName
 
 log = get_logger(__name__)
@@ -276,22 +277,30 @@ async def resolve_and_check(
     reads the executor role here as before.
 
     On success, returns ``(executor_role, target_role)``.
+
+    The executor's own active ban is checked here as well, so the helper
+    is safe to rely on without a tier decorator having run first: a
+    banned holder whose role row survived a failed demote keeps no
+    moderation authority through this gate either. A failed ban read
+    fails closed with the same retry notice as a failed role read.
     """
     # * Moderation replies render in the group locale like every other
     # * command reply; resolution never raises (falls back to default).
     # * The locale read is independent of the role reads and joins their
     # * gather instead of costing a serial round trip first.
     chat = msg.chat
+    executor_ban_r: BanDoc | BaseException | None
     if executor_role is None:
-        locale_r, executor_role_r, target_role_r = await asyncio.gather(
+        locale_r, executor_role_r, target_role_r, executor_ban_r = await asyncio.gather(
             effective_locale(
                 getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
             ),
             db.users_roles.get_effective_role(executor_id, fresh=True),
             db.users_roles.get_effective_role(target_id, fresh=True),
+            db.bans_db.get_active_ban(executor_id),
             return_exceptions=True,
         )
-        throw_if_cancelled((locale_r, executor_role_r, target_role_r))
+        throw_if_cancelled((locale_r, executor_role_r, target_role_r, executor_ban_r))
         if isinstance(locale_r, BaseException):
             raise locale_r
         locale = locale_r
@@ -307,8 +316,16 @@ async def resolve_and_check(
                 target_id,
                 target_role_r,
             )
-        if isinstance(executor_role_r, BaseException) or isinstance(
-            target_role_r, BaseException
+        if isinstance(executor_ban_r, BaseException):
+            log.warning(
+                "resolve_and_check executor ban lookup failed for %d: %s",
+                executor_id,
+                executor_ban_r,
+            )
+        if (
+            isinstance(executor_role_r, BaseException)
+            or isinstance(target_role_r, BaseException)
+            or isinstance(executor_ban_r, BaseException)
         ):
             await reply_rich(
                 msg,
@@ -319,18 +336,21 @@ async def resolve_and_check(
         executor_role = executor_role_r
         target_role = target_role_r
     else:
-        locale_r, target_role_r = await asyncio.gather(
+        locale_r, target_role_r, executor_ban_r = await asyncio.gather(
             effective_locale(
                 getattr(chat, "type", None), executor_id, getattr(chat, "id", 0)
             ),
             db.users_roles.get_effective_role(target_id, fresh=True),
+            db.bans_db.get_active_ban(executor_id),
             return_exceptions=True,
         )
-        throw_if_cancelled((locale_r, target_role_r))
+        throw_if_cancelled((locale_r, target_role_r, executor_ban_r))
         if isinstance(locale_r, BaseException):
             raise locale_r
         locale = locale_r
-        if isinstance(target_role_r, BaseException):
+        if isinstance(target_role_r, BaseException) or isinstance(
+            executor_ban_r, BaseException
+        ):
             log.warning(
                 "resolve_and_check target role lookup failed for %d: %s",
                 target_id,
@@ -343,6 +363,13 @@ async def resolve_and_check(
             )
             return None, None
         target_role = target_role_r
+    if executor_ban_r is not None:
+        await reply_rich(
+            msg,
+            replies.refuse_banned_executor(locale, plain=True),
+            log_label="resolve_and_check banned-executor",
+        )
+        return None, None
     if required_rank(min_role) > db.users_roles.role_rank(executor_role):
         await reply_rich(
             msg,

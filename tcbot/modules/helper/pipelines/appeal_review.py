@@ -122,18 +122,37 @@ async def _decision_role_still_valid(
 
     The entry checks read the role before the ban fetch, the claim, and the
     target lookups. A reviewer demoted across those awaits would otherwise
-    still lift a ban or reject an appeal with a stale rank.
+    still lift a ban or reject an appeal with a stale rank. The reviewer's
+    own active ban is read in the same wave: a banned holder whose role row
+    survived a failed demote (best-effort by design) must not decide appeals
+    on rank alone, exactly like every other enforcement gate. Both reads
+    fail closed.
     """
-    try:
-        role = await db.users_roles.get_effective_role(admin_id, fresh=True)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
+    role_r, reviewer_ban_r = await asyncio.gather(
+        db.users_roles.get_effective_role(admin_id, fresh=True),
+        db.bans_db.get_active_ban(admin_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((role_r, reviewer_ban_r))
+    if isinstance(role_r, BaseException) or isinstance(reviewer_ban_r, BaseException):
         log.warning(
-            "%s appeal: reviewer role re-read failed for %d: %s", action, admin_id, exc
+            "%s appeal: reviewer re-read failed for %d: role=%s ban=%s",
+            action,
+            admin_id,
+            role_r,
+            reviewer_ban_r,
         )
         await _answer_review(q, locale, "appeals.review.db_retry")
         return False
+    if reviewer_ban_r is not None:
+        log.warning(
+            "%s appeal refused: reviewer %d holds an active federation ban",
+            action,
+            admin_id,
+        )
+        await answer_alert(q, replies.refuse_banned_executor(locale, plain=True))
+        return False
+    role = role_r
     if role not in db.users_roles.OWNER_ADMIN_ROLES:
         log.warning("%s appeal refused: reviewer %d was demoted", action, admin_id)
         await _answer_review(q, locale, "appeals.review.not_authorized")
@@ -714,16 +733,19 @@ class AppealReviewMixin(AppealVerdictsMixin):
             except Exception as exc:
                 log.debug("Appeal malformed-payload answer failed: %s", exc)
             return
-        # * Locale joins the role+ban gather: all three inputs are available
+        # * Locale joins the role+ban gather: all four inputs are available
         # * at entry, and the per-branch alert reservation below is preserved
-        # * because no answer is sent until the gather settles.
-        locale_r, role_result, ban_result = await asyncio.gather(
+        # * because no answer is sent until the gather settles. The fourth
+        # * read is the reviewer's own active ban: rank alone must not admit
+        # * a federation-banned reviewer (see _decision_role_still_valid).
+        locale_r, role_result, ban_result, reviewer_ban_r = await asyncio.gather(
             locale_for_update(ctx),
             db.users_roles.get_effective_role(admin.id, fresh=True),
             db.bans_db.get_ban(ban_id),
+            db.bans_db.get_active_ban(admin.id),
             return_exceptions=True,
         )
-        throw_if_cancelled((locale_r, role_result, ban_result))
+        throw_if_cancelled((locale_r, role_result, ban_result, reviewer_ban_r))
         if isinstance(locale_r, BaseException):
             raise locale_r
         locale = locale_r
@@ -748,6 +770,29 @@ class AppealReviewMixin(AppealVerdictsMixin):
                 )
             except Exception as exc:
                 log.debug("Appeal not-authorized answer failed: %s", exc)
+            return
+        if isinstance(reviewer_ban_r, BaseException):
+            log.warning(
+                "Appeal reviewer ban lookup failed for %d: %s",
+                admin.id,
+                reviewer_ban_r,
+            )
+            try:
+                await answer_alert(q, t("appeals.review.db_retry", locale, plain=True))
+            except Exception as exc:
+                log.debug("Appeal reviewer-ban answer failed: %s", exc)
+            return
+        if reviewer_ban_r is not None:
+            log.warning(
+                "Appeal review refused: reviewer %d holds an active federation ban",
+                admin.id,
+            )
+            try:
+                await answer_alert(
+                    q, replies.refuse_banned_executor(locale, plain=True)
+                )
+            except Exception as exc:
+                log.debug("Appeal banned-reviewer answer failed: %s", exc)
             return
         if isinstance(ban_result, BaseException):
             log.error(

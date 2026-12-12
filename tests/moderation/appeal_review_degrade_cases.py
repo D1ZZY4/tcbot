@@ -15,6 +15,7 @@ import pytest
 
 from tcbot import cfg
 from tcbot import database as db
+from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.pipelines import appeal_review
 from tcbot.utils.i18n import t
 
@@ -165,3 +166,105 @@ def test_ban_read_failure_alerts_and_keeps_card(
 
     assert query.answers[-1] == (_expected_retry(), True)
     assert query.edits == []
+
+
+def test_a_banned_reviewer_is_refused_at_decision_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retained role must not let a banned reviewer lift or reject a ban."""
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        return "admin"
+
+    async def _active_ban(user_id: int) -> dict[str, int]:
+        return {"id": 11}
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _active_ban)
+    query = _FakeQuery("appeal_approve_abc_1")
+
+    allowed = asyncio.run(
+        appeal_review._decision_role_still_valid(
+            query, "en-US", 7, "moderator", action="approve"
+        )
+    )
+
+    assert allowed is False
+    assert query.answers[-1] == (
+        replies.refuse_banned_executor("en-US", plain=True),
+        True,
+    )
+
+
+def test_a_failed_reviewer_ban_read_fails_closed_at_decision_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unreadable reviewer ban state refuses the decision like a bad role."""
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        return "admin"
+
+    async def _boom(user_id: int) -> object:
+        raise RuntimeError("db blip")
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _boom)
+    query = _FakeQuery("appeal_reject_abc_1")
+
+    allowed = asyncio.run(
+        appeal_review._decision_role_still_valid(
+            query, "en-US", 7, "moderator", action="reject"
+        )
+    )
+
+    assert allowed is False
+    assert query.answers[-1] == (_expected_retry(), True)
+
+
+def test_a_banned_reviewer_is_refused_before_the_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The entry gate refuses before any review slot is consumed."""
+    claimed: list[tuple[str, int]] = []
+
+    async def _role(user_id: int, *, fresh: bool = False) -> str:
+        return "admin"
+
+    async def _active_ban(user_id: int) -> dict[str, int]:
+        return {"id": 11}
+
+    async def _ban(ban_id: str) -> dict[str, Any]:
+        return {
+            "is_active": True,
+            "target_user_id": 42,
+            "review_message_id": 1,
+            "actor_user_id": 9,
+        }
+
+    async def _claim(ban_id: str, review_msg_id: int) -> bool:
+        claimed.append((ban_id, review_msg_id))
+        return True
+
+    async def _locale(update: object) -> str:
+        return "en-US"
+
+    monkeypatch.setattr(db.users_roles, "get_effective_role", _role)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _active_ban)
+    monkeypatch.setattr(db.bans_db, "get_ban", _ban)
+    monkeypatch.setattr(db.bans_db, "claim_appeal_decision", _claim)
+    monkeypatch.setattr(appeal_review, "locale_for_update", _locale)
+
+    query = _FakeQuery("appeal_approve_abc_1")
+    asyncio.run(
+        appeal_review.AppealReviewMixin().on_decision(
+            _FakeUpdate(query),  # type: ignore[arg-type]
+            None,  # type: ignore[arg-type]
+        )
+    )
+
+    assert query.answers[-1] == (
+        replies.refuse_banned_executor("en-US", plain=True),
+        True,
+    )
+    assert query.edits == []
+    assert claimed == []

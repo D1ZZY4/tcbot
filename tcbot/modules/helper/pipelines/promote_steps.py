@@ -51,17 +51,31 @@ async def _executor_role_at_mutation(
 
     The ban guard between entry and the write is a database round trip. A
     demotion landing there makes the entry-time rank stale, so the grant must
-    bind to a second fresh read instead. Returns ``(role, error_text)``; an
-    error text means the role could not be verified and the caller must refuse.
+    bind to a second fresh read instead. The executor's own active ban is
+    read in the same wave: a ban landing after the entry check must not
+    still grant rank on the entry-time verdict. Returns ``(role,
+    error_text)``; an error text means the executor could not be verified
+    and the caller must refuse.
     """
-    try:
-        role = await db.users_roles.get_effective_role(admin_id, fresh=True)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.warning("%s executor role recheck failed for %d", log_label, admin_id)
+    role_r, ban_r = await asyncio.gather(
+        db.users_roles.get_effective_role(admin_id, fresh=True),
+        db.bans_db.get_active_ban(admin_id),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((role_r, ban_r))
+    if isinstance(role_r, BaseException) or isinstance(ban_r, BaseException):
+        log.warning(
+            "%s executor recheck failed for %d: role=%s ban=%s",
+            log_label,
+            admin_id,
+            role_r,
+            ban_r,
+        )
         return None, t("admins.error.role_lookup_failed", locale)
-    return role, None
+    if ban_r is not None:
+        log.warning("%s executor %d holds an active ban", log_label, admin_id)
+        return None, replies.refuse_banned_executor(locale, plain=True)
+    return role_r, None
 
 
 class Promote:

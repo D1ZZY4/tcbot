@@ -15,6 +15,7 @@ import pytest
 from tcbot import cfg
 from tcbot import database as db
 from tcbot.modules import disconnecting as disc
+from tcbot.modules.helper import identity
 from tcbot.modules.helper.menus import replies
 from tcbot.modules.helper.rich.button import ANONYMOUS_BOT_ID
 from tcbot.utils.i18n import t
@@ -454,6 +455,95 @@ def test_tcdisconnect_cancelled_log_send_propagates(
     ctx = _ctx(118)
     with pytest.raises(asyncio.CancelledError):
         _run(ctx)
+
+
+class _MemberProbe:
+    """``get_chat_member`` double recording probes and returning one status."""
+
+    def __init__(self, status: str) -> None:
+        self._status = status
+        self.probes: list[tuple[int, int]] = []
+
+    async def get_chat_member(self, chat_id: int, user_id: int) -> SimpleNamespace:
+        self.probes.append((chat_id, user_id))
+        return SimpleNamespace(status=self._status)
+
+
+def _stub_staff_and_ban(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    staff: bool,
+    ban: object,
+) -> None:
+    async def _is_staff(_uid: int, *, fresh: bool = False) -> bool:
+        return staff
+
+    async def _active_ban(_uid: int) -> object:
+        if isinstance(ban, BaseException):
+            raise ban
+        return ban
+
+    monkeypatch.setattr(db.users_roles, "is_staff", _is_staff)
+    monkeypatch.setattr(db.bans_db, "get_active_ban", _active_ban)
+
+
+def test_can_manage_group_refuses_a_banned_staff_holder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retained role must not admit a banned Admin to group management."""
+    _stub_staff_and_ban(monkeypatch, staff=True, ban={"id": 3})
+    probe = _MemberProbe("member")
+
+    allowed = asyncio.run(identity.can_manage_group(probe, -100123, 201))  # type: ignore[arg-type]
+
+    assert allowed is False
+
+
+def test_can_manage_group_admits_clean_staff_without_a_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_staff_and_ban(monkeypatch, staff=True, ban=None)
+    probe = _MemberProbe("member")
+
+    allowed = asyncio.run(identity.can_manage_group(probe, -100123, 202))  # type: ignore[arg-type]
+
+    assert allowed is True
+    assert probe.probes == []
+
+
+def test_can_manage_group_staff_ban_read_failure_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_staff_and_ban(monkeypatch, staff=True, ban=RuntimeError("db blip"))
+    probe = _MemberProbe("member")
+
+    allowed = asyncio.run(identity.can_manage_group(probe, -100123, 203))  # type: ignore[arg-type]
+
+    assert allowed is False
+
+
+def test_can_manage_group_banned_creator_keeps_creator_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Telegram ownership is independent of federation ban state."""
+    _stub_staff_and_ban(monkeypatch, staff=True, ban={"id": 3})
+    probe = _MemberProbe("owner")
+
+    allowed = asyncio.run(identity.can_manage_group(probe, -100123, 204))  # type: ignore[arg-type]
+
+    assert allowed is True
+    assert probe.probes == [(-100123, 204)]
+
+
+def test_can_manage_group_non_staff_creator_still_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_staff_and_ban(monkeypatch, staff=False, ban=None)
+    probe = _MemberProbe("owner")
+
+    allowed = asyncio.run(identity.can_manage_group(probe, -100123, 205))  # type: ignore[arg-type]
+
+    assert allowed is True
 
 
 def test_rmtc_decorators_keep_the_required_order() -> None:
