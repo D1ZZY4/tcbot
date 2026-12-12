@@ -13,7 +13,7 @@ import pytest
 
 from tcbot.database import erasure_db
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[2]
 _SCHEMA = _ROOT / "tcbot/database/schema"
 
 

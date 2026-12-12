@@ -288,5 +288,5 @@ listed in [reference/callbacks.md](../reference/callbacks.md).
 uv run pytest tests/ -q -k appeal
 ```
 
-Relevant tests include `tests/test_appeal_*.py` and
-`tests/test_notification_worker.py`.
+Relevant tests include `tests/moderation/appeal_*_cases.py` and
+`tests/runtime/notification_worker_cases.py`.

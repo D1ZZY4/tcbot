@@ -176,4 +176,4 @@ the target and action identifiers.
 uv run pytest tests/ -q -k kick
 ```
 
-Relevant tests include `tests/test_kick_guard.py` and `tests/test_kick_summary.py`.
+Relevant tests include `tests/authz/kick_guard_cases.py` and `tests/moderation/kick_summary_cases.py`.

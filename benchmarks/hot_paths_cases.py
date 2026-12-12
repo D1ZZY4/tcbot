@@ -25,4 +25,4 @@ def test_hot_path(benchmark: Any, case: SyncCase) -> None:
     """Time one workload and keep its result observable."""
     result = benchmark(case.op)
 
-    assert result is not None or case.name.startswith(("cache:", "text:"))
+    assert result is not None

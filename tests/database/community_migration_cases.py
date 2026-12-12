@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 _MIGRATION_SCHEMA: str = worker_schema("tcbot_community_migration")
 
 # * The repository root holds alembic.ini and the alembic/ script directory.
-_ROOT: Path = Path(__file__).resolve().parents[1]
+_ROOT: Path = Path(__file__).resolve().parents[2]
 
 # * The archive and log chats the legacy proof and log messages live in.
 _PROOFS_CHAT: int = -100999

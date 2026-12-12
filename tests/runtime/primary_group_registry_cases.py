@@ -77,7 +77,7 @@ def test_primary_chat_is_a_single_database_source() -> None:
 def test_enforcement_target_trigger_admits_the_primary_chat() -> None:
     """The trigger must not reject the inactive main group it is told about."""
     sql = (
-        Path(__file__).resolve().parents[1]
+        Path(__file__).resolve().parents[2]
         / "tcbot"
         / "database"
         / "schema"

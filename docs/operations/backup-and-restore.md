@@ -97,7 +97,7 @@ line at all.
 For a plain SQL dump, apply it with `psql` against the target database. After
 the restore, query the `alembic_version` table and compare its value with the
 newest revision in `alembic/versions/` (currently
-`0039_repoint_delivery_targets`). The bot applies any pending revisions at
+`0041_expired_revoke_episodes`). The bot applies any pending revisions at
 startup, so a restored database behind the code head is upgraded automatically.
 Downgrades do not rewind most recent revisions. For `0029` through `0037`:
 
@@ -114,6 +114,8 @@ Downgrades do not rewind most recent revisions. For `0029` through `0037`:
 | `0037_erasure_guard_columns` | No-op: the stricter erasure guard stays |
 | `0038_expiry_batches` | Drops the claim index; the additive batch functions stay |
 | `0039_repoint_delivery_targets` | No-op: scoped cron names and repoint moves stay |
+| `0040_repoint_duplicate_targets` | No-op: the stranded-duplicate repoint guard stays |
+| `0041_expired_revoke_episodes` | No-op: expired revokes keep minting fresh episodes after terminal failures |
 
 A downgrade across a no-op revision moves only the version stamp. Running
 older code against a schema that already applied those revisions can
@@ -159,5 +161,5 @@ the matching application version or a backup restore, not a downgrade.
 
 ## Validation hints
 
-Relevant tests include `tests/test_migrations.py`,
-`tests/test_migration_bootstrap.py`, and `tests/test_schema_*.py`.
+Relevant tests include `tests/database/migrations_cases.py`,
+`tests/database/migration_bootstrap_cases.py`, and `tests/database/schema_*_cases.py`.

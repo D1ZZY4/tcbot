@@ -210,7 +210,7 @@ when available.
 
 `code()` renders ids inside literal code spans, and `bold()` wraps static
 labels. Do not combine a mention button and `code(x)` for the same value. The test
-file `tests/test_formatter.py` pins these shapes.
+file `tests/rich/formatter_cases.py` pins these shapes.
 
 ## Erasure and username validation
 

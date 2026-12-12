@@ -10,7 +10,7 @@ import ast
 import re
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
+_ROOT = Path(__file__).resolve().parents[2]
 # * Operator scripts send the CI notice too, so the guard covers every Python
 # * file that can reach Telegram, not only the bot package.
 _SOURCE_DIRS = (_ROOT / "tcbot", _ROOT / "scripts")

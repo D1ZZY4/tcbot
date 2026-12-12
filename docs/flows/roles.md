@@ -203,5 +203,5 @@ terminal. The approval path also refuses a request whose status is no longer
 uv run pytest tests/ -q -k role
 ```
 
-Relevant tests include `tests/test_role_*.py`, `tests/test_promotion_*.py`, and
-`tests/test_demote_*.py`.
+Relevant tests include `tests/authz/role_*_cases.py`, `tests/authz/promotion_*_cases.py`, and
+`tests/authz/demote_*_cases.py`.

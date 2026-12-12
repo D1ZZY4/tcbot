@@ -162,7 +162,7 @@ def test_the_head_revision_reapplies_the_schema(
     dropped table. The forward revision is what repairs those deployments.
     """
     path = (
-        pathlib.Path(__file__).resolve().parents[1]
+        pathlib.Path(__file__).resolve().parents[2]
         / "alembic/versions/0024_reapply_schema_after_rules_removal.py"
     )
     spec = importlib.util.spec_from_file_location("_head_revision", path)
@@ -186,7 +186,7 @@ def test_the_stale_overload_revision_drops_the_old_signatures(
 ) -> None:
     """The repair must name the exact old signatures before reapplying the schema."""
     path = (
-        pathlib.Path(__file__).resolve().parents[1]
+        pathlib.Path(__file__).resolve().parents[2]
         / "alembic/versions/0029_drop_stale_overloads.py"
     )
     spec = importlib.util.spec_from_file_location("_stale_overload_revision", path)
@@ -218,7 +218,7 @@ def test_the_expiry_index_revision_creates_the_partial_index(
 ) -> None:
     """The upgrade must target active deadlines only, not every decision."""
     path = (
-        pathlib.Path(__file__).resolve().parents[1]
+        pathlib.Path(__file__).resolve().parents[2]
         / "alembic/versions/0030_index_active_expiry.py"
     )
     spec = importlib.util.spec_from_file_location("_expiry_index_revision", path)
@@ -250,7 +250,7 @@ def test_every_revision_id_fits_the_version_column() -> None:
     boot even though the revision's schema changes were valid.
     """
     scripts = ScriptDirectory(
-        str(pathlib.Path(__file__).resolve().parents[1] / "alembic")
+        str(pathlib.Path(__file__).resolve().parents[2] / "alembic")
     )
     for revision in scripts.walk_revisions():
         assert len(revision.revision) <= 32, revision.revision
@@ -259,7 +259,7 @@ def test_every_revision_id_fits_the_version_column() -> None:
 def test_the_revision_chain_has_a_single_head() -> None:
     """A fork or a missing parent would silently skip part of the schema."""
     scripts = ScriptDirectory(
-        str(pathlib.Path(__file__).resolve().parents[1] / "alembic")
+        str(pathlib.Path(__file__).resolve().parents[2] / "alembic")
     )
     assert len(scripts.get_heads()) == 1
 
@@ -267,7 +267,7 @@ def test_the_revision_chain_has_a_single_head() -> None:
 def test_the_outbox_downgrade_removes_its_retention_policy() -> None:
     """A rollback must not leave a policy for a table it just dropped."""
     path = (
-        pathlib.Path(__file__).resolve().parents[1]
+        pathlib.Path(__file__).resolve().parents[2]
         / "alembic/versions/0006_notification_tasks.py"
     )
     source = path.read_text(encoding="utf-8")

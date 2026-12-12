@@ -13,7 +13,7 @@ work: it measures application code, not the network.
 | `__main__.py` | The standalone command-line entry point: arguments, run, and output. |
 | `measure.py` | Measurement primitives: case shapes, statistics, runners, load average, and the report table. |
 | `hot_paths.py` | The measured workloads, shared by every runner. |
-| `test_hot_paths.py` | The pytest-benchmark suite over the synchronous workloads. |
+| `hot_paths_cases.py` | The pytest-benchmark suite over the synchronous workloads. |
 | `micro.py` | The pyperf microbenchmarks. |
 | `profiles.py` | Profiling entry points: yappi CPU stats, an external-profiler workload, and the loopback health server for locust. |
 | `locustfile.py` | The locust user that polls the health endpoint. |

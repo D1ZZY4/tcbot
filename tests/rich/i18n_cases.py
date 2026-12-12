@@ -70,7 +70,7 @@ from tcbot.utils.prefixes import _PrefixedCommandFilter
 from tcbot.utils.text import esc
 from tests.postgres_support import reset_community, seed_users
 
-ROOT = Path(__file__).resolve().parent.parent / "i18n"
+ROOT = Path(__file__).resolve().parents[2] / "i18n"
 
 
 def placeholders(template: str) -> set[str]:

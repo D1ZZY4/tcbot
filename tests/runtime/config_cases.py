@@ -457,7 +457,7 @@ def test_local_config_defines_no_removed_variables() -> None:
     transport or configuration removal, which is how the webhook settings
     survived their own removal. Values are deliberately never read.
     """
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     example = _assigned_env_names(root / "config.env.example")
     assert example, "the example template must define the configuration keys"
     local = root / "config.env"

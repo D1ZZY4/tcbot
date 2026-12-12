@@ -302,6 +302,6 @@ re-checks rank before it renders. See [Permissions](permissions.md).
 uv run pytest -q -k stats
 ```
 
-Relevant tests include `tests/test_stats_roles.py`, `tests/test_stats_list_headers.py`,
-`tests/test_check_pagination.py`, `tests/test_check_rich_panel.py`, and
-`tests/test_pagination.py`.
+Relevant tests include `tests/rich/stats_roles_cases.py`, `tests/rich/stats_list_headers_cases.py`,
+`tests/rich/check_pagination_cases.py`, `tests/rich/check_rich_panel_cases.py`, and
+`tests/runtime/pagination_cases.py`.

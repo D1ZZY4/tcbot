@@ -239,6 +239,6 @@ an executor segment, and stats and moderation panes re-check rank. See
 uv run pytest tests/ -q -k keyboard
 ```
 
-Relevant tests include `tests/test_keyboards.py`, `tests/test_drill_kb.py`,
-`tests/test_keyboard_locale_contract.py`, `tests/test_rich_modules.py`, and
-`tests/test_callback_freshness.py`.
+Relevant tests include `tests/rich/keyboards_cases.py`, `tests/rich/drill_kb_cases.py`,
+`tests/rich/keyboard_locale_contract_cases.py`, `tests/rich/rich_modules_cases.py`, and
+`tests/authz/callback_freshness_cases.py`.

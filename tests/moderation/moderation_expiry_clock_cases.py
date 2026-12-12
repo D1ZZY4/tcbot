@@ -35,7 +35,7 @@ def test_the_insert_trigger_expires_prior_actions_on_the_database_clock() -> Non
 def test_a_new_head_revision_reapplies_the_schema() -> None:
     """Existing deployments receive the corrected function on upgrade."""
     path = (
-        Path(__file__).resolve().parents[1]
+        Path(__file__).resolve().parents[2]
         / "alembic/versions/0021_moderation_expiry_clock.py"
     )
     source = path.read_text(encoding="utf-8")

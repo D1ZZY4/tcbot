@@ -14,7 +14,7 @@ from tcbot.modules.helper.menus import info as panels
 from tcbot.modules.helper.pipelines import connect_verify
 from tcbot.modules.helper.pipelines.connect_added import BuildConnection
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[2]
 _LOCALES = ("en-US", "id-ID")
 
 

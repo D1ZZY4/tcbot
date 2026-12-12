@@ -221,4 +221,4 @@ sent through the rich transport with no parse mode.
 uv run pytest tests/ -q -k mute
 ```
 
-Relevant tests include `tests/test_mute_*.py` and `tests/test_time_and_date.py`.
+Relevant tests include `tests/moderation/mute_*_cases.py` and `tests/runtime/time_and_date_cases.py`.

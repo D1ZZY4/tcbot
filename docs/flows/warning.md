@@ -207,4 +207,4 @@ keys. Failures log with the target and chat identifiers.
 uv run pytest tests/ -q -k warn
 ```
 
-Relevant tests include `tests/test_warn_*.py`.
+Relevant tests include `tests/moderation/warn_*_cases.py`.

@@ -97,7 +97,7 @@ same revocation as a default privilege for later functions, so the
 the platform `service_role`.
 
 `alembic/versions/` holds numbered revisions; the current head is
-`0039_repoint_delivery_targets`.
+`0041_expired_revoke_episodes`.
 `database/migrations.py` applies them at startup under an advisory lock so two
 instances cannot migrate concurrently. A schema bootstrapped from metadata but
 missing `alembic_version` gets the SQL objects applied and is then stamped at
@@ -167,7 +167,7 @@ caches. See [Runtime](runtime.md#cache-mechanics) for the invalidation guards.
 
 ## Validation hints
 
-- `tests/test_engine_client.py`, `tests/test_db_call_transport.py`, and
-  `tests/test_postgres_circuit.py` cover the engine boundary.
-- `tests/test_schema_*.py` and `tests/test_migrations.py` cover schema objects.
+- `tests/database/engine_client_cases.py`, `tests/database/db_call_transport_cases.py`, and
+  `tests/database/postgres_circuit_cases.py` cover the engine boundary.
+- `tests/database/schema_*_cases.py` and `tests/database/migrations_cases.py` cover schema objects.
 - Database-backed tests use the `test` schema and skip when no server is configured.

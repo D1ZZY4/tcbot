@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from tcbot.modules.helper.pipelines import warn_executor, warn_manage
-from tests.test_role_assignment_rules import _bot
+from tests.authz.role_assignment_rules_cases import _bot
 
 
 def test_warn_manage_delivery_cancellation_propagates(

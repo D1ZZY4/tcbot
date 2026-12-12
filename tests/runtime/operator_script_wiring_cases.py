@@ -116,7 +116,7 @@ def test_dump_schema_refuses_a_missing_object_kind() -> None:
 
 def test_every_committed_function_routes_to_a_loaded_file() -> None:
     """A regeneration must never move a function into an unloaded file."""
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     functions_dir = root / "tcbot" / "database" / "schema" / "functions"
     names = [
         match.group(1)

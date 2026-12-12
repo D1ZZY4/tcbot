@@ -63,7 +63,7 @@ def test_cancellation_never_terminalises_another_workers_claim() -> None:
 def test_python_and_sql_delivery_limits_agree() -> None:
     """The attempt ceiling and stale window cannot drift between layers."""
     sql = (
-        Path(__file__).resolve().parents[1]
+        Path(__file__).resolve().parents[2]
         / "tcbot"
         / "database"
         / "schema"
@@ -100,7 +100,7 @@ def test_exhausted_targets_are_never_requeued() -> None:
     ``attempts_exhausted`` outcome; it is shared with pg_cron.
     """
     sql = (
-        Path(__file__).resolve().parents[1]
+        Path(__file__).resolve().parents[2]
         / "tcbot"
         / "database"
         / "schema"

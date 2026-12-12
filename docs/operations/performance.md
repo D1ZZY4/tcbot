@@ -137,9 +137,9 @@ speculatively.
 
 ## Validation hints
 
-- `tests/test_dispatch.py` and `tests/test_circuit_breaker.py` cover concurrency.
-- `tests/test_cache_*.py` covers invalidation and outage behavior.
-- `tests/test_scheduler_budgets.py` and `tests/test_moderation_enforcement.py`
+- `tests/runtime/dispatch_cases.py` and `tests/runtime/circuit_breaker_cases.py` cover concurrency.
+- `tests/database/cache_*_cases.py` covers invalidation and outage behavior.
+- `tests/runtime/scheduler_budgets_cases.py` and `tests/moderation/moderation_enforcement_cases.py`
   cover worker limits.
 
 Run a focused check with:

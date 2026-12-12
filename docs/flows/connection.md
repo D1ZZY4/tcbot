@@ -285,5 +285,5 @@ rich transport so its Connect/Cancel buttons render as rich buttons.
 uv run pytest tests/ -q -k connect
 ```
 
-Relevant tests include `tests/test_connect_*.py`, `tests/test_complete_join.py`,
-and `tests/test_greeting_semaphore.py`.
+Relevant tests include `tests/moderation/connect_*_cases.py`, `tests/telegram/complete_join_cases.py`,
+and `tests/telegram/greeting_semaphore_cases.py`.

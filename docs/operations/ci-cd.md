@@ -31,7 +31,7 @@ them needs real secrets.
 - Ruff runs `ruff format --check .` and `ruff check .`. It also enforces the
   1,000-line file budget across `tcbot/`, checks that `import tcbot` works, and
   smoke-imports the `benchmarks/` workspace (plus a collect-only pass over
-  `benchmarks/test_hot_paths.py`, which the default `testpaths` discovery
+  `benchmarks/hot_paths_cases.py`, which the default `testpaths` discovery
   excludes) so a rename in the measured helpers fails here instead of at the
   next manual benchmark run.
 - Pyright runs `uv run pyright`.

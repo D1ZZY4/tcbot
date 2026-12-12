@@ -21,7 +21,7 @@ from pathlib import Path
 
 from tcbot.modules.helper.rich.edit_msg import cb_error_edit
 
-_TCBOT_ROOT = Path(__file__).resolve().parent.parent / "tcbot"
+_TCBOT_ROOT = Path(__file__).resolve().parents[2] / "tcbot"
 
 # * The keywords the helper accepts. A call site that passes anything else
 # * raises TypeError at runtime, which is how a helper signature change can

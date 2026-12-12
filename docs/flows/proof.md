@@ -193,5 +193,5 @@ for the rich send path.
 uv run pytest tests/ -q -k proof
 ```
 
-Relevant tests include `tests/test_proof_items.py`, `tests/test_ban_flush_cleanup.py`,
-and `tests/test_moderation_enforcement.py`.
+Relevant tests include `tests/moderation/proof_items_cases.py`, `tests/moderation/ban_flush_cleanup_cases.py`,
+and `tests/moderation/moderation_enforcement_cases.py`.

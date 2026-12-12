@@ -138,12 +138,13 @@ ignore = [
 
 "tcbot/modules/**/__init__.py" = [
     "F401",
-] # Package initializers intentionally expose re-export surfaces
+] # Package initializers intentionally expose re-export surfaces. The database facades (base, bans_db, cache) re-export through __all__ instead and need no ignore.
 
 
 [tool.pytest.ini_options]
 
 testpaths = ["tests"]
+python_files = ["*_cases.py"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

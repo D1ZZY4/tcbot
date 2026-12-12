@@ -108,7 +108,7 @@ at that boundary.
    it is fixed. Placeholder names must match `en-US` exactly. Button labels
    render as plain text; message templates are escaped by the engine, so
    translators never write backslashes in either file.
-4. Run `uv run pytest tests/test_catalog_parity.py tests/test_i18n.py -q`:
+4. Run `uv run pytest tests/rich/catalog_parity_cases.py tests/rich/i18n_cases.py -q`:
    missing keys, extra keys, placeholder mismatches, unbalanced mini-markup
    or parentheses, and retired drawn separators fail the suite.
 

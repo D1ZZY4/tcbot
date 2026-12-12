@@ -213,5 +213,5 @@ promising a retry that cannot happen. See [Connection](connection.md).
 uv run pytest tests/ -q -k unban
 ```
 
-Relevant tests include `tests/test_unban_flow.py`, `tests/test_demote_*.py`, and
-`tests/test_moderation_enforcement.py`.
+Relevant tests include `tests/moderation/unban_flow_cases.py`, `tests/authz/demote_*_cases.py`, and
+`tests/moderation/moderation_enforcement_cases.py`.

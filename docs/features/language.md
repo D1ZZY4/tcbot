@@ -101,9 +101,9 @@ as rich markup. Module display names stay English identifiers.
 ## Validation
 
 ```bash
-uv run pytest tests/test_i18n.py tests/test_catalog_parity.py tests/test_keyboard_locale_contract.py -q
+uv run pytest tests/rich/i18n_cases.py tests/rich/catalog_parity_cases.py tests/rich/keyboard_locale_contract_cases.py -q
 ```
 
-`tests/test_i18n.py` checks placeholder sets and markup balance,
-`tests/test_catalog_parity.py` checks locale key and placeholder parity, and
-`tests/test_keyboard_locale_contract.py` checks button labels.
+`tests/rich/i18n_cases.py` checks placeholder sets and markup balance,
+`tests/rich/catalog_parity_cases.py` checks locale key and placeholder parity, and
+`tests/rich/keyboard_locale_contract_cases.py` checks button labels.

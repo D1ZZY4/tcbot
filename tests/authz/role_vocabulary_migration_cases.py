@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from tcbot.database.schema.loader import split_statements
 
-_ROOT = Path(__file__).resolve().parents[1]
+_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _guard_function() -> str:

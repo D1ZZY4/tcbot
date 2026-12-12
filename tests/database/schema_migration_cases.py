@@ -52,7 +52,7 @@ pytestmark = [pytest.mark.postgres]
 _MIGRATION_SCHEMA: str = worker_schema("tcbot_migration_check")
 
 # * The repository root holds alembic.ini and the alembic/ script directory.
-_ROOT: Path = Path(__file__).resolve().parents[1]
+_ROOT: Path = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture

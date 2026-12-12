@@ -312,5 +312,5 @@ new ban and `proof_caption_update` for a re-ban.
 uv run pytest tests/ -q -k ban
 ```
 
-Relevant tests include `tests/test_ban_*.py`, `tests/test_proof_items.py`, and
-`tests/test_moderation_enforcement.py`.
+Relevant tests include `tests/moderation/ban_*_cases.py`, `tests/moderation/proof_items_cases.py`, and
+`tests/moderation/moderation_enforcement_cases.py`.
