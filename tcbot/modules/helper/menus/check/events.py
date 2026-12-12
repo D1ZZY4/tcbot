@@ -259,12 +259,12 @@ class CheckEventsMixin:
                 (
                     _event_field(
                         "checking.warns.date_label",
-                        date_or_unknown(raw_ts, locale),
+                        esc(date_or_unknown(raw_ts, locale)),
                         locale,
                     ),
                     _event_field(
                         "checking.warns.time_label",
-                        time_or_unknown(raw_ts, locale),
+                        esc(time_or_unknown(raw_ts, locale)),
                         locale,
                     ),
                     _event_field(
@@ -386,8 +386,11 @@ async def _event_list(
     cards: list[str] = []
     for i, record in enumerate(records, start=1):
         raw_ts = record.get("timestamp")
-        date_s = date_or_unknown(raw_ts, locale)
-        time_s = time_or_unknown(raw_ts, locale)
+        # * Escaped for the raw paragraph composition in _event_field: a
+        # * formatted date carries no metacharacters, a plain-mode unknown
+        # * fallback someday might.
+        date_s = esc(date_or_unknown(raw_ts, locale))
+        time_s = esc(time_or_unknown(raw_ts, locale))
         chat_id = record.get("chat_id", 0)
         group_title = _group_title(titles, chat_id, locale)
         admin_id = record.get("actor_user_id", 0)

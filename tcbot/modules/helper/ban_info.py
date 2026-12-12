@@ -28,7 +28,7 @@ from tcbot.modules.helper.rich.table import table
 from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 from tcbot.utils.logger import get_logger
-from tcbot.utils.text import truncate
+from tcbot.utils.text import esc, truncate
 from tcbot.utils.time_and_date import fmt_date, fmt_time
 
 log = get_logger(__name__)
@@ -54,17 +54,26 @@ def ban_proof_link(ban: BanDoc) -> str | None:
 
 
 def ban_date_text(ban: BanDoc, locale: str | None = None) -> str:
-    """Return the ban calendar date for display, or the unknown-date notice."""
+    """Return the ban calendar date for display, or the unknown-date notice.
+
+    The notice is escaped here because every consumer places the result in
+    a raw table cell: a future translation carrying a metacharacter must
+    not enter the rich payload unescaped.
+    """
     ts = ban.get("timestamp")
     return (
-        fmt_date(ts) if ts else t("checking.ban_info.unknown_date", locale, plain=True)
+        fmt_date(ts)
+        if ts
+        else esc(t("checking.ban_info.unknown_date", locale, plain=True))
     )
 
 
 def ban_time_text(ban: BanDoc, locale: str | None = None) -> str:
     """Return the ban clock time for display, or the unknown-date notice."""
     ts = ban.get("timestamp")
-    return fmt_time(ts) if ts else t("common.action.unknown_time", locale, plain=True)
+    return (
+        fmt_time(ts) if ts else esc(t("common.action.unknown_time", locale, plain=True))
+    )
 
 
 def ban_status_text(ban: BanDoc, locale: str | None = None) -> str:

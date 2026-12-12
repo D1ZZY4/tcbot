@@ -167,7 +167,18 @@ async def cmd_spy(ctx: Ctx) -> None:
         avatar = None
     else:
         avatar = avatar_r
-    user_ref = Safe(display_ref(target_id, target_name, locale=locale))
+    # * A private-chat panel cannot use a tg://user mention button: only a
+    # * known username becomes a button there, every other id is its label.
+    _raw_chat_type = getattr(getattr(ctx, "effective_chat", None), "type", None)
+    _chat_type = getattr(_raw_chat_type, "value", _raw_chat_type)
+    user_ref = Safe(
+        display_ref(
+            target_id,
+            target_name,
+            locale=locale,
+            mention_url=_chat_type != "private",
+        )
+    )
 
     text = photo("tg://photo?id=pp") if avatar else ""
     text += panel_header(t("spy.result.title", locale, plain=True), cfg.community_name)

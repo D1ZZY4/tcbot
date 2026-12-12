@@ -261,10 +261,23 @@ def message_with_buttons(
 
 
 def input_rich(message: dict[str, Any]) -> InputRichMessage:
-    """Convert an application rich payload into Kurigram's native payload."""
+    """Convert an application rich payload into Kurigram's native payload.
+
+    The hard character cap is enforced here, at the one conversion every
+    transport passes through, so a direct ``html_message`` payload without
+    buttons cannot skip the truncation ``text_message`` and
+    ``message_with_buttons`` apply on their own paths.
+    """
     kwargs: dict[str, Any] = {}
     if "html" in message:
-        kwargs["html"] = message["html"]
+        html_value = message["html"]
+        if isinstance(html_value, str) and len(html_value) > _RICH_HTML_HARD_MAX_CHARS:
+            log.warning(
+                "Rich HTML payload truncated to fit the Telegram limit: %d chars",
+                len(html_value),
+            )
+            html_value = _truncate_rendered(html_value, _RICH_HTML_HARD_MAX_CHARS)
+        kwargs["html"] = html_value
     elif "blocks" in message:
         kwargs["blocks"] = message["blocks"]
     if message.get("is_rtl"):
@@ -318,7 +331,7 @@ def _clean_degraded_button_rows(html_value: str) -> str:
         if not buttons:
             return loose
         row = f"{match.group(1)}{''.join(buttons)}{match.group(3)}"
-        return f"{loose}{row}" if loose else row
+        return f"{loose}\n{row}" if loose else row
 
     return _BUTTON_ROW.sub(_clean, html_value)
 
