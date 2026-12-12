@@ -19,6 +19,7 @@ from tcbot import cfg
 from tcbot.database.base import mtproto_state
 from tcbot.database.engine import db_call, fetch_one, run
 from tcbot.utils.dispatch import gather_bounded
+from tcbot.utils.errors.exceptions import flood_wait_delay
 from tcbot.utils.logger import get_logger
 from tcbot.utils.time_and_date import monotonic, utc_now
 
@@ -214,7 +215,7 @@ async def harvest_group_members_result(
         await _save_harvest_state(chat_id, position, complete=False)
         return HarvestResult(count, scanned, complete=False, next_offset=position)
     except Exception as exc:
-        if getattr(exc, "value", None) is not None:  # FloodWait-likes carry .value
+        if flood_wait_delay(exc) is not None:
             log.warning("Member harvest stopped early in %d: %s", chat_id, exc)
             try:
                 await _flush()

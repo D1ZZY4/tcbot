@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from pyrogram.errors import SessionRevoked
+from pyrogram.errors import FloodWait, SessionRevoked
 
 from tcbot import database as db
 from tcbot.database import mtproto, mtproto_harvest
@@ -244,10 +244,11 @@ class _FakeMTUser:
         self.last_name = lname
 
 
-class _FloodWait(Exception):
+class _FloodWait(FloodWait):
+    """Telegram FloodWait double with a five-second wait."""
+
     def __init__(self) -> None:
-        super().__init__("flood")
-        self.value = 5
+        super().__init__(5)
 
 
 class _FakeClient:
