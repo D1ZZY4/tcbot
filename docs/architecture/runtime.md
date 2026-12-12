@@ -92,7 +92,9 @@ error destination or the live Owner DM. The Owner target is the stored owner, wi
 the seed or the fallback when the stored owner cannot be read. Shipping is capped at 20 reports
 per 60 seconds and the suppressed count is folded into a summary. The console
 formatter applies the same credential-shape redaction to every line and
-traceback, plus exact configured values once the reporter attaches. Sentry is
+traceback, plus exact configured values from the moment logging is set up
+at startup (the exact-value scrubber registers before the error reporter
+attaches). Sentry is
 opt-in through `SENTRY_DSN` and uses the same redaction hook.
 
 ## Supervised tasks and update processing

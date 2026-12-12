@@ -79,10 +79,13 @@ uv run python -m tcbot
 
 The bot runs a single Kurigram client in native long-polling mode. No public
 URL, webhook secret, or TLS certificate is required. Startup loads the
-configuration, starts the Flask health server, registers handlers, connects
-PostgreSQL, applies migrations, seeds the Owner, registers destinations,
-connects Redis and the Kurigram session, and starts the scheduler. Health
-endpoints:
+configuration, sets up logging, starts the Flask health server, loads the
+locale catalog off the event loop, connects PostgreSQL (applying migrations
+inside the connection), then seeds the Owner, registers destinations, and
+connects Redis in parallel. Handlers are registered before the Kurigram
+session starts, so no update can arrive handlerless; the session, error
+reporter, workers, and scheduler follow, and then long polling begins.
+Health endpoints:
 
 - `GET /` returns `OK`.
 - `GET /health` returns JSON with HTTP 200 when core subsystems are ready and

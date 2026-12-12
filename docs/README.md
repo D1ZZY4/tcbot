@@ -67,7 +67,7 @@ state machine, database writes, Telegram delivery, failure paths, and exact name
 ### Operations
 
 - [Backup and restore](operations/backup-and-restore.md) - PostgreSQL dump and restore procedures.
-- [CI/CD](operations/ci-cd.md) - the six GitHub Actions workflows and their secrets.
+- [CI/CD](operations/ci-cd.md) - the seven GitHub Actions workflows and their secrets.
 - [Performance](operations/performance.md) - bounded concurrency, batching, cache, and measurement.
 
 ### Releases

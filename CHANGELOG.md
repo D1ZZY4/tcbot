@@ -422,6 +422,7 @@ next start.
 - **Unknown-date fallbacks are escaped in raw check cells** (`tcbot/modules/helper/ban_info.py`, `tcbot/modules/helper/menus/check/events.py`): the plain-mode unknown date and time notices cannot enter raw rich cells or paragraphs with metacharacters unescaped. Behavior changes: none with current catalog values.
 - **A degraded mention label keeps its own line** (`tcbot/modules/helper/rich/block.py`): the label rescued from a refused profile-mention button is separated from the surviving button row by a newline instead of fusing with it. Behavior changes: none for payloads without a refused mention.
 - **`/spy` mentions render as labels in private chats** (`tcbot/modules/spy.py`): the target reference follows the stats-panel convention, so a private-chat reply no longer sends a `tg://user` button Telegram refuses there. Behavior changes: in a private chat the name renders as text unless a known username links it.
+
 ### Removed
 
 - **Dead helper surface is gone** (`tcbot/modules/helper/logs/common.py`, `identity.py`): `LogBuilder.person_field` had no consumer, and `Identity.is_bot` was written by every classification but never read. Behavior changes: none.
@@ -447,6 +448,7 @@ next start.
 
 ### Documentation
 - **The test suite is grouped by domain under descriptive case names** (`tests/`, `benchmarks/hot_paths_cases.py`): the flat `test_*.py` files now live in `authz/`, `database/`, `moderation/`, `regression/`, `rich/`, `runtime/`, and `telegram/` packages as `*_cases.py` modules, with discovery pinned by `python_files` in the pytest configuration and the layout documented in `tests/README.md`. Behavior changes: none for the bot; test-only.
+- **The operator and architecture guides match the current runtime** (`docs/README.md`, `docs/getting-started/setup.md`, `docs/architecture/runtime.md`, `docs/architecture/overview.md`, `docs/architecture/database.md`, `docs/operations/backup-and-restore.md`): the workflow count is seven, the startup order follows the real registration-before-session sequence, exact-secret scrubbing timing is stated where the scrubber actually registers, the worker-to-helper gate imports are named, and the migration head is `0041_expired_revoke_episodes` everywhere.
 - **Two overlapping test runs corrupt the shared schema** (`CONTRIBUTING.md`): the validation guide now warns that the PostgreSQL tests rebuild one shared `test` schema, so concurrent pytest invocations drop each other's tables and surface as misleading failures; parallel workers inside one run stay supported.
 - **The missing-key test comment names the current renderer** (`tests/test_i18n.py`): the comment no longer claims a MarkdownV2 mode, which the rich transport removed, and states instead that the marker has no HTML metacharacter to escape. Behavior changes: none.
 - **The appeal-review docstring no longer names a removed format** (`tcbot/modules/helper/pipelines/appeal_review.py`): callback alerts are plain text because Telegram does not parse rich markup in an answer, not because of MarkdownV2, which the rich transport removed. Behavior changes: none.

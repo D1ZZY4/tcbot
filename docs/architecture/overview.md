@@ -156,7 +156,11 @@ the database and Telegram-primitive layers and below the command handlers.
 | `workers/enforcement/core.py` | Claim queued moderation runs, validate the action and target, deliver in bounded chunks, settle each target, and report a partial outcome. |
 | `workers/review_cards.py` | Claim due review-card edits, respect the Telegram circuit, and settle only the claim it observed. |
 
-Workers never import command modules or conversation flows. The database layer
+Workers never import command modules or conversation flows. The two shared
+helper gates they do import are `helper/demote_actions.py` (demote before
+enforcement) and `helper/guards.outranks`; executors in turn drive
+`deliver_queued_run` from the worker core for immediate delivery after
+queueing. The database layer
 never imports a worker. Startup passes the worker entry points into the
 scheduler, so a schema tool or a health-only host does not load delivery code.
 Claim sizing and probe ownership stay in `enforcement/core.py`: they share the

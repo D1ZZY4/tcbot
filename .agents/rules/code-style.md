@@ -80,6 +80,7 @@ Rules:
 - Do not copy or re-implement existing functionality in a second source file to avoid correcting imports. Extend or change the actual owning source module, then import it directly.
 - Keep `__init__.py` free of symbol forwarding. It may contain only initialization, registration, or discovery logic that genuinely belongs to that package.
 - Keep established canonical project entry points such as `from tcbot import cfg` and `from tcbot import database as db` when they are the repository's intended interfaces. These explicit conventions do not authorize adding new package-level export barrels.
+- The database subpackage facades `tcbot.database.base`, `tcbot.database.bans_db`, and `tcbot.database.cache` are canonical package APIs like `tcbot.database` itself: callers and tests address domain helpers through them (`db.bans_db.*`, the table definitions from `base`), while their defining submodules are implementation splits. Their `__init__.py` re-exports are the documented domain surface, not compatibility shims. New packages still prefer direct defining-module imports unless the facade is the documented domain surface.
 - Preserve an import path only when it is an explicitly documented stable public API and the task requires compatibility. Do not assume an internal module path is public merely because existing callers use it.
 
 The goal is one authoritative definition and one direct route to it. A moved implementation must not leave behind a second import surface that obscures where the code actually lives.

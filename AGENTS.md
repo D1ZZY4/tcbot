@@ -323,6 +323,7 @@ Current stack:
 │       ├── prefixes.py        Command prefix resolution
 │       ├── redaction.py       Credential-shape redaction shared by console and reports
 │       ├── tasks.py           Background task lifecycle owner (TaskTracker)
+│       ├── text.py            Plain-text primitives: esc, display_width, truncate
 │       ├── time_and_date.py    Central clock: UTC store/display + measure + durations
 │       ├── transport.py        Shared Telegram lookup and action budgets
 │       ├── update_processor.py Per-conversation key and serialization helpers
