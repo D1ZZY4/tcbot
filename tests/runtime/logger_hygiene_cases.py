@@ -181,6 +181,22 @@ def test_quoted_key_credentials_are_redacted(text: str, secret: str) -> None:
     assert "[REDACTED]" in out
 
 
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("BOT_TOKEN=abc123secret", "abc123secret"),
+        ("api_hash: deadbeefcafe", "deadbeefcafe"),
+        ("DATABASE_URL=postgresql://u:p@h/db", "postgresql://u:p@h/db"),
+        ("auth_key=rawkeymaterial", "rawkeymaterial"),
+    ],
+)
+def test_prefixed_credential_keys_are_redacted(text: str, secret: str) -> None:
+    """Separator-prefixed keys (``BOT_TOKEN=``) must not escape the shape."""
+    out = redact_credential_shapes(text)
+    assert secret not in out
+    assert "[REDACTED]" in out
+
+
 def test_a_word_that_is_not_an_assignment_stays_readable() -> None:
     """Redaction keys on a real ``key: value`` shape, not the bare word."""
     assert redact_credential_shapes("the token expired") == "the token expired"

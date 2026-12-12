@@ -11,7 +11,10 @@ artifact: shape redaction comes from the canonical owner
 values of the secret environment variables present in this process are
 replaced. Input is a file argument or stdin; output is stdout. Values
 shorter than eight characters are never replaced (they would mangle
-ordinary text and cannot be real configured secrets of these kinds).
+ordinary text and cannot be real configured secrets of these kinds),
+except numeric deployment identifiers: a chat or owner id segment of at
+least six digits is masked even below that floor, because a short real
+account id must not ship in the public artifact.
 """
 
 from __future__ import annotations
@@ -48,25 +51,53 @@ _SECRET_ENV_NAMES: tuple[str, ...] = (
     "APPEALS",
     "INFRA_CHAT_IDS",
 )
+# * The identifier subset of the list above: numeric ids whose segments
+# * are scrubbed at the lower digit floor. Secrets keep the length floor.
+_ID_ENV_NAMES: frozenset[str] = frozenset(
+    {
+        "OWNER_ID",
+        "MAIN_GROUP",
+        "MAIN_CHANNEL",
+        "PROOFS",
+        "LOGS",
+        "LOGS_ERRORS",
+        "APPEALS",
+        "INFRA_CHAT_IDS",
+    }
+)
 _MIN_EXACT_LEN: int = 8
+_MIN_ID_DIGITS: int = 6
 
 
 def scrub(text: str) -> str:
     """Return *text* with exact configured secrets and credential shapes masked."""
     candidates: set[str] = set()
+    identifier_candidates: set[str] = set()
     for name in _SECRET_ENV_NAMES:
         value = os.environ.get(name, "")
         candidates.add(value)
         # * Chat destinations accept chat_id/thread_id and list forms;
-        # * scrub each >= 8 character part so a bare chat id in a log
-        # * line is masked even when the composite never appears whole.
+        # * scrub each qualifying part so a bare chat id in a log line is
+        # * masked even when the composite never appears whole. Identifier
+        # * segments qualify at six digits; secrets keep the length floor.
         for part in value.replace(",", " ").replace("/", " ").split():
+            digits = part.lstrip("-")
             if len(part) >= _MIN_EXACT_LEN:
                 candidates.add(part)
+            elif (
+                name in _ID_ENV_NAMES
+                and digits.isdigit()
+                and len(digits) >= _MIN_ID_DIGITS
+            ):
+                identifier_candidates.add(part)
     # * Longest first: a shorter identifier (an Owner id) must not be
     # * replaced inside a longer one (a chat id containing it).
     for candidate in sorted(
-        (c for c in candidates if len(c) >= _MIN_EXACT_LEN),
+        (
+            c
+            for c in candidates | identifier_candidates
+            if len(c) >= _MIN_EXACT_LEN or c in identifier_candidates
+        ),
         key=len,
         reverse=True,
     ):

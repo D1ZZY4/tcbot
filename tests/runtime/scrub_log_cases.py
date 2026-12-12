@@ -15,7 +15,7 @@ import pytest
 if TYPE_CHECKING:
     from types import ModuleType
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "scrub_log.py"
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "scrub_log.py"
 
 
 def _load_scrubber() -> ModuleType:
@@ -61,3 +61,12 @@ def test_scrub_masks_chat_id_inside_thread_composite(scrub) -> None:
 def test_scrub_leaves_short_values_alone(scrub) -> None:
     result = scrub("ordinary 12345 text")
     assert result == "ordinary 12345 text"
+
+
+def test_scrub_masks_a_six_digit_owner_id(scrub, monkeypatch) -> None:
+    """A short real account id still must not ship in the public artifact."""
+    monkeypatch.setenv("OWNER_ID", "123456")
+    assert scrub("owner 123456 escalated") == "owner [REDACTED] escalated"
+    # * The thread segment of a destination stays readable: two digits
+    # * cannot be scrubbed without mangling every ordinary number.
+    assert scrub("thread 77 here") == "thread 77 here"

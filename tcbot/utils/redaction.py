@@ -17,8 +17,10 @@ _URL_CREDENTIALS_RE = re.compile(r"://(?:[^:@/\s]+)?:[^@/\s]+@")
 # * "token=...", "password: ...", or a quoted JSON field. Those shapes do not
 # * match a Telegram bot token and would otherwise reach the log channel.
 _SECRET_ASSIGNMENT_RE = re.compile(
-    r"(?i)(?<!\w)(?P<key>[\"']?(?:token|password|passwd|secret|api[_-]?key|"
-    r"access[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret)[\"']?)"
+    r"(?i)(?<!\w)(?P<key>[\"']?(?:(?:[A-Za-z0-9]+[_-]+)?(?:token|password|passwd|"
+    r"secret|api[_-]?key|api[_-]?hash|access[_-]?token|refresh[_-]?token|"
+    r"private[_-]?key|client[_-]?secret|auth[_-]?key|session|dsn|"
+    r"database[_-]?url|redis[_-]?url))[\"']?)"
     r"(?P<sep>\s*[:=]\s*)"
     r"(?P<value>\"[^\"]*\"|'[^']*'|[^&\s,;#\"']+)"
 )
@@ -41,7 +43,8 @@ def redact_credential_shapes(text: str) -> str:
     """Mask token-shaped strings and credential assignments in *text*.
 
     This is the shape-based layer of redaction. Consumers with access to the
-    configured values can replace those exactly after calling this helper.
+    configured values replace those exactly before calling this helper, and
+    this layer then masks any remaining credential-shaped assignments.
     """
     text = _TOKEN_RE.sub("[REDACTED_TOKEN]", text)
     text = _URL_CREDENTIALS_RE.sub("://[REDACTED]@", text)
