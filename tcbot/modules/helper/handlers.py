@@ -115,7 +115,7 @@ def _wrap(
         )
         token = _current_ctx.set(ctx)
         try:
-            await _updates.do_process_update(ctx, callback(ctx))
+            await _updates.process_update(ctx, callback(ctx))
         except BaseException as exc:
             remember_error_context(exc, ctx)
             raise

@@ -16,10 +16,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.expression import Update
 
 from tcbot.database import engine as engine_module
-from tcbot.database import users_roles
+from tcbot.database import queues_db, users_roles
 from tcbot.database.base import role_assignments
 from tcbot.database.cache.singletons import _OWNER_KEY
-from tests.postgres_support import reset_community, seed_users
+from tests.postgres_support import (
+    reset_community,
+    seed_promotion_request,
+    seed_users,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -105,6 +109,25 @@ async def test_set_owner_leaves_exactly_one_owner(owner_db: str) -> None:
         assert await _owner_ids() == [61002]
     finally:
         users_roles.owner_id_cache.invalidate(_OWNER_KEY)
+
+
+async def test_a_transfer_cancels_the_new_owners_pending_promotion(
+    owner_db: str,
+) -> None:
+    """A stale promotion card must not survive the ownership transfer.
+
+    Approving it would rewrite the owner assignment as Admin. The
+    decision path refuses owner targets, and the transfer itself closes
+    the request as cancelled in the same transaction.
+    """
+    await seed_promotion_request("stale-card", 61001)
+
+    await users_roles.set_owner(61001)
+
+    stored = await queues_db.get_request_by_id("stale-card")
+    assert stored is not None
+    assert stored.get("status") == "cancelled"
+    assert await queues_db.get_request(61001) is None
 
 
 async def test_a_failed_transfer_keeps_the_previous_owner(

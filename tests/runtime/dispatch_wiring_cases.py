@@ -67,7 +67,7 @@ def test_a_handler_failure_carries_its_update_context(
         raise RuntimeError("handler failed")
 
     monkeypatch.setattr(handlers_mod, "build_ctx", _build)
-    monkeypatch.setattr(handlers_mod._updates, "do_process_update", _process)
+    monkeypatch.setattr(handlers_mod._updates, "process_update", _process)
 
     with pytest.raises(RuntimeError) as caught:
         asyncio.run(handlers_mod._wrap(_failing)(None, object()))

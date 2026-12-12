@@ -87,9 +87,9 @@ async def test_enforcement_claim_release_drain_is_bounded(
 ) -> None:
     """A release suppressing cancellation must not hang enforcement shutdown."""
     monkeypatch.setattr(enforcement_worker, "_CLAIM_RELEASE_DRAIN_TIMEOUT_S", 0.05)
-    task = asyncio.create_task(_stubborn_task())
-    enforcement_worker._claim_release_tasks.add(task)
-    task.add_done_callback(enforcement_worker._observe_release)
+    task = enforcement_worker._claim_releases.start(
+        _stubborn_task(), name="test-stubborn"
+    )
     try:
         await asyncio.wait_for(enforcement_worker.drain_claim_releases(), timeout=1)
         assert not task.done()
@@ -103,9 +103,9 @@ async def test_review_card_claim_release_drain_is_bounded(
 ) -> None:
     """A release suppressing cancellation must not hang review-card shutdown."""
     monkeypatch.setattr(review_cards_worker, "_CLAIM_RELEASE_DRAIN_TIMEOUT_S", 0.05)
-    task = asyncio.create_task(_stubborn_task())
-    review_cards_worker._claim_release_tasks.add(task)
-    task.add_done_callback(review_cards_worker._observe_claim_release)
+    task = review_cards_worker._claim_releases.start(
+        _stubborn_task(), name="test-stubborn"
+    )
     try:
         await asyncio.wait_for(review_cards_worker.drain_claim_releases(), timeout=1)
         assert not task.done()

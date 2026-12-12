@@ -20,7 +20,7 @@ from typing import Any, cast
 import pytest
 
 from tcbot.modules.helper import context as ctx_mod
-from tcbot.modules.helper.context import build_ctx, clear_state
+from tcbot.modules.helper.context import build_ctx
 from tcbot.modules.helper.pipelines import ban_proof_handlers, ban_session
 from tcbot.modules.helper.pipelines.proof_session import ProofSessionRegistry
 from tcbot.modules.helper.scope import clear_flow_scope, flow_scope
@@ -169,5 +169,5 @@ def test_the_ban_proof_session_snapshots_its_own_conversation(
         return outcome
 
     assert asyncio.run(_scenario()) == ban_session.WAITING_PROOF
-    asyncio.run(clear_state(100, 42))
-    asyncio.run(clear_state(200, 42))
+    clear_flow_scope(ctx_a)
+    clear_flow_scope(ctx_b)

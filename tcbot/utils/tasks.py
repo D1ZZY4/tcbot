@@ -151,3 +151,88 @@ class TaskTracker:
             )
         if cancelled is not None:
             raise cancelled
+
+
+class ClaimReleaseRegistry:
+    """Own detached claim-release tasks and drain them at shutdown.
+
+    A shielded compensation can outlive its cancelled caller; the caller
+    then cannot be trusted to observe it. This registry keeps a strong
+    reference, reports failures at error level, and drains with the
+    two-phase bounded wait the worker shutdown paths share: wait within
+    the budget, cancel survivors, wait again within the budget, then
+    warn. ``asyncio.wait`` against a remaining budget (never an unbounded
+    gather) keeps a task that suppresses cancellation from holding the
+    join past the deadline.
+    """
+
+    __slots__ = ("_label", "_log", "_tasks")
+
+    def __init__(self, label: str, logger_name: str) -> None:
+        """Create a registry reporting failures under *label*."""
+        self._label = label
+        self._log = get_logger(logger_name)
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def start(
+        self, coro: Coroutine[Any, Any, None], *, name: str
+    ) -> asyncio.Task[None]:
+        """Schedule *coro* as an owned release task named *name*."""
+        task = asyncio.get_running_loop().create_task(coro, name=name)
+        self._tasks.add(task)
+        task.add_done_callback(self._observe)
+        return task
+
+    def _observe(self, task: asyncio.Task[None]) -> None:
+        """Drop a finished release and report its failure, if any."""
+        self._tasks.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            self._log.error(
+                "%s claim release failed: %s", self._label, exc, exc_info=exc
+            )
+
+    async def drain(self, *, timeout: float) -> None:
+        """Await owned releases within two bounded windows.
+
+        A cancellation arriving during the drain is remembered and
+        re-raised only after survivors were cancelled and given their
+        second window, so teardown continues instead of jumping straight
+        to client disposal.
+        """
+        if not self._tasks:
+            return
+        loop = asyncio.get_running_loop()
+        cancelled: asyncio.CancelledError | None = None
+
+        async def _wait_until(bound: float) -> None:
+            nonlocal cancelled
+            while self._tasks:
+                live = [task for task in list(self._tasks) if not task.done()]
+                if not live:
+                    return
+                remaining = bound - loop.time()
+                if remaining <= 0:
+                    return
+                try:
+                    await asyncio.shield(asyncio.wait(live, timeout=remaining))
+                except asyncio.CancelledError as exc:
+                    if cancelled is None:
+                        cancelled = exc
+
+        await _wait_until(loop.time() + timeout)
+        if self._tasks:
+            for task in list(self._tasks):
+                task.cancel()
+            await _wait_until(loop.time() + timeout)
+            if self._tasks:
+                self._log.warning(
+                    "%s claim releases survived cancellation at shutdown; "
+                    "leaving %d task(s).",
+                    self._label,
+                    len(self._tasks),
+                )
+        if cancelled is not None:
+            raise cancelled

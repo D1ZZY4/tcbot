@@ -36,6 +36,7 @@ from tcbot.utils.errors.exceptions import (
 )
 from tcbot.utils.i18n import resolve_locale, t
 from tcbot.utils.logger import get_logger
+from tcbot.utils.tasks import ClaimReleaseRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Coroutine
@@ -54,74 +55,17 @@ _CLAIM_RELEASE_DRAIN_TIMEOUT_S: float = 10.0
 # * detaches the shielded task from its caller; the registry keeps it owned
 # * (and observable) until it finishes instead of leaving its exception
 # * unretrieved on the loop.
-_claim_release_tasks: set[asyncio.Task[None]] = set()
-
-
-def _observe_claim_release(task: asyncio.Task[None]) -> None:
-    """Drop and report a compensation that outlived its cancelled caller."""
-    _claim_release_tasks.discard(task)
-    if task.cancelled():
-        return
-    exc = task.exception()
-    if exc is not None:
-        log.error("Review-card claim release failed: %s", exc, exc_info=exc)
+_claim_releases = ClaimReleaseRegistry("Review-card", __name__)
 
 
 def _start_claim_release(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
     """Own a shielded compensation so a second cancellation cannot strand it."""
-    task = asyncio.get_running_loop().create_task(
-        coro, name="tcbot-review-claim-release"
-    )
-    _claim_release_tasks.add(task)
-    task.add_done_callback(_observe_claim_release)
-    return task
+    return _claim_releases.start(coro, name="tcbot-review-claim-release")
 
 
 async def drain_claim_releases() -> None:
-    """Await detached claim releases within a bounded shutdown window.
-
-    A second cancellation can detach a shielded release from its caller;
-    the registry keeps it owned until it finishes. Both phases wait with
-    ``asyncio.wait`` against a remaining budget, so a task that never
-    finishes (or suppresses one cancellation) cannot hold the join past
-    the deadline the way an unbounded gather could. Survivors are
-    cancelled, joined within a second bounded window, and reported at
-    warning level if they still outlive it; the done callbacks still
-    observe their outcomes.
-    """
-    if not _claim_release_tasks:
-        return
-    loop = asyncio.get_running_loop()
-    cancelled: asyncio.CancelledError | None = None
-
-    async def _wait_until(bound: float) -> None:
-        nonlocal cancelled
-        while _claim_release_tasks:
-            live = [task for task in list(_claim_release_tasks) if not task.done()]
-            if not live:
-                return
-            remaining = bound - loop.time()
-            if remaining <= 0:
-                return
-            try:
-                await asyncio.shield(asyncio.wait(live, timeout=remaining))
-            except asyncio.CancelledError as exc:
-                if cancelled is None:
-                    cancelled = exc
-
-    await _wait_until(loop.time() + _CLAIM_RELEASE_DRAIN_TIMEOUT_S)
-    if _claim_release_tasks:
-        for task in list(_claim_release_tasks):
-            task.cancel()
-        await _wait_until(loop.time() + _CLAIM_RELEASE_DRAIN_TIMEOUT_S)
-        if _claim_release_tasks:
-            log.warning(
-                "Review-card claim releases survived cancellation at shutdown; "
-                "leaving %d task(s).",
-                len(_claim_release_tasks),
-            )
-    if cancelled is not None:
-        raise cancelled
+    """Await detached claim releases within a bounded shutdown window."""
+    await _claim_releases.drain(timeout=_CLAIM_RELEASE_DRAIN_TIMEOUT_S)
 
 
 def configure(bot: Client) -> None:

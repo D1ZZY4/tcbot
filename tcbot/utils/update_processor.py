@@ -92,22 +92,14 @@ class KeyedUpdateProcessor:
         """Release the per-key locks; nothing to clean up."""
         self._locks.clear()
 
-    async def process_update(  # pyright: ignore[reportIncompatibleMethodOverride]
-        self, update: object, coroutine: Awaitable[Any]
-    ) -> None:
-        """Dispatch the update, taking the conversation lock before the cap.
+    async def process_update(self, update: object, coroutine: Awaitable[Any]) -> None:
+        """Run the update under its conversation lock, then the global cap.
 
         A global slot taken before the per-key lock would let a burst on one
         conversation fill every slot with waiting updates and starve other
         chats. Taking the per-key lock first keeps the global cap as a bound
         on handlers that run rather than handlers that wait.
         """
-        await self.do_process_update(update, coroutine)
-
-    async def do_process_update(
-        self, update: object, coroutine: Awaitable[Any]
-    ) -> None:
-        """Run the update under the lock of its conversation key."""
         key = conversation_key(update)
         if key is None:
             await self._guarded(coroutine)

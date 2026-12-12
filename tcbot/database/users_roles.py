@@ -17,6 +17,7 @@ from tcbot import cfg
 from tcbot.database.base import (
     moderation_actions,
     permission_definitions,
+    promotion_requests,
     role_assignments,
     role_definitions,
     role_permissions,
@@ -346,6 +347,24 @@ async def set_owner(user_id: int) -> None:
                 role_assignments.c.status == "active",
             )
             .values(status="revoked", revoked_at=utc_now())
+        )
+        # * A queued Admin promotion for the new owner is moot: approving
+        # * its stale card would rewrite the owner assignment as Admin.
+        # * The decision path already refuses owner targets, but closing
+        # * the request here keeps the history honest instead of leaving
+        # * an approvable-looking card behind. Same transaction and lock,
+        # * so a concurrent approval cannot slip between the two writes.
+        await sess.execute(
+            promotion_requests.update()
+            .where(
+                promotion_requests.c.target_user_id == user_id,
+                promotion_requests.c.status == "pending",
+            )
+            .values(
+                status="cancelled",
+                resolved_at=utc_now(),
+                resolved_by_user_id=user_id,
+            )
         )
         await sess.execute(
             pg_insert(telegram_users)

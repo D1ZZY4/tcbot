@@ -152,12 +152,6 @@ async def state_for(chat_id: int, user_id: int) -> dict[str, Any]:
         return slot.state
 
 
-async def clear_state(chat_id: int, user_id: int) -> None:
-    """Drop the state of one conversation, e.g. after cancel or completion."""
-    async with _states_lock:
-        _states.pop((chat_id, user_id), None)
-
-
 @dataclass
 class Ctx:
     """One Kurigram update plus its application-level state.
@@ -261,7 +255,6 @@ __all__ = [
     "bot_identity",
     "build_ctx",
     "chat_id_of",
-    "clear_state",
     "display_name",
     "state_for",
 ]
