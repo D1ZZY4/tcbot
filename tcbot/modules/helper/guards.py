@@ -749,21 +749,37 @@ async def check_callback_executor(
 async def prompt_owner_mismatch(q: Any, ctx: Ctx, *, min_parts: int, key: str) -> bool:
     """Answer an alert and return True when the tapper is not the prompt owner.
 
-    New callbacks carry ``{...}:{executor}`` after the legacy shape; only
-    the recorded executor (or legacy taps without an executor segment) may
-    act on the prompt. ``min_parts`` is the legacy segment count for the
-    callback prefix and ``key`` selects the cancel or action alert copy.
-    The prompt stays live on mismatch so the opener can still finish it.
+    Callbacks carry ``{...}:{executor}``; only the recorded executor may
+    act on the prompt. ``min_parts`` is the segment count of the bound
+    shape minus the executor segment, and ``key`` selects the cancel or
+    action alert copy. The prompt stays live on mismatch so the opener
+    can still finish it.
 
-    A legacy payload names no owner, so the check cannot prove who opened
-    the prompt. It therefore lets the tapper through and leaves the
-    authorization to the caller's own rank check, which every prompt
-    handler runs. The legacy branch must never be the last gate.
+    A legacy payload without an executor segment names no owner, so the
+    check cannot prove who opened it. No current builder emits that shape
+    any more, so the tap is refused with an explanatory alert instead of
+    acting on an ancient prompt with the tapper's own authority.
     """
     data = getattr(q, "data", "") or ""
     parts = str(data).split(":")
     if len(parts) <= min_parts:
-        return False
+        # ! CRITICAL: a legacy payload carries no opener proof. Refusing
+        # * it is safe because no current builder emits it; the opener
+        # * re-runs the command to get a bound prompt.
+        try:
+            await answer_alert(
+                q,
+                t(
+                    "admins.error.legacy_prompt_expired",
+                    await locale_for_update(ctx),
+                    plain=True,
+                ),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.debug("Legacy prompt answer failed: %s", exc)
+        return True
     try:
         owner_id = int(parts[-1])
     except ValueError:
@@ -794,8 +810,7 @@ async def cancel_owner_mismatch(q: Any, ctx: Ctx) -> bool:
     """Return True when the tapper may not cancel this prompt.
 
     Cancel callbacks carry ``{target}:{executor}`` (3 parts); legacy
-    two-part taps have no executor segment and keep the old behaviour,
-    where the caller's own rank check is the only gate.
+    two-part taps without the executor segment are refused as expired.
     """
     return await prompt_owner_mismatch(
         q, ctx, min_parts=2, key="admins.error.not_prompt_owner"
@@ -806,7 +821,7 @@ async def action_owner_mismatch(q: Any, ctx: Ctx, *, min_parts: int) -> bool:
     """Return True when the tapper may not act on this prompt.
 
     Action callbacks carry the opener as the last segment; legacy taps
-    without it act as the tapper with a fresh rank re-check downstream.
+    without it are refused as expired.
     """
     return await prompt_owner_mismatch(
         q, ctx, min_parts=min_parts, key="admins.error.not_prompt_actor"

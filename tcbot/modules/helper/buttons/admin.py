@@ -17,26 +17,22 @@ def promote_role_btn(
     target_id: int,
     available_roles: list[str],
     locale: str | None = None,
-    executor_id: int | None = None,
+    *,
+    executor_id: int,
 ) -> InlineKeyboardMarkup:
     """Role picker for /tcpromote without a role argument.
 
     Labels render from ROLE_LABEL verbatim: ranks are canonical English
-    identifiers like commands, per the translator contract. When
-    *executor_id* is given the role buttons and the Cancel button carry it
+    identifiers like commands, per the translator contract. The role
+    buttons and the Cancel button carry *executor_id*
     (``promo_role:{role}:{target}:{executor}`` and
-    ``promo_role_cancel:{target}:{executor}``) so the handlers can refuse a
-    different tapper; without it the legacy shapes are kept for callers
-    that have no owner to record.
+    ``promo_role_cancel:{target}:{executor}``) so the handlers can refuse
+    a different tapper.
     """
     buttons = [
         InlineKeyboardButton(
             db.users_roles.ROLE_LABEL[r],
-            callback_data=(
-                f"promo_role:{r}:{target_id}:{executor_id}"
-                if executor_id is not None
-                else f"promo_role:{r}:{target_id}"
-            ),
+            callback_data=f"promo_role:{r}:{target_id}:{executor_id}",
             style=KeyboardButtonStyle.PRIMARY,
         )
         for r in available_roles
@@ -45,11 +41,7 @@ def promote_role_btn(
     rows: list[list[InlineKeyboardButton]] = [
         buttons[i : i + 2] for i in range(0, len(buttons), 2)
     ]
-    cancel_data = (
-        f"promo_role_cancel:{target_id}:{executor_id}"
-        if executor_id is not None
-        else f"promo_role_cancel:{target_id}"
-    )
+    cancel_data = f"promo_role_cancel:{target_id}:{executor_id}"
     rows.append(
         [
             InlineKeyboardButton(
@@ -67,18 +59,19 @@ def role_change_btn(
     available_roles: list[str],
     current_role: str | None,
     locale: str | None = None,
-    executor_id: int | None = None,
+    *,
+    executor_id: int,
 ) -> InlineKeyboardMarkup:
-    """Role picker for an existing staff member, excluding the role held."""
+    """Role picker for an existing staff member, excluding the role held.
+
+    Every button carries *executor_id* so only the opener can act on the
+    picker.
+    """
     roles = [r for r in available_roles if r != current_role]
     buttons = [
         InlineKeyboardButton(
             db.users_roles.ROLE_LABEL[r],
-            callback_data=(
-                f"role_change:{r}:{target_id}:{executor_id}"
-                if executor_id is not None
-                else f"role_change:{r}:{target_id}"
-            ),
+            callback_data=f"role_change:{r}:{target_id}:{executor_id}",
             style=KeyboardButtonStyle.PRIMARY,
         )
         for r in roles
@@ -87,11 +80,7 @@ def role_change_btn(
     rows: list[list[InlineKeyboardButton]] = [
         buttons[i : i + 2] for i in range(0, len(buttons), 2)
     ]
-    cancel_data = (
-        f"role_change_cancel:{target_id}:{executor_id}"
-        if executor_id is not None
-        else f"role_change_cancel:{target_id}"
-    )
+    cancel_data = f"role_change_cancel:{target_id}:{executor_id}"
     rows.append(
         [
             InlineKeyboardButton(
@@ -105,25 +94,17 @@ def role_change_btn(
 
 
 def demote_confirm_btn(
-    target_id: int, locale: str | None = None, executor_id: int | None = None
+    target_id: int, locale: str | None = None, *, executor_id: int
 ) -> InlineKeyboardMarkup:
     """Demotion confirmation: Confirm plus Cancel.
 
-    When *executor_id* is given both buttons carry it
+    Both buttons carry *executor_id*
     (``demote_confirm:{target}:{executor}`` and
     ``demote_cancel:{target}:{executor}``) so the handlers can refuse a
-    different tapper; without it the legacy two-part shapes are kept.
+    different tapper.
     """
-    cancel_data = (
-        f"demote_cancel:{target_id}:{executor_id}"
-        if executor_id is not None
-        else f"demote_cancel:{target_id}"
-    )
-    confirm_data = (
-        f"demote_confirm:{target_id}:{executor_id}"
-        if executor_id is not None
-        else f"demote_confirm:{target_id}"
-    )
+    cancel_data = f"demote_cancel:{target_id}:{executor_id}"
+    confirm_data = f"demote_confirm:{target_id}:{executor_id}"
     return InlineKeyboardMarkup(
         [
             [

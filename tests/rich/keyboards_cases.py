@@ -37,31 +37,33 @@ def _cells(markup):  # type: ignore[no-untyped-def]
 
 
 def test_promote_role_btn_pairs_roles_plus_cancel() -> None:
-    rows = _cells(btn.promote_role_btn(7, ["admin", "developer", "moderator"]))
+    rows = _cells(
+        btn.promote_role_btn(7, ["admin", "developer", "moderator"], executor_id=1)
+    )
     assert rows[0] == [
-        ("Admin", "promo_role:admin:7", None, KeyboardButtonStyle.PRIMARY),
-        ("Developer", "promo_role:developer:7", None, KeyboardButtonStyle.PRIMARY),
+        ("Admin", "promo_role:admin:7:1", None, KeyboardButtonStyle.PRIMARY),
+        ("Developer", "promo_role:developer:7:1", None, KeyboardButtonStyle.PRIMARY),
     ]
     assert rows[1] == [
-        ("Moderator", "promo_role:moderator:7", None, KeyboardButtonStyle.PRIMARY)
+        ("Moderator", "promo_role:moderator:7:1", None, KeyboardButtonStyle.PRIMARY)
     ]
     assert rows[2] == [
-        ("🗶 Cancel", "promo_role_cancel:7", None, KeyboardButtonStyle.DANGER)
+        ("🗶 Cancel", "promo_role_cancel:7:1", None, KeyboardButtonStyle.DANGER)
     ]
 
 
 def test_promote_role_btn_skips_unknown_roles() -> None:
-    rows = _cells(btn.promote_role_btn(7, ["admin", "nope"]))
+    rows = _cells(btn.promote_role_btn(7, ["admin", "nope"], executor_id=1))
     assert len(rows) == 2
-    assert rows[0][0][1] == "promo_role:admin:7"
+    assert rows[0][0][1] == "promo_role:admin:7:1"
 
 
 def test_demote_confirm_btn_marks_confirm_danger() -> None:
-    rows = _cells(btn.demote_confirm_btn(7))
+    rows = _cells(btn.demote_confirm_btn(7, executor_id=1))
     assert rows == [
         [
-            ("🗸 Confirm", "demote_confirm:7", None, KeyboardButtonStyle.DANGER),
-            ("🗶 Cancel", "demote_cancel:7", None, KeyboardButtonStyle.DANGER),
+            ("🗸 Confirm", "demote_confirm:7:1", None, KeyboardButtonStyle.DANGER),
+            ("🗶 Cancel", "demote_cancel:7:1", None, KeyboardButtonStyle.DANGER),
         ]
     ]
 

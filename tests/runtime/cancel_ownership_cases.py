@@ -57,10 +57,10 @@ def _cells(markup: Any) -> list[list[tuple[Any, Any, Any, Any]]]:
 
 def test_buttons_carry_executor_for_cancel() -> None:
     promote_rows = _cells(
-        btn.promote_role_btn(7, ["admin"], "en-US", 1),
+        btn.promote_role_btn(7, ["admin"], "en-US", executor_id=1),
     )
     assert promote_rows[-1][0][1] == "promo_role_cancel:7:1"
-    demote_rows = _cells(btn.demote_confirm_btn(7, "en-US", 1))
+    demote_rows = _cells(btn.demote_confirm_btn(7, "en-US", executor_id=1))
     assert demote_rows[0][1][1] == "demote_cancel:7:1"
 
 
@@ -161,24 +161,65 @@ def test_a_malformed_owner_segment_is_acknowledged(
     assert query.answers == [("", False)]
 
 
-def test_legacy_cancel_keeps_working(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _locale(update: Any) -> str:
+def test_a_legacy_cancel_is_refused_even_with_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A payload without an opener proof cannot collapse the prompt."""
+
+    async def _locale(_ctx: Any) -> str:
         return "en-US"
 
-    async def _executor(*args: Any, **kwargs: Any) -> str:
-        return "owner"
+    async def _boom(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("staff check must not run for a legacy tap")
 
+    monkeypatch.setattr("tcbot.modules.helper.guards.locale_for_update", _locale)
     monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
-    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _executor)
+    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _boom)
     query = _FakeQuery("demote_cancel:7")
     asyncio.run(on_demote_cancel(_update(query, 2), None))  # type: ignore[arg-type]
-    assert query.edits == [t("admins.error.cancelled", "en-US", plain=True)]
+    assert query.answers == [
+        (t("admins.error.legacy_prompt_expired", "en-US", plain=True), True)
+    ]
+    assert query.edits == []
+
+
+def test_a_legacy_action_is_refused_for_the_original_opener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even the opener cannot prove ownership from a legacy payload."""
+
+    async def _locale(_ctx: Any) -> str:
+        return "en-US"
+
+    async def _boom(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("staff check must not run for a legacy tap")
+
+    monkeypatch.setattr("tcbot.modules.helper.guards.locale_for_update", _locale)
+    monkeypatch.setattr("tcbot.modules.admins.locale_for_update", _locale)
+    monkeypatch.setattr("tcbot.modules.admins.check_callback_executor", _boom)
+    query = _FakeQuery("promo_role:admin:7")
+    asyncio.run(on_promote_role_btn(_update(query, 1), None))  # type: ignore[arg-type]
+    assert query.answers[-1] == (
+        t("admins.error.legacy_prompt_expired", "en-US", plain=True),
+        True,
+    )
+    assert query.edits == []
+
+
+def test_role_prompt_builders_require_an_executor() -> None:
+    """No builder can emit the refused legacy shapes any more."""
+    with pytest.raises(TypeError):
+        btn.promote_role_btn(7, ["admin"])  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        btn.demote_confirm_btn(7)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        btn.role_change_btn(7, ["admin"], None)  # type: ignore[call-arg]
 
 
 def test_buttons_carry_executor_for_action() -> None:
-    promote_rows = _cells(btn.promote_role_btn(7, ["admin"], "en-US", 1))
+    promote_rows = _cells(btn.promote_role_btn(7, ["admin"], "en-US", executor_id=1))
     assert promote_rows[0][0][1] == "promo_role:admin:7:1"
-    demote_rows = _cells(btn.demote_confirm_btn(7, "en-US", 1))
+    demote_rows = _cells(btn.demote_confirm_btn(7, "en-US", executor_id=1))
     assert demote_rows[0][0][1] == "demote_confirm:7:1"
 
 

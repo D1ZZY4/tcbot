@@ -162,13 +162,14 @@ Skip button. Kick, mute, and warn allow Skip. Done and Skip claim the
 
 | Builder | Emits | Style |
 |---|---|---|
-| `promote_role_btn(target_id, roles, executor_id)` | `promo_role:<role>:<target>[:<executor>]` and `promo_role_cancel:...` | role buttons blue, Cancel red |
-| `role_change_btn(target, roles, current, executor_id)` | `role_change:<role>:<target>[:<executor>]` and `role_change_cancel:...` | role buttons blue, Cancel red |
-| `demote_confirm_btn(target_id, executor_id)` | `demote_confirm:<target>[:<executor>]` (red), `demote_cancel:...` (red) | red |
+| `promote_role_btn(target_id, roles, executor_id)` | `promo_role:<role>:<target>:<executor>` and `promo_role_cancel:...` | role buttons blue, Cancel red |
+| `role_change_btn(target, roles, current, executor_id)` | `role_change:<role>:<target>:<executor>` and `role_change_cancel:...` | role buttons blue, Cancel red |
+| `demote_confirm_btn(target_id, executor_id)` | `demote_confirm:<target>:<executor>` (red), `demote_cancel:...` (red) | red |
 | `promo_decision_btn(request_id)` | `promo_approve:<id>` (green), `promo_reject:<id>` (red) | mixed |
 
-The optional executor segment lets a handler refuse a different tapper. Legacy
-two-part shapes remain valid.
+The executor segment is required: it lets a handler refuse a different
+tapper, and legacy shapes without it are refused as expired because no
+current builder emits them.
 
 ## Appeals (`appeal.py`)
 

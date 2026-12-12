@@ -267,6 +267,8 @@ async def change_role_for_staff(
         await db.users_roles.change_role(
             target_id, role, admin_id, expected_role=current_role
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("change_role failed for target=%d role=%s", target_id, role)
         return False, t("admins.role_change.fail", locale)
@@ -358,6 +360,8 @@ async def on_role_change_btn(ctx: Ctx) -> None:
     # * admin identities.
     try:
         ident = await identity.classify(ctx.bot, admin.id, target_id, target_fname)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception("identity.classify failed during role-change callback")
         await cb_error_edit(

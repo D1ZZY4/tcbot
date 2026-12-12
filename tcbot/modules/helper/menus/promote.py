@@ -83,6 +83,6 @@ async def role_change_prompt(
         ),
         log_label="role_change_prompt picker",
         reply_markup=buttons.role_change_btn(
-            target_id, available, current_role, locale, admin.id
+            target_id, available, current_role, locale, executor_id=admin.id
         ),
     )

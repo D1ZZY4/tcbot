@@ -225,7 +225,9 @@ async def cmd_promote(ctx: Ctx) -> None:
             ),
         ),
         log_label="cmd_promote role-picker",
-        reply_markup=buttons.promote_role_btn(target_id, available, locale, admin.id),
+        reply_markup=buttons.promote_role_btn(
+            target_id, available, locale, executor_id=admin.id
+        ),
     )
 
 
@@ -234,10 +236,10 @@ async def cmd_promote(ctx: Ctx) -> None:
 async def on_promote_role_btn(ctx: Ctx) -> None:
     """Handle the role-selection inline button from /tcpromote.
 
-    New prompts carry the opener as ``promo_role:{role}:{target}:{executor}``
+    Prompts carry the opener as ``promo_role:{role}:{target}:{executor}``
     so only that staffer can act; a different tapper gets an alert and the
-    prompt stays live. Legacy three-part callbacks from in-flight buttons
-    act as the tapper. Verifies the executor still holds staff rank; rejects
+    prompt stays live. Legacy three-part callbacks without an executor
+    segment are refused as expired. Verifies the executor still holds staff rank; rejects
     with alert if expired. Fetches the target's name and current role in
     parallel, then delegates to ``Promote.execute`` and edits the prompt to
     the result.
@@ -330,6 +332,8 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
     # * placeholder or a Telegram service account.
     try:
         ident = await identity.classify(ctx.bot, admin.id, target_id, target_fname)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         # * An unresolvable role must refuse the promotion, never promote
         # * on an unknown target.
@@ -373,11 +377,10 @@ async def on_promote_role_btn(ctx: Ctx) -> None:
 async def on_promote_role_cancel(ctx: Ctx) -> None:
     """Acknowledge the cancel button and replace the role-selection prompt with a cancellation notice.
 
-    New prompts carry the opener as ``promo_role_cancel:{target}:{executor}``
+    Prompts carry the opener as ``promo_role_cancel:{target}:{executor}``
     so only that staffer can collapse the picker; a different tapper gets an
-    alert and the prompt stays live. Legacy two-part callbacks from
-    in-flight buttons name no owner, so the staff-rank check is the only
-    gate there: a non-staffer can never collapse the prompt.
+    alert and the prompt stays live. Legacy two-part callbacks without an
+    executor segment are refused as expired.
     """
     q = ctx.callback_query
     if q is None:
@@ -493,7 +496,9 @@ async def cmd_demote(ctx: Ctx) -> None:
             role=Safe(bold(role_label)),
         ),
         log_label="cmd_demote confirm-prompt",
-        reply_markup=buttons.demote_confirm_btn(target_id, locale, admin.id),
+        reply_markup=buttons.demote_confirm_btn(
+            target_id, locale, executor_id=admin.id
+        ),
     )
 
 
@@ -502,10 +507,10 @@ async def cmd_demote(ctx: Ctx) -> None:
 async def on_demote_confirm(ctx: Ctx) -> None:
     """Confirm the demote action from the inline keyboard.
 
-    New prompts carry the opener as ``demote_confirm:{target}:{executor}``
+    Prompts carry the opener as ``demote_confirm:{target}:{executor}``
     so only that staffer can act; a different tapper gets an alert and the
-    prompt stays live. Legacy two-part callbacks from in-flight buttons
-    act as the tapper. Re-validates the executor's rank; rejects with alert
+    prompt stays live. Legacy two-part callbacks without an executor
+    segment are refused as expired. Re-validates the executor's rank; rejects with alert
     if insufficient. Answers the query, fetches the target's current role
     and mention data in parallel, then executes ``Demote.execute`` and
     edits the prompt to the result.
@@ -581,6 +586,8 @@ async def on_demote_confirm(ctx: Ctx) -> None:
     # * admin placeholder, a Telegram service account, or the tapper.
     try:
         ident = await identity.classify(ctx.bot, admin.id, target_id, target_fname)
+    except asyncio.CancelledError:
+        raise
     except Exception:
         # * An unresolvable role must refuse the demotion, never act on an
         # * unknown target.
@@ -659,6 +666,8 @@ async def on_demote_confirm(ctx: Ctx) -> None:
             display_name(admin),
             trigger=None,
         )
+    except asyncio.CancelledError:
+        raise
     except Exception:
         log.exception(
             "Demote.execute raised for target=%d in on_demote_confirm", target_id
@@ -695,11 +704,10 @@ async def on_demote_confirm(ctx: Ctx) -> None:
 async def on_demote_cancel(ctx: Ctx) -> None:
     """Acknowledge the cancel button and collapse the demotion confirmation prompt.
 
-    New prompts carry the opener as ``demote_cancel:{target}:{executor}``
+    Prompts carry the opener as ``demote_cancel:{target}:{executor}``
     so only that staffer can collapse the confirmation; a different tapper
-    gets an alert and the prompt stays live. Legacy two-part callbacks from
-    in-flight buttons name no owner, so the staff-rank check is the only
-    gate there: a non-staffer can never collapse the prompt.
+    gets an alert and the prompt stays live. Legacy two-part callbacks
+    without an executor segment are refused as expired.
     """
     q = ctx.callback_query
     if q is None:

@@ -296,7 +296,7 @@ def test_role_change_prompt_refuses_a_target_without_a_role(
 
 def test_role_change_button_excludes_current_role() -> None:
     markup = role_change_btn(
-        42, ["admin", "developer", "moderator"], "admin", "en-US", 1
+        42, ["admin", "developer", "moderator"], "admin", "en-US", executor_id=1
     )
     callbacks = {
         b.callback_data
