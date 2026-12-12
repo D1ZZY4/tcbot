@@ -480,6 +480,13 @@ async def init_shared_subsystems(client: Client) -> None:
     if isinstance(destinations_r, BaseException):
         log.warning("Destination registration failed (non-fatal): %s", destinations_r)
     if isinstance(owner_r, BaseException):
+        if cfg.initial_owner_id > 0:
+            # ! CRITICAL: booting ownerless leaves a leaderless federation
+            # * (owner-only gates fail closed, error DMs fall back to the
+            # * seed) until the next restart. The seed is idempotent, so a
+            # * supervisor restart is the safe retry; a configured seed
+            # * that cannot land is fatal, like the primary group below.
+            raise owner_r
         log.warning("ensure_initial_owner failed (non-fatal): %s", owner_r)
     if isinstance(primary_r, BaseException):
         if cfg.main_group:
@@ -554,11 +561,15 @@ def register_handlers(client: Client) -> None:
 
 async def _shutdown_speedtest() -> None:
     """Release the netspeed module's dedicated measurement worker."""
-    # * Deferred import: the module is otherwise loaded by discovery, and
-    # * importing it here keeps a plain shutdown from pulling it in twice.
-    from tcbot.modules import netspeed  # noqa: PLC0415
+    # * Only when discovery actually loaded the module: a filtered-out
+    # * netspeed was never imported, and importing it here would execute
+    # * its module body purely to shut down an executor that never ran.
+    module = sys.modules.get("tcbot.modules.netspeed")
+    if module is None:
+        return
+    await module.shutdown_speedtest()
 
-    await netspeed.shutdown_speedtest()
+
 async def _drain_health_probe() -> None:
     """Stop the /health probe loop before the clients it pings go away."""
     await _health_probe_tasks.drain(timeout=0.5)

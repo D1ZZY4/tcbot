@@ -422,7 +422,18 @@ async def on_stats_main(ctx: Ctx) -> None:
     if q is None:
         return
     tapper = ctx.effective_user
-    locale = await locale_for_update(ctx)
+    # * Ack in parallel with the locale read (the start-menu groups pattern):
+    # * the localized fallback card needs the locale, the spinner does not.
+    # * The ack inside _ack_stats then no-ops through the answer-once guard.
+    ack_r, locale_r = await asyncio.gather(
+        answer_ack(q),
+        locale_for_update(ctx),
+        return_exceptions=True,
+    )
+    throw_if_cancelled((ack_r, locale_r))
+    if isinstance(locale_r, BaseException):
+        raise locale_r
+    locale = locale_r
     Stats.clear_search(ctx)
     await _ack_stats(
         q,

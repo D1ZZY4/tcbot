@@ -16,9 +16,9 @@ from tcbot.modules.helper.menus.info import (
     about_section_msg,
 )
 from tcbot.modules.helper.rich.edit_msg import (
+    ack_and_render,
     answer_ack,
     answer_alert,
-    answer_and_edit,
     callback_text_of,
 )
 from tcbot.utils.i18n import DEFAULT_LOCALE, t
@@ -38,12 +38,14 @@ async def on_about_menu(ctx: Ctx) -> None:
     if q is None:
         return
 
-    locale = await locale_for_update(ctx)
-    await answer_and_edit(
-        q,
-        about_msg(locale),
-        reply_markup=buttons.about_sections_btn(about_section_labels(locale), locale),
-    )
+    async def _load():
+        locale = await locale_for_update(ctx)
+        return (
+            about_msg(locale),
+            buttons.about_sections_btn(about_section_labels(locale), locale),
+        )
+
+    await ack_and_render(q, _load())
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
@@ -58,21 +60,35 @@ async def on_about_section(ctx: Ctx) -> None:
         await answer_ack(q)
         return
 
-    locale = await locale_for_update(ctx)
+    # * Parse and bounds are synchronous: invalid taps keep their localized
+    # * alert (which reserves the single answer), valid taps ack first.
     try:
         idx = int(data[len(_SECTION_PREFIX) :])
     except ValueError:
-        await answer_alert(q, t("about.error.invalid_section", locale, plain=True))
+        await answer_alert(
+            q,
+            t(
+                "about.error.invalid_section",
+                await locale_for_update(ctx),
+                plain=True,
+            ),
+        )
         return
     if idx < 0 or idx >= _SECTION_COUNT:
-        await answer_alert(q, t("about.error.not_found", locale, plain=True))
+        await answer_alert(
+            q,
+            t("about.error.not_found", await locale_for_update(ctx), plain=True),
+        )
         return
 
-    await answer_and_edit(
-        q,
-        about_section_msg(idx, locale),
-        reply_markup=buttons.back_to_about_btn(locale),
-    )
+    async def _load():
+        locale = await locale_for_update(ctx)
+        return (
+            about_section_msg(idx, locale),
+            buttons.back_to_about_btn(locale),
+        )
+
+    await ack_and_render(q, _load())
 
 
 # ──────────────────────────── Handlers ──────────────────────────── #

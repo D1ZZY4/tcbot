@@ -21,6 +21,7 @@ to tribal knowledge.
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -391,7 +392,7 @@ def test_no_command_module_uses_the_builtin_command_handler() -> None:
 def test_an_unknown_no_load_name_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     """A typo must not leave a module enabled while looking disabled."""
     monkeypatch.setattr(
-        modules_mod,
+        sys.modules["tcbot"],
         "cfg",
         SimpleNamespace(modules_load=(), modules_no_load=("netspeeed",)),
     )
@@ -409,7 +410,7 @@ def test_no_load_name_outside_an_allowlist_is_valid(
     allowlist-filtered set would reject it as unknown.
     """
     monkeypatch.setattr(
-        modules_mod,
+        sys.modules["tcbot"],
         "cfg",
         SimpleNamespace(modules_load=("netspeed",), modules_no_load=("bans",)),
     )
@@ -421,7 +422,7 @@ def test_no_load_typo_is_refused_with_an_allowlist(
 ) -> None:
     """The typo guard still applies when MODULES_LOAD is active."""
     monkeypatch.setattr(
-        modules_mod,
+        sys.modules["tcbot"],
         "cfg",
         SimpleNamespace(modules_load=("netspeed",), modules_no_load=("netspeeed",)),
     )
@@ -442,7 +443,7 @@ def test_stats_search_handler_runs_after_group_zero_conversations() -> None:
 def test_allowlist_duplicates_are_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
     """A repeated allowlist name must not register the same handlers twice."""
     monkeypatch.setattr(
-        modules_mod,
+        sys.modules["tcbot"],
         "cfg",
         SimpleNamespace(modules_load=("bans", "bans", "netspeed"), modules_no_load=()),
     )

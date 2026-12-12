@@ -224,9 +224,9 @@ async def ensure_initial_owner(initial_id: int) -> None:
     inside it, so two instances starting together cannot both write an owner.
     The configured owner may already hold a lower role on a restored
     database; that assignment is revoked in the same transaction, because a
-    user holds one active role. A seed that still fails is logged once the
-    table is re-read, so a community left without an owner is visible instead
-    of silently inaccessible.
+    user holds one active role. A seed that still fails after the table is
+    re-read raises, so a community left without an owner stops the boot
+    instead of running leaderless.
     """
     if await _owner_count() > 0:
         return
@@ -290,21 +290,23 @@ async def ensure_initial_owner(initial_id: int) -> None:
 
     try:
         owner_id = await run_transaction(_work)
-    except Exception:
+    except Exception as exc:
         # * Another instance may have completed the seed between the check
         # * above and this transaction. Re-read the table: only a community
-        # * that still has no owner is a real failure.
+        # * that still has no owner is a real failure, and that failure must
+        # * reach the caller instead of being swallowed here: booting
+        # * ownerless leaves owner-only gates fail-closed until restart.
         owner_id_cache.invalidate(_OWNER_KEY)
         try:
             owner_id = await get_owner_id(fresh=True)
         except Exception:
             owner_id = None
         if owner_id is None:
-            log.exception(
-                "Initial owner seed failed for %d and no active owner exists",
-                initial_id,
-            )
-        return
+            raise RuntimeError(
+                f"Initial owner seed failed for {initial_id} and no active owner exists"
+            ) from exc
+        # * A concurrent instance seeded the owner: publish it below and
+        # * return normally, exactly like a first-hand seed.
     owner_id_cache.put(_OWNER_KEY, owner_id)
     # * The seed may have replaced a lower role of the configured owner, so
     # * a cached effective role for that user is stale.

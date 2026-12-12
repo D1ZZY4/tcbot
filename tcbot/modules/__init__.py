@@ -7,19 +7,28 @@
 from __future__ import annotations
 
 import importlib
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pyrogram.handlers import Handler
 
-from tcbot import cfg
 from tcbot.modules.helper.handlers import flatten
 from tcbot.utils.logger import get_logger
 
 if TYPE_CHECKING:
     from types import ModuleType
 
+    # * Computed lazily on first access (see __getattr__ below), mirroring
+    # * the lazy ``cfg`` singleton in ``tcbot/__init__.py``: importing this
+    # * package must not force configuration or discovery, so tooling and
+    # * test collection can import submodules before credentials exist.
+    ALL_MODULES: list[str]
+
 log = get_logger(__name__)
+
+_all_modules_lock = threading.Lock()
+_all_modules_cache: list[str] | None = None
 
 
 # ──────────────────────── Module Discovery ──────────────────────── #
@@ -49,6 +58,10 @@ def _discover_modules() -> list[str]:
 
 def _filter_modules(modules: list[str]) -> list[str]:
     """Apply load / no-load filters from the central configuration."""
+    # * Resolved here, not at import: importing this package must not force
+    # * Configs.load() before logging setup or in credential-free tooling.
+    from tcbot import cfg  # noqa: PLC0415 (deferred: resolving cfg at import would force configuration on every submodule import)
+
     to_load = cfg.modules_load
     no_load = cfg.modules_no_load
 
@@ -76,8 +89,32 @@ def _filter_modules(modules: list[str]) -> list[str]:
 
 # ───────────────────────── Module Registry ──────────────────────── #
 
-ALL_MODULES = _filter_modules(_discover_modules())
-log.info("Modules to load: %s", ALL_MODULES)
+
+def _resolve_all_modules() -> list[str]:
+    """Return the filtered module list, computing it exactly once.
+
+    The first access pays discovery plus configuration validation; later
+    accesses return the published cache. The lock mirrors the ``cfg``
+    singleton so two threads first-reading concurrently cannot compute
+    (and log) the registry twice.
+    """
+    global _all_modules_cache
+    cached = _all_modules_cache
+    if cached is not None:
+        return cached
+    with _all_modules_lock:
+        if _all_modules_cache is None:
+            resolved = _filter_modules(_discover_modules())
+            _all_modules_cache = resolved
+            log.info("Modules to load: %s", resolved)
+        return _all_modules_cache
+
+
+def __getattr__(name: str) -> list[str]:
+    """Resolve ``ALL_MODULES`` lazily on first attribute access."""
+    if name == "ALL_MODULES":
+        return _resolve_all_modules()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # ─────────────────────── Handler Collection ─────────────────────── #
@@ -92,9 +129,10 @@ def get_handlers() -> list[Handler]:
     """
     handlers: list[Handler] = []
     mods_found: dict[str, ModuleType] = {}
+    active_modules = _resolve_all_modules()
 
     failed: list[str] = []
-    for mod_name in ALL_MODULES:
+    for mod_name in active_modules:
         try:
             mods_found[mod_name] = importlib.import_module(f"tcbot.modules.{mod_name}")
         except Exception:
@@ -104,7 +142,7 @@ def get_handlers() -> list[Handler]:
     if failed:
         raise SystemExit(f"Module import failed for: {', '.join(failed)}")
 
-    for mod_name in ALL_MODULES:
+    for mod_name in active_modules:
         # * Present by construction: any missing import raised SystemExit above.
         mod_handlers: list[Handler] = getattr(mods_found[mod_name], "__handlers__", [])
         if not mod_handlers:

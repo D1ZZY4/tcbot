@@ -6,15 +6,19 @@
 
 from __future__ import annotations
 
+import asyncio
+
+from pyrogram.types import InlineKeyboardMarkup
+
 from tcbot import cfg
 from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.rich.edit_msg import (
+    ack_and_render,
     answer_ack,
     answer_alert,
-    answer_and_edit,
     callback_text_of,
 )
 from tcbot.modules.helper.rich.formats import (
@@ -24,6 +28,7 @@ from tcbot.modules.helper.rich.formats import (
     paragraph,
 )
 from tcbot.modules.helper.rich.list import bullet_list
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import t
 
 # ──────────────────────── Privacy Messages ──────────────────────── #
@@ -139,15 +144,24 @@ async def on_privacy_menu(ctx: Ctx) -> None:
     if q is None:
         return
 
-    locale = await locale_for_update(ctx)
-    botname = (await ctx.bot_identity()).first_name or t(
-        "privacy.msg.bot_fallback", locale, plain=True
-    )
-    await answer_and_edit(
-        q,
-        _privacy_msg(botname, locale),
-        reply_markup=buttons.privacy_btn(locale),
-    )
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        # * Locale and bot identity are independent reads.
+        locale_r, identity_r = await asyncio.gather(
+            locale_for_update(ctx),
+            ctx.bot_identity(),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, identity_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        if isinstance(identity_r, BaseException):
+            raise identity_r
+        botname = identity_r.first_name or t(
+            "privacy.msg.bot_fallback", locale_r, plain=True
+        )
+        return _privacy_msg(botname, locale_r), buttons.privacy_btn(locale_r)
+
+    await ack_and_render(q, _load())
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
@@ -158,17 +172,26 @@ async def on_privacy_policy_menu(ctx: Ctx) -> None:
     if q is None:
         return
 
-    locale = await locale_for_update(ctx)
-    botname = (await ctx.bot_identity()).first_name or t(
-        "privacy.msg.bot_fallback", locale, plain=True
-    )
-    await answer_and_edit(
-        q,
-        _privacy_policy_index_msg(botname, locale),
-        reply_markup=buttons.privacy_policy_sections_btn(
-            _section_labels(locale), locale
-        ),
-    )
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        locale_r, identity_r = await asyncio.gather(
+            locale_for_update(ctx),
+            ctx.bot_identity(),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, identity_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        if isinstance(identity_r, BaseException):
+            raise identity_r
+        botname = identity_r.first_name or t(
+            "privacy.msg.bot_fallback", locale_r, plain=True
+        )
+        return (
+            _privacy_policy_index_msg(botname, locale_r),
+            buttons.privacy_policy_sections_btn(_section_labels(locale_r), locale_r),
+        )
+
+    await ack_and_render(q, _load())
 
 
 @decorators.ratelimiter(decorators.THROTTLE_CALLBACK)
@@ -183,28 +206,47 @@ async def on_privacy_section(ctx: Ctx) -> None:
         await answer_ack(q)
         return
 
-    locale = await locale_for_update(ctx)
-
+    # * Parse and bounds are synchronous: invalid taps keep their localized
+    # * alert (which reserves the single answer), valid taps ack first.
     try:
         idx = int(data[len("privacy_section_") :])
     except ValueError:
         # * Slicing never raises IndexError; only non-numeric tails land here.
-        await answer_alert(q, t("privacy.error.invalid_section", locale, plain=True))
+        await answer_alert(
+            q,
+            t(
+                "privacy.error.invalid_section",
+                await locale_for_update(ctx),
+                plain=True,
+            ),
+        )
         return
     if idx < 0 or idx >= len(_SECTION_KEYS):
-        await answer_alert(q, t("privacy.error.not_found", locale, plain=True))
+        await answer_alert(
+            q,
+            t("privacy.error.not_found", await locale_for_update(ctx), plain=True),
+        )
         return
 
-    botname = (await ctx.bot_identity()).first_name or t(
-        "privacy.msg.bot_fallback", locale, plain=True
-    )
-    label, content = _section_body(idx, botname, locale)
-    body = f"{page_title(label)}\n{divider()}\n{content}"
-    await answer_and_edit(
-        q,
-        body,
-        reply_markup=buttons.back_to_privacy_policy_btn(locale),
-    )
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        locale_r, identity_r = await asyncio.gather(
+            locale_for_update(ctx),
+            ctx.bot_identity(),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((locale_r, identity_r))
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        if isinstance(identity_r, BaseException):
+            raise identity_r
+        botname = identity_r.first_name or t(
+            "privacy.msg.bot_fallback", locale_r, plain=True
+        )
+        label, content = _section_body(idx, botname, locale_r)
+        body = f"{page_title(label)}\n{divider()}\n{content}"
+        return body, buttons.back_to_privacy_policy_btn(locale_r)
+
+    await ack_and_render(q, _load())
 
 
 # ──────────────────────────── Handlers ──────────────────────────── #

@@ -19,8 +19,8 @@ import pkgutil
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-# * Dummy import-time env: tcbot/__init__ loads Configs at import, so the
-# * suite must not depend on CI-only env to collect. The full configuration
+# * Dummy import-time env: cfg resolves lazily, but submodule imports can
+# * force it, so the suite must not depend on CI-only env to collect. The full configuration
 # * surface is pinned unconditionally, not only when blank: Configs.load
 # * reads config.env through load_dotenv without override, so any key left
 # * unpinned silently adopts the deployment value on a developer machine

@@ -6,25 +6,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 
-from pyrogram.types import CallbackQuery
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup
 
-from tcbot.modules import ALL_MODULES
+from tcbot import modules as modules_pkg
 from tcbot.modules.helper import buttons, decorators
 from tcbot.modules.helper.context import Ctx
 from tcbot.modules.helper.handlers import CallbackQueryHandler, MessageHandler
 from tcbot.modules.helper.locale import locale_for_update
 from tcbot.modules.helper.rich.block import blocks
 from tcbot.modules.helper.rich.edit_msg import (
+    ack_and_render,
     answer_ack,
     answer_alert,
-    answer_and_edit,
     callback_text_of,
 )
 from tcbot.modules.helper.rich.formats import code, divider, page_title, quote
 from tcbot.modules.helper.rich.reply_msg import reply_rich
 from tcbot.modules.helper.rich.style import bold
+from tcbot.utils.dispatch import throw_if_cancelled
 from tcbot.utils.i18n import Safe, t
 from tcbot.utils.logger import get_logger
 from tcbot.utils.prefixes import build_prefixed_filters, parse_cmd_args
@@ -46,7 +48,9 @@ def _builder_help(
     ``get_help(locale)`` builder (non-help modules) are simply skipped.
     """
     content: dict[str, tuple[str, str, list[tuple[str, str]]]] = {}
-    for mod_name in ALL_MODULES:
+    # * Runtime access: importing this module must not pay discovery or
+    # * configuration validation before the first /help render.
+    for mod_name in modules_pkg.ALL_MODULES:
         try:
             mod = importlib.import_module(f"tcbot.modules.{mod_name}")
             get_help = getattr(mod, "get_help", None)
@@ -236,14 +240,32 @@ async def _render_help_index(
     if q is None:
         return
 
-    botname = (await ctx.bot_identity()).first_name or ""
-    locale = await locale_for_update(ctx)
-    kb = (
-        buttons.help_topics_menu_btn(_topics_for_locale(locale, menu=True), locale)
-        if with_back_to_start
-        else buttons.help_topics_btn(_topics_for_locale(locale, menu=False), locale)
-    )
-    await answer_and_edit(q, _help_index_text(botname, locale), reply_markup=kb)
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        # * Identity and locale are independent reads; settle them together
+        # * inside the ack-parallel render.
+        identity_r, locale_r = await asyncio.gather(
+            ctx.bot_identity(),
+            locale_for_update(ctx),
+            return_exceptions=True,
+        )
+        throw_if_cancelled((identity_r, locale_r))
+        if isinstance(identity_r, BaseException):
+            raise identity_r
+        if isinstance(locale_r, BaseException):
+            raise locale_r
+        botname = identity_r.first_name or ""
+        kb = (
+            buttons.help_topics_menu_btn(
+                _topics_for_locale(locale_r, menu=True), locale_r
+            )
+            if with_back_to_start
+            else buttons.help_topics_btn(
+                _topics_for_locale(locale_r, menu=False), locale_r
+            )
+        )
+        return _help_index_text(botname, locale_r), kb
+
+    await ack_and_render(q, _load())
 
 
 async def _show_module(
@@ -254,36 +276,38 @@ async def _show_module(
     is_menu_path: bool,
 ) -> None:
     """Render a module overview with sub-section buttons + back to help index."""
-    locale = await locale_for_update(ctx)
-    content = _builder_help(locale)
-    if menu_key not in content:
-        back_btn = (
-            buttons.back_to_help_btn(locale)
-            if is_menu_path
-            else buttons.back_to_help_cmd_btn(locale)
-        )
-        await answer_and_edit(
-            q,
-            t("help.error.topic_not_found", locale, plain=False),
-            reply_markup=back_btn,
-        )
-        return
 
-    name, overview, sections = content[menu_key]
-    mod_slug = menu_key[5:]  # strip "help_"
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        locale = await locale_for_update(ctx)
+        content = _builder_help(locale)
+        if menu_key not in content:
+            back_btn = (
+                buttons.back_to_help_btn(locale)
+                if is_menu_path
+                else buttons.back_to_help_cmd_btn(locale)
+            )
+            return t("help.error.topic_not_found", locale, plain=False), back_btn
 
-    back_cb = "help_menu" if is_menu_path else "helpc_main"
-    if sections:
-        section_btns = _section_buttons(mod_slug, sections, is_menu_path=is_menu_path)
-        kb = buttons.module_help_btn(section_btns, back_callback=back_cb, locale=locale)
-    else:
-        kb = (
-            buttons.back_to_help_btn(locale)
-            if is_menu_path
-            else buttons.back_to_help_cmd_btn(locale)
-        )
+        name, overview, sections = content[menu_key]
+        mod_slug = menu_key[5:]  # strip "help_"
 
-    await answer_and_edit(q, _module_text(name, overview, locale), reply_markup=kb)
+        back_cb = "help_menu" if is_menu_path else "helpc_main"
+        if sections:
+            section_btns = _section_buttons(
+                mod_slug, sections, is_menu_path=is_menu_path
+            )
+            kb = buttons.module_help_btn(
+                section_btns, back_callback=back_cb, locale=locale
+            )
+        else:
+            kb = (
+                buttons.back_to_help_btn(locale)
+                if is_menu_path
+                else buttons.back_to_help_cmd_btn(locale)
+            )
+        return _module_text(name, overview, locale), kb
+
+    await ack_and_render(q, _load())
 
 
 async def _show_section(
@@ -295,50 +319,46 @@ async def _show_section(
     is_menu_path: bool,
 ) -> None:
     """Render a single help section + back-to-module button."""
-    locale = await locale_for_update(ctx)
-    content = _builder_help(locale)
-    menu_key = f"help_{mod_slug}"
-    back_module_cb = ("help_" if is_menu_path else "helpc_") + mod_slug
 
-    if menu_key not in content:
-        await answer_and_edit(
-            q,
-            t("help.error.topic_not_found", locale, plain=False),
-            reply_markup=buttons.back_to_module_btn(back_module_cb, locale, close=True),
-        )
-        return
+    async def _load() -> tuple[str, InlineKeyboardMarkup | None]:
+        locale = await locale_for_update(ctx)
+        content = _builder_help(locale)
+        menu_key = f"help_{mod_slug}"
+        back_module_cb = ("help_" if is_menu_path else "helpc_") + mod_slug
 
-    name, _, sections = content[menu_key]
-    if idx < 0 or idx >= len(sections):
-        await answer_and_edit(
-            q,
-            t("help.error.section_not_found", locale, plain=False),
-            reply_markup=buttons.back_to_module_btn(back_module_cb, locale, close=True),
-        )
-        return
+        if menu_key not in content:
+            return (
+                t("help.error.topic_not_found", locale, plain=False),
+                buttons.back_to_module_btn(back_module_cb, locale, close=True),
+            )
 
-    label, section_content = sections[idx]
-    title = page_title(
-        t(
-            "help.section.title",
-            locale,
-            name=name,
-            label=label,
-            plain=True,
+        name, _, sections = content[menu_key]
+        if idx < 0 or idx >= len(sections):
+            return (
+                t("help.error.section_not_found", locale, plain=False),
+                buttons.back_to_module_btn(back_module_cb, locale, close=True),
+            )
+
+        label, section_content = sections[idx]
+        title = page_title(
+            t(
+                "help.section.title",
+                locale,
+                name=name,
+                label=label,
+                plain=True,
+            )
         )
-    )
-    body = "\n".join(
-        [
-            title,
-            divider(),
-            blocks(section_content, table_header=False),
-        ]
-    )
-    await answer_and_edit(
-        q,
-        body,
-        reply_markup=buttons.back_to_module_btn(back_module_cb, locale, close=True),
-    )
+        body = "\n".join(
+            [
+                title,
+                divider(),
+                blocks(section_content, table_header=False),
+            ]
+        )
+        return body, buttons.back_to_module_btn(back_module_cb, locale, close=True)
+
+    await ack_and_render(q, _load())
 
 
 # ──────────────────────── Callback Handlers ─────────────────────── #
