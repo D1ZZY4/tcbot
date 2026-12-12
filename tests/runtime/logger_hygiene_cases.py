@@ -197,6 +197,36 @@ def test_prefixed_credential_keys_are_redacted(text: str, secret: str) -> None:
     assert "[REDACTED]" in out
 
 
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "FAKE" * 9,
+        "gho_" + "FAKE" * 9,
+        "ghu_" + "FAKE" * 9,
+        "ghs_" + "FAKE" * 9,
+        "ghr_" + "FAKE" * 9,
+        "github_pat_" + "FAKE" * 6 + "_" + "FAKE" * 14,
+    ],
+)
+def test_github_token_shapes_are_redacted(secret: str) -> None:
+    """CI credentials must not survive shape redaction in any prefix form."""
+    out = redact_credential_shapes(f"login failed for {secret} end")
+    assert secret not in out
+    assert "[REDACTED_TOKEN]" in out
+
+
+def test_github_token_in_an_assignment_is_redacted() -> None:
+    """A BOT_PAT/GH_TOKEN assignment hides its value behind the key name."""
+    secret = "ghs_" + "FAKE" * 9
+    out = redact_credential_shapes(f"GH_TOKEN={secret}")
+    assert secret not in out
+
+
+def test_a_short_github_fragment_stays_readable() -> None:
+    """Below the length floor a fragment is ordinary text, not a credential."""
+    assert redact_credential_shapes("ghp_short") == "ghp_short"
+
+
 def test_a_word_that_is_not_an_assignment_stays_readable() -> None:
     """Redaction keys on a real ``key: value`` shape, not the bare word."""
     assert redact_credential_shapes("the token expired") == "the token expired"

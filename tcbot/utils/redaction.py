@@ -27,6 +27,14 @@ _SECRET_ASSIGNMENT_RE = re.compile(
 # * Authorization headers carry an opaque credential rather than a key/value
 # * pair. Basic and Bearer are the two schemes the bot's integrations can emit.
 _AUTH_SCHEME_RE = re.compile(r"(?i)\b(?P<scheme>bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
+# * GitHub credentials appear in CI log artifacts the exact-value layer cannot
+# * see (the scrub process may not hold the token). Classic PAT/OAuth/install
+# * prefixes and fine-grained PATs carry enough length to match safely; the
+# * length floor avoids fragments. Pre-2021 40-hex classic tokens have no
+# * prefix and remain covered only by exact-value scrubbing where available.
+_GITHUB_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"
+)
 
 
 def _redact_assignment(match: re.Match[str]) -> str:
@@ -46,6 +54,7 @@ def redact_credential_shapes(text: str) -> str:
     configured values replace those exactly before calling this helper, and
     this layer then masks any remaining credential-shaped assignments.
     """
+    text = _GITHUB_TOKEN_RE.sub("[REDACTED_TOKEN]", text)
     text = _TOKEN_RE.sub("[REDACTED_TOKEN]", text)
     text = _URL_CREDENTIALS_RE.sub("://[REDACTED]@", text)
     text = _SECRET_ASSIGNMENT_RE.sub(_redact_assignment, text)
