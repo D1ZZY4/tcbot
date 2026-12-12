@@ -65,9 +65,10 @@ async def _fetch_live_identity(
     changes latency, not the result. Returns ``None`` when nothing resolves.
     The sweep is bounded by ``_RESOLVE_SWEEP_TIMEOUT``.
 
-    Honest limitation: the Client API cannot enumerate group members, so
-    "fetch every member" is impossible; unknown users resolve per-ID
-    across the groups the bot has joined.
+    Honest limitation: enumeration exists (``get_chat_members`` feeds the
+    harvest), but resolving one unknown user still walks the joined groups
+    per ID after the direct lookups miss; a user who appears in no joined
+    group and is unknown to the MTProto lookup stays unresolved.
     """
     fname: str = ""
     uname: str | None = None
