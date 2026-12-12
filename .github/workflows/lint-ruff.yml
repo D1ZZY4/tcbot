@@ -29,6 +29,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:
@@ -60,5 +62,5 @@ jobs:
       # * manual benchmark run. Measurements stay manual-only.
       - name: Benchmarks import and collect check
         run: |
-          uv run python -c "import benchmarks.hot_paths, benchmarks.micro, benchmarks.profiles; print('benchmarks import OK')"
+          uv run python -c "import benchmarks.hot_paths, benchmarks.locustfile, benchmarks.micro, benchmarks.profiles; print('benchmarks import OK')"
           uv run pytest benchmarks --collect-only -q -p no:cacheprovider
