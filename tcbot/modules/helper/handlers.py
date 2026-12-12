@@ -152,9 +152,15 @@ class ConversationHandler:
     """Flatten a multi-step flow into one Kurigram handler group.
 
     Kurigram has no conversation framework. This small owner keeps the
-    application's entry points, state handlers and fallbacks together and
-    dispatches each update to the first matching handler. Flow state lives in
-    ``Ctx.user_data`` (a TTL-bounded store), not in the framework.
+    application's entry points, state handlers and fallbacks together, and
+    registration flattens them into ordinary Kurigram handlers. Flow state
+    lives in ``Ctx.user_data`` (a TTL-bounded store keyed by conversation),
+    and update ordering lives in ``KeyedUpdateProcessor``; there is no
+    per-chat/per-user/per-message option because those owners already
+    provide the keying, so PTB-style flags are a ``TypeError`` here.
+
+    ``END`` is an advisory sentinel only: handlers return it after clearing
+    their own flow scope, and the flattened dispatch enforces nothing.
     """
 
     END: int = -1
@@ -165,7 +171,6 @@ class ConversationHandler:
         entry_points: list[Handler] | None = None,
         states: dict[object, list[Handler]] | None = None,
         fallbacks: list[Handler] | None = None,
-        **kwargs: Any,
     ) -> None:
         """Store the flow's handlers so they can be flattened at registration."""
         self.entry_points = entry_points or []

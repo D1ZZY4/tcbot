@@ -74,9 +74,6 @@ def ban_conversation(
             ),
             CallbackQueryHandler(on_cancel_proof, pattern=r"^ban_cancel$"),
         ],
-        per_chat=True,
-        per_user=True,
-        per_message=False,
     )
 
 

@@ -655,9 +655,6 @@ def build_handler(
                 on_end,
             ),
         ],
-        per_chat=True,
-        per_user=True,
-        per_message=False,
     )
 
 

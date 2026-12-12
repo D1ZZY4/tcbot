@@ -667,9 +667,6 @@ class _ModActionFlow(_ReasonStepMixin, _ProofStepMixin, _FlowBase):
                 ),
                 MessageHandler(fallback_filter, self._on_end_conv),
             ],
-            per_user=True,
-            per_chat=True,
-            per_message=False,
         )
 
 
