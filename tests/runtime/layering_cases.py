@@ -32,7 +32,7 @@ from tcbot.modules import stats as stats_mod
 from tcbot.modules.helper.pipelines.errors import report as error_reporter
 from tcbot.utils import logger as logger_mod
 
-_TCBOT_ROOT = Path(__file__).resolve().parent.parent / "tcbot"
+_TCBOT_ROOT = Path(__file__).resolve().parents[2] / "tcbot"
 
 # * The utils package is the shared foundation. The database layer and the
 # * helper layer both build on it, so it must not depend on either.
@@ -115,21 +115,14 @@ def _imported_names(path: Path, root: Path = _TCBOT_ROOT) -> set[str]:
     return names
 
 
-# * The i18n engine escapes placeholder values with the rich style leaf. The
-# * rich package is the single source of truth for the HTML shapes, and the
-# * style module imports no i18n code, so the dependency stays one-way.
-_I18N_RICH_LEAVES = ("tcbot.modules.helper.rich.style",)
-
-
 def _offenders(root: Path, forbidden: tuple[str, ...]) -> list[str]:
     """Return one report line per import that breaks the layer boundary."""
     found: list[str] = []
     for path in sorted(root.rglob("*.py")):
-        allowed = _I18N_RICH_LEAVES if path.name == "i18n.py" else ()
         found.extend(
             f"{path.relative_to(_TCBOT_ROOT)} imports {name}"
             for name in _imported_names(path)
-            if name.startswith(forbidden) and not name.startswith(allowed)
+            if name.startswith(forbidden)
         )
     return found
 
